@@ -234,6 +234,9 @@ module Datadog
           end
 
           unless di_enabled.nil?
+            # Coerce to a boolean so the value matches the handle_rc_enablement
+            # contract regardless of the JSON type the backend sent.
+            di_enabled = di_enabled ? true : false
             # repository is forwarded for the stopped->started replay in
             # Datadog::DI::Remote.handle_rc_enablement.
             Datadog::DI::Remote.handle_rc_enablement(di_enabled, repository)
