@@ -88,13 +88,23 @@ Read the diff and answer these questions:
 rules below. Passing them does not mean the message is good. Follow all the
 rules.
 
+Keep the message to one sentence of about 15 words, and at most 25 words.
+Only a long setting name or version list may go past 25 words. Write a
+full draft first. Then cut every clause that does not change what an
+affected user does.
+
+Name one symptom, one trigger, and one scope. Put other effects and
+example platforms in the PR description.
+
 If the message is too long, cut the explanation first. Keep the effect, who
 is affected, and how to enable or opt out.
 
 - Structure depends on the type:
-  - `Fixed`: the symptom users recognize, then what triggers it (a call
-    they make, a setting they use). If there is no visible symptom, state
-    only what the evidence shows, without describing internals.
+  - `Fixed`: one symptom users recognize, such as the log line, error, or
+    breakage they would search for. Do not list every effect. Then name
+    what triggers it (a call they make, a setting they use). If there is
+    no visible symptom, state only what the evidence shows, without
+    describing internals.
 
     ```markdown
     <!-- Bad: the trigger, but no symptom -->
@@ -104,25 +114,27 @@ is affected, and how to enable or opt out.
     Fix `TypeError` from `Process.spawn` when passing an environment Hash.
     ```
 
-  - `Added`: the capability, then the setting or API to use it.
+  - `Added`: the capability, then the setting or API to use it. Add a
+    reason or an example only if the message still fits the word limit.
 
     ```markdown
     <!-- Bad: no way to enable it -->
     Show class and module names in profiler stack frames (`Foo::Bar#baz` instead of `baz`), making hot methods easier to identify.
 
-    <!-- Good: capability + example + why it helps + how to enable it -->
-    Show class and module names in profiler stack frames (`Foo::Bar#baz` instead of `baz`), making hot methods easier to identify; enable it with `DD_PROFILING_EXPERIMENTAL_SHOW_CLASSES_ENABLED=true`.
+    <!-- Good: capability + how to enable it -->
+    Show class and module names in profiler stack frames (`Foo::Bar#baz` instead of `baz`); enable it with `DD_PROFILING_EXPERIMENTAL_SHOW_CLASSES_ENABLED=true`.
     ```
 
   - `Changed`: the new behavior, then how to restore the old behavior
-    when that is possible, and ideally why it matters.
+    when that is possible. Say why it matters only if the message still
+    fits the word limit.
 
     ```markdown
     <!-- Bad: no way to get the old behavior back -->
     Move the gem's diagnostic logs from stdout to stderr, so stdout stays clean for application output.
 
-    <!-- Good: new behavior + why + how to revert -->
-    Move the gem's diagnostic logs from stdout to stderr, so stdout stays clean for application output; restore the old default with `c.logger.instance = Datadog::Core::Logger.new($stdout)` in `Datadog.configure`.
+    <!-- Good: new behavior + how to revert -->
+    Move the gem's diagnostic logs from stdout to stderr; restore the old default with `c.logger.instance = Datadog::Core::Logger.new($stdout)` in `Datadog.configure`.
     ```
 
 - Describe the change in user terms. No code-review jargon ("refactored",
@@ -157,7 +169,7 @@ is affected, and how to enable or opt out.
   Enforce a process-wide rate limit across all probes: with multiple probes set, they can emit less than their individual limits allow — combined output is capped at 20 snapshots/s and 5000 log events/s per process.
 
   <!-- Good: starts with what changes for the user -->
-  Cap probe output process-wide: with multiple probes set, they can emit less than their individual limits allow — combined output is capped at 20 snapshots/s and 5000 log events/s per process.
+  Cap probe output process-wide: combined output is capped at 20 snapshots/s and 5000 log events/s per process.
   ```
 
 - Put code names in backticks (`ActiveRecord`), but not product names
