@@ -81,6 +81,9 @@ Read the diff and answer these questions:
   adding another. Leave fragments for other effects alone.
 - Set `author` to the `@`-prefixed GitHub handle of external contributors.
   Leave it unset for Datadog contributors.
+- Do not set `waive_word_cap`, `waive_sentence_cap`, or `waive_char_cap`.
+  These fields raise the 25-word, 2-sentence, and 240-character limits.
+  Only a person who wrote the message themselves may set them.
 
 ## Writing the message
 
