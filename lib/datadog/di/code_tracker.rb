@@ -41,16 +41,8 @@ module Datadog
       # See docs/DynamicInstrumentationDevelopment.md "Iseq Lifecycle and GC"
       # for which iseq types survive GC and implications for backfill.
       #
-      # Whole-file detection uses two strategies:
-      # - Ruby 3.1+: DI.iseq_type (wraps rb_iseq_type) returns :top for
-      #   require/load and :main for the entry script. This is precise.
-      # - Ruby < 3.1: falls back to first_lineno == 0, which is true for
-      #   whole-file iseqs from require/load (INT2FIX(0) in Ruby's
-      #   rb_iseq_new_top and rb_iseq_new_main) and false for
-      #   method/block/class definitions (first_lineno >= 1).
-      #   InstructionSequence.compile passes first_lineno = 1 by default,
-      #   so eval'd code is not matched. Both strategies produce the same
-      #   result in practice.
+      # Whole-file detection uses DI.iseq_type (wraps rb_iseq_type), which
+      # returns :top for require/load and :main for the entry script.
       #
       # Does not overwrite iseqs already in the registry (from
       # :script_compiled), since those are guaranteed to be whole-file
@@ -59,24 +51,19 @@ module Datadog
       # @return [void]
       def backfill_registry
         iseqs = DI.file_iseqs
-        have_iseq_type = DI.respond_to?(:iseq_type)
         registry_lock.synchronize do
           iseqs.each do |iseq|
             path = iseq.absolute_path
             next unless path
 
-            whole_file = if have_iseq_type
-              type = DI.iseq_type(iseq)
-              # Require first_lineno == 0 to exclude compile_file/compile
-              # iseqs. These are :top type but have first_lineno == 1 and
-              # produce iseq objects distinct from require-produced iseqs.
-              # Targeted TracePoints are bound to the specific iseq object
-              # — a probe on a compile_file iseq silently never fires when
-              # the require-produced code runs.
-              (type == :top || type == :main) && iseq.first_lineno == 0
-            else
-              iseq.first_lineno == 0
-            end
+            type = DI.iseq_type(iseq)
+            # Require first_lineno == 0 to exclude compile_file/compile
+            # iseqs. These are :top type but have first_lineno == 1 and
+            # produce iseq objects distinct from require-produced iseqs.
+            # Targeted TracePoints are bound to the specific iseq object
+            # — a probe on a compile_file iseq silently never fires when
+            # the require-produced code runs.
+            whole_file = (type == :top || type == :main) && iseq.first_lineno == 0
 
             if whole_file
               # Ruby 3.2.9+ creates dummy profiler iseqs during require/load
@@ -102,16 +89,7 @@ module Datadog
               # (lineno != 0) but a targeted TracePoint bound to one
               # of these never fires for method-level code — the
               # user's probe silently produces no snapshots.
-              #
-              # On Ruby < 3.1 (no iseq_type), we cannot distinguish
-              # these from method iseqs, so they leak into
-              # per_method_registry. If iseq_for_line selects a leaked
-              # top-level iseq instead of the real method iseq, the
-              # probe installs but silently never fires — same failure
-              # as above. This requires the application to call
-              # compile_file and hold the result, which is rare outside
-              # tooling like bootsnap (which discards it).
-              next if have_iseq_type && (type == :top || type == :main)
+              next if type == :top || type == :main
 
               # Store per-method/block/class iseqs as fallback for files
               # whose whole-file iseq was GC'd. These can be used to

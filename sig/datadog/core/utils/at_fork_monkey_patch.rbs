@@ -36,10 +36,6 @@ module Datadog
 
         def self.blocks_for: (::Hash[Symbol, Array[Callback]] snapshot, Symbol stage) -> Array[Callback]
 
-        module KernelMonkeyPatch
-          def fork: () ?{ () -> untyped } -> untyped
-        end
-
         module ProcessMonkeyPatch
           def _fork: () -> Integer
 

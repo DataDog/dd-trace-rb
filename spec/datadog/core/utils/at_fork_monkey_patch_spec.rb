@@ -38,51 +38,23 @@ RSpec.describe Datadog::Core::Utils::AtForkMonkeyPatch do
 
       let(:toplevel_receiver) { TOPLEVEL_BINDING.receiver }
 
-      context "on Ruby 3.0 or below" do
-        before { skip "Test applies only to Ruby 3.0 or below" unless RubyVersion.is?("< 3.1") }
+      it "applies the monkey patch" do
+        expect_in_fork do
+          apply!
 
-        it "applies the monkey patch" do
-          expect_in_fork do
-            apply!
-
-            expect(::Process.ancestors).to include(described_class::KernelMonkeyPatch)
-            expect(::Process.ancestors).to include(described_class::ProcessMonkeyPatch)
-            expect(::Kernel.ancestors).to include(described_class::KernelMonkeyPatch)
-            expect(toplevel_receiver.class.ancestors).to include(described_class::KernelMonkeyPatch)
-
-            expect(::Process.method(:fork).source_location.first).to match(/.*at_fork_monkey_patch.rb/)
-            expect(::Process.method(:daemon).source_location.first).to match(/.*at_fork_monkey_patch.rb/)
-            expect(::Kernel.method(:fork).source_location.first).to match(/.*at_fork_monkey_patch.rb/)
-            expect(toplevel_receiver.method(:fork).source_location.first).to match(/.*at_fork_monkey_patch.rb/)
-          end
+          expect(::Process.ancestors).to include(described_class::ProcessMonkeyPatch)
+          expect(::Process.method(:daemon).source_location.first).to match(/.*at_fork_monkey_patch.rb/)
+          expect(::Process.method(:_fork).source_location.first).to match(/.*at_fork_monkey_patch.rb/)
         end
       end
 
-      context "on Ruby 3.1 or above" do
-        before { skip "Test applies only to Ruby 3.1 or above" unless RubyVersion.is?(">= 3.1") }
+      it "does not monkey patch Kernel/Object" do
+        expect_in_fork do
+          apply!
 
-        it "applies the monkey patch" do
-          expect_in_fork do
-            apply!
-
-            expect(::Process.ancestors).to include(described_class::ProcessMonkeyPatch)
-            expect(::Process.method(:daemon).source_location.first).to match(/.*at_fork_monkey_patch.rb/)
-            expect(::Process.method(:_fork).source_location.first).to match(/.*at_fork_monkey_patch.rb/)
-          end
-        end
-
-        it "does not monkey patch Kernel/Object" do
-          expect_in_fork do
-            apply!
-
-            expect(::Process.ancestors).to_not include(described_class::KernelMonkeyPatch)
-            expect(::Kernel.ancestors).to_not include(described_class::KernelMonkeyPatch)
-            expect(toplevel_receiver.class.ancestors).to_not include(described_class::KernelMonkeyPatch)
-
-            expect(::Process.method(:fork).source_location&.first).to_not match(/.*at_fork_monkey_patch.rb/)
-            expect(::Kernel.method(:fork).source_location&.first).to_not match(/.*at_fork_monkey_patch.rb/)
-            expect(toplevel_receiver.method(:fork).source_location&.first).to_not match(/.*at_fork_monkey_patch.rb/)
-          end
+          expect(::Process.method(:fork).source_location&.first).to_not match(/.*at_fork_monkey_patch.rb/)
+          expect(::Kernel.method(:fork).source_location&.first).to_not match(/.*at_fork_monkey_patch.rb/)
+          expect(toplevel_receiver.method(:fork).source_location&.first).to_not match(/.*at_fork_monkey_patch.rb/)
         end
       end
     end
@@ -96,136 +68,6 @@ RSpec.describe Datadog::Core::Utils::AtForkMonkeyPatch do
 
       it "skips the monkey patch" do
         is_expected.to be false
-      end
-    end
-  end
-
-  describe Datadog::Core::Utils::AtForkMonkeyPatch::KernelMonkeyPatch, :isolated_fork_registry do
-    shared_context "fork class" do
-      def new_fork_class
-        Class.new.tap do |c|
-          c.singleton_class.class_eval do
-            prepend Datadog::Core::Utils::AtForkMonkeyPatch::KernelMonkeyPatch
-
-            def fork(&block)
-              Kernel.fork(&block)
-            end
-          end
-        end
-      end
-
-      subject(:fork_class) { new_fork_class }
-
-      let(:fork_result) { :fork_result }
-
-      before do
-        # Stub out actual forking, return mock result.
-        # This also makes callback order deterministic.
-        allow(Kernel).to receive(:fork) do |*_args, &b|
-          b&.call
-          fork_result
-        end
-      end
-    end
-
-    shared_context "at_fork callbacks" do
-      let(:before_fork) { double("before") }
-      let(:parent) { double("parent") }
-      let(:child) { double("child") }
-
-      before do
-        Datadog::Core::Utils::AtForkMonkeyPatch.at_fork_blocks(
-          before: proc { before_fork.call },
-          parent: proc { parent.call },
-          child: proc { child.call },
-        )
-      end
-
-      after do
-        clear_at_fork_blocks
-      end
-    end
-
-    context "when applied to a class with forking" do
-      include_context "fork class"
-
-      it do
-        is_expected.to respond_to(:fork)
-      end
-
-      describe "#fork" do
-        context "when a block is not provided" do
-          include_context "at_fork callbacks"
-
-          subject(:fork) { fork_class.fork }
-
-          context "and returns from the parent context" do
-            let(:fork_result) { 1234 } # simulate parent: result is a pid
-
-            it "runs the before and parent callbacks but not the child callbacks" do
-              expect(before_fork).to receive(:call).ordered
-              expect(parent).to receive(:call).ordered
-              expect(child).to_not receive(:call)
-
-              is_expected.to be fork_result
-            end
-          end
-
-          context "and returns from the child context" do
-            let(:fork_result) { nil } # simulate child: result is a nil
-
-            it "runs the before and child callbacks but not the parent callbacks" do
-              expect(before_fork).to receive(:call).ordered
-              expect(child).to receive(:call).ordered
-              expect(parent).to_not receive(:call)
-
-              is_expected.to be nil
-            end
-          end
-        end
-
-        context "when a block is provided" do
-          subject(:fork) { fork_class.fork(&block) }
-
-          let(:block) { proc {} }
-
-          context "when no callbacks are configured" do
-            it "passes through to original #fork" do
-              expect { |b| fork_class.fork(&b) }.to yield_control
-              is_expected.to be fork_result
-            end
-          end
-
-          context "when callbacks are configured" do
-            include_context "at_fork callbacks"
-
-            it "invokes all the callbacks in order" do
-              # The stubbed fork invokes the wrapped block (running the child
-              # callbacks) and then returns a non-nil pid (parent branch).
-              expect(before_fork).to receive(:call).ordered
-              expect(child).to receive(:call).ordered
-              expect(parent).to receive(:call).ordered
-
-              is_expected.to be fork_result
-            end
-          end
-        end
-
-        context "when a later before callback raises" do
-          include_context "at_fork callbacks"
-
-          it "runs parent cleanup and does not fork" do
-            error = RuntimeError.new("before failed")
-            register_hook(:before) { raise error }
-
-            expect(before_fork).to receive(:call).ordered
-            expect(parent).to receive(:call).ordered
-            expect(child).to_not receive(:call)
-            expect(Kernel).to_not receive(:fork)
-
-            expect { fork_class.fork }.to raise_error(error)
-          end
-        end
       end
     end
   end

@@ -26,7 +26,7 @@ require_relative "backfill_integration_test_class"
 BACKFILL_TEST_TOP_ISEQ = Datadog::DI.file_iseqs.find { |i|
   i.absolute_path&.end_with?("backfill_integration_test_class.rb") &&
     !i.trace_points.empty? &&
-    (Datadog::DI.respond_to?(:iseq_type) ? Datadog::DI.iseq_type(i) == :top : i.first_lineno == 0)
+    Datadog::DI.iseq_type(i) == :top
 }
 GC.enable
 

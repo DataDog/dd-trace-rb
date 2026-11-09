@@ -354,47 +354,26 @@ module Datadog
           result
         end
 
+        # Built-in Hash#select, resolved once at load and bound per
+        # invocation: #filter's Hash iteration then dispatches no
+        # customer select override during probe evaluation.
+        HASH_SELECT = Hash.instance_method(:select)
+        private_constant :HASH_SELECT
+
         # Returns the key-value pairs of the Hash +collection+ for which
         # +block+ returns a truthy value.
         #
-        # Ruby 3.1 changed Hash#select to reuse the stored key hashes
-        # instead of invoking the keys' hash methods and to keep a
-        # compare_by_identity hash's distinct-but-eql? keys and identity
-        # flag, so this Ruby filters through the built-in Hash#select
-        # bound per invocation. Earlier Rubies invoke the keys' hash
-        # methods and collapse identity hashes, so they keep the manual
-        # iteration through #each_collection_item, preserving the source
-        # hash's identity mode in the result.
-        if Datadog::RubyVersion.is?(">= 3.1")
-          # Built-in Hash#select, resolved once at load and bound per
-          # invocation: #filter's Hash iteration then dispatches no
-          # customer select override during probe evaluation.
-          HASH_SELECT = Hash.instance_method(:select)
-          private_constant :HASH_SELECT
-
-          def filter_hash(collection, evaluation_deadline, &block)
-            i = 0
-            HASH_SELECT.bind_call(collection) do |key, value|
-              raise_if_deadline_check_due_and_exceeded(i, evaluation_deadline)
-              i += 1
-              block.call([key, value], key, value)
-            end.to_h
-          end
-        else
-          # Core identity-mode check, resolved once at load and bound per
-          # invocation so that #filter dispatches no customer
-          # compare_by_identity? override during probe evaluation.
-          IDENTITY_MODE_CHECK = Hash.instance_method(:compare_by_identity?)
-          private_constant :IDENTITY_MODE_CHECK
-
-          def filter_hash(collection, evaluation_deadline, &block)
-            result = {}
-            result.compare_by_identity if IDENTITY_MODE_CHECK.bind_call(collection)
-            each_collection_item(collection, evaluation_deadline, "filter") do |_current_item, current_key, current_value|
-              result[current_key] = current_value if block.call([current_key, current_value], current_key, current_value)
-            end
-            result
-          end
+        # Filters through the built-in Hash#select bound per invocation,
+        # which reuses the stored key hashes instead of invoking the keys'
+        # hash methods, and keeps a compare_by_identity hash's
+        # distinct-but-eql? keys and identity flag.
+        def filter_hash(collection, evaluation_deadline, &block)
+          i = 0
+          HASH_SELECT.bind_call(collection) do |key, value|
+            raise_if_deadline_check_due_and_exceeded(i, evaluation_deadline)
+            i += 1
+            block.call([key, value], key, value)
+          end.to_h
         end
         private :filter_hash
 

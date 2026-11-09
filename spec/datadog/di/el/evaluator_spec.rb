@@ -621,10 +621,7 @@ RSpec.describe Datadog::DI::EL::Evaluator do
         end
       end
 
-      # Earlier Rubies' Hash#select rehashes the keys, so the copy without
-      # key-method invocations exists only from Ruby 3.1 on.
       it "selects entries without invoking the key methods" do
-        skip "Hash#select copies entries without rehashing only from Ruby 3.1" if Datadog::RubyVersion.is?("< 3.1")
         key_a = raising_key_class.new(1)
         key_b = raising_key_class.new(2)
         collection = {key_a => 1, key_b => -1}
