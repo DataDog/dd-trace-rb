@@ -405,12 +405,6 @@ RSpec.describe Datadog::Profiling::StackRecorder do
       end
 
       before do
-        # NOTE: This needs to be checked before the allocations below, since those already go through the heap
-        # recorder. (See `Profiling::Component.enable_heap_profiling?` for the versions we actually support.)
-        if (heap_samples_enabled || heap_size_enabled) && RubyVersion.is?("< 3.1")
-          skip "Heap profiling is only supported on Ruby >= 3.1"
-        end
-
         @num_allocations = 0
 
         # Use the `Thread.new { allocations; nil }.join; GC.start` trick to reliably GC the allocations
@@ -1067,10 +1061,6 @@ RSpec.describe Datadog::Profiling::StackRecorder do
     context "with heap profiling enabled" do
       let(:heap_samples_enabled) { true }
       let(:heap_size_enabled) { true }
-
-      before do
-        skip "Heap profiling is only supported on Ruby >= 3.1" unless RubyVersion.is?(">= 3.1")
-      end
 
       def sample_allocation(obj)
         Datadog::Profiling::Collectors::Stack::Testing._native_sample(

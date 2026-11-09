@@ -2,12 +2,9 @@
 
 require "spec_helper"
 
-# OpenTelemetry logs SDK requires Ruby >= 3.1
-if RubyVersion.is?(">= 3.1")
-  require "opentelemetry/sdk"
-  require "opentelemetry-logs-sdk"
-  require "opentelemetry/exporter/otlp_logs"
-end
+require "opentelemetry/sdk"
+require "opentelemetry-logs-sdk"
+require "opentelemetry/exporter/otlp_logs"
 
 require "datadog/opentelemetry"
 require "datadog/opentelemetry/spec_helper"
@@ -15,7 +12,7 @@ require "datadog/core/configuration/settings"
 require "net/http"
 require "json"
 
-RSpec.describe "OpenTelemetry Logs Integration", ruby: ">= 3.1" do
+RSpec.describe "OpenTelemetry Logs Integration" do
   let(:provider) { ::OpenTelemetry.logger_provider }
   let(:processor) { provider.instance_variable_get(:@log_record_processors)&.first }
   let(:exporter) { processor&.instance_variable_get(:@exporter) }

@@ -148,8 +148,8 @@ RSpec.describe Datadog::Core::Runtime::Metrics do
           allow(runtime_metrics).to receive(:gauge)
         end
 
-        context "with Ruby 3.0 and 3.1" do
-          before { skip("Test only runs on Ruby 3.0 and 3.1") unless RubyVersion.is?("< 3.2") }
+        context "with Ruby 3.1" do
+          before { skip("Test only runs on Ruby 3.1") unless RubyVersion.is?("< 3.2") }
 
           it "records only the constant_global_state metric" do
             flush

@@ -2318,24 +2318,9 @@ RSpec.describe Datadog::Profiling::Collectors::ThreadContext do
           end
         end
 
-        context "on Ruby >= 3.1" do
-          before { skip "Behavior does not apply to current Ruby version" if RubyVersion.is?("< 3.1") }
-
-          # Thread#native_thread_id was added on 3.1
-          it "contains the native thread ids of all sampled threads" do
-            per_thread_context.each do |thread, context|
-              expect(context.fetch(:thread_id).split.first).to eq thread.native_thread_id.to_s
-            end
-          end
-        end
-
-        context "on Ruby < 3.1" do
-          before { skip "Behavior does not apply to current Ruby version" if RubyVersion.is?(">= 3.1") }
-
-          it "contains a fallback native thread id" do
-            per_thread_context.each do |_thread, context|
-              expect(Integer(context.fetch(:thread_id).split.first)).to be > 0
-            end
+        it "contains the native thread ids of all sampled threads" do
+          per_thread_context.each do |thread, context|
+            expect(context.fetch(:thread_id).split.first).to eq thread.native_thread_id.to_s
           end
         end
       end
