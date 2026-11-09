@@ -5,10 +5,6 @@ RSpec.describe "iseq_type" do
     Datadog::DI.iseq_type(iseq)
   end
 
-  before(:all) do
-    skip "iseq_type requires rb_iseq_type (not available on this Ruby)" unless Datadog::DI.respond_to?(:iseq_type)
-  end
-
   it "returns :top for a compiled file" do
     iseq = RubyVM::InstructionSequence.compile_file(__FILE__)
     expect(iseq_type(iseq)).to eq(:top)

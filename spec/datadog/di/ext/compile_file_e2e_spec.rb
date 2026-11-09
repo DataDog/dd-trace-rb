@@ -44,8 +44,6 @@ RSpec.describe "compile_file iseq end-to-end probe test" do
   di_test
 
   before(:all) do
-    skip "Test requires iseq_type (Ruby < 3.1)" unless Datadog::DI.respond_to?(:iseq_type)
-
     # Hard precondition: no :top iseqs survive for the target file.
     # If a :top iseq remains, probe installation can succeed via the
     # normal whole-file path and would not prove the fallback behavior.
