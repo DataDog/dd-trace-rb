@@ -11,7 +11,7 @@ module Datadog
     class Logger < ::Logger
       PREFIX = "datadog"
       # Not `__dir__`: it resolves symlinks, unlike the paths in `caller_locations`.
-      LIB_DATADOG_DIR = File.dirname(File.dirname(__FILE__)) + "/"
+      LIB_DATADOG_DIR = File.dirname(__FILE__, 2) + "/"
       private_constant :LIB_DATADOG_DIR
 
       def initialize(*args, &block)

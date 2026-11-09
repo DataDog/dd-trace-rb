@@ -19,11 +19,11 @@ class FfeFixtures
   # Bump the version segment whenever the extractor keeps a different set of files, so caches
   # extracted by an older version at the same pin are not reused.
   CACHE = File.join("tmp", "ffe-system-test-data", "v2")
-  CASES_PATTERN = %r{\Aevaluation-cases/[^/]+\.json\z}.freeze
-  FLAG_SELECTION_PATTERN = %r{\Aflag-selection/[^/]+\.json\z}.freeze
+  CASES_PATTERN = %r{\Aevaluation-cases/[^/]+\.json\z}
+  FLAG_SELECTION_PATTERN = %r{\Aflag-selection/[^/]+\.json\z}
   HTTP_ATTEMPTS = 3
   HTTP_TIMEOUT_SECONDS = 15
-  RETRYABLE_STATUS = /\A(429|5\d\d)\z/.freeze
+  RETRYABLE_STATUS = /\A(429|5\d\d)\z/
   HTTP_TRANSIENT_ERRORS = [Net::OpenTimeout, Net::ReadTimeout, EOFError, SocketError, SystemCallError].freeze
 
   class TransientHTTPError < StandardError
