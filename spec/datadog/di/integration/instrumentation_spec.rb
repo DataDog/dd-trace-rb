@@ -209,12 +209,20 @@ RSpec.describe "Instrumentation integration" do
           end
         end
 
+        def remove_top_level_constants(*names)
+          names.each do |name|
+            Object.send(:remove_const, name) if Object.const_defined?(name, false)
+          end
+        end
+
         context "when class with target method is defined after probe is added to probe manager" do
           let(:probe) do
             Datadog::DI::Probe.new(id: "1234", type: :log,
               type_name: "InstrumentationDelayedTestClass", method_name: "test_method",
               capture_snapshot: false)
           end
+
+          after { remove_top_level_constants(:InstrumentationDelayedTestClass) }
 
           def run_delayed_installation_test(expected_location_type:, &define_target_class)
             expect(diagnostics_transport).to receive(:send_diagnostics)
@@ -322,6 +330,10 @@ RSpec.describe "Instrumentation integration" do
                 capture_snapshot: false)
             end
 
+            after do
+              remove_top_level_constants(:InstrumentationDelayedDerivedTestClass, :InstrumentationDelayedBaseClass)
+            end
+
             it "invokes probe and creates expected snapshot" do
               run_delayed_installation_test(expected_location_type: "InstrumentationDelayedDerivedTestClass") do
                 class InstrumentationDelayedBaseClass # rubocop:disable Lint/ConstantDefinitionInBlock
@@ -344,6 +356,8 @@ RSpec.describe "Instrumentation integration" do
               type_name: "InstrumentationDelayedPartialTestClass", method_name: "test_method",
               capture_snapshot: false)
           end
+
+          after { remove_top_level_constants(:InstrumentationDelayedPartialTestClass) }
 
           it "invokes probe and creates expected snapshot" do
             class InstrumentationDelayedPartialTestClass # rubocop:disable Lint/ConstantDefinitionInBlock
@@ -391,6 +405,8 @@ RSpec.describe "Instrumentation integration" do
               type_name: "InstrumentationVirtualTestClass", method_name: "test_method",
               capture_snapshot: false)
           end
+
+          after { remove_top_level_constants(:InstrumentationVirtualTestClass) }
 
           it "invokes probe and creates expected snapshot" do
             class InstrumentationVirtualTestClass # rubocop:disable Lint/ConstantDefinitionInBlock
