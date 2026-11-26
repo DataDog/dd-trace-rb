@@ -14,6 +14,10 @@ RSpec.describe "AppSec Rails integration with ActionController::Live", execute_i
   before do
     skip "Rails 4.2 has no Live thread hook, so AppSec does not patch it" if Rails::VERSION::MAJOR < 5
 
+    # Snapshot before any request runs in this example, so waits can tell
+    # this example's live threads from threads that outlived earlier examples.
+    preexisting_threads
+
     Datadog.configure do |c|
       c.tracing.instrument :rails
 
@@ -92,6 +96,7 @@ RSpec.describe "AppSec Rails integration with ActionController::Live", execute_i
       response.stream.close
     end
   end
+  let(:preexisting_threads) { Thread.list }
   let(:live_signals) do
     {resumed: Queue.new, result: Queue.new, detached: Queue.new, decided: Queue.new, steps: [], streams: []}
   end
@@ -102,8 +107,14 @@ RSpec.describe "AppSec Rails integration with ActionController::Live", execute_i
 
   def wait_for_controller_thread
     Timeout.timeout(5) do
-      loop { break unless live_signals[:detached].pop == Thread.current }
+      thread = live_signals[:detached].pop
+      thread = live_signals[:detached].pop until live_request_thread?(thread)
+      thread.join
     end
+  end
+
+  def live_request_thread?(thread)
+    thread != Thread.current && !preexisting_threads.include?(thread)
   end
 
   def stream_after_request_thread_returned
