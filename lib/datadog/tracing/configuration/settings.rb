@@ -147,7 +147,7 @@ module Datadog
               end
 
               # Makes spans created in a new Fiber (e.g. `Enumerator#next`, `Async` tasks) continue the trace
-              # active in the Fiber that created it, instead of starting a new trace.
+              # that was active in the Fiber that created it when it was created, instead of starting a new trace.
               # Each Fiber's spans are flushed as a separate chunk of the same trace.
               # Fibers created with [`storage: nil`](https://docs.ruby-lang.org/en/master/Fiber.html#method-c-new)
               # and new Threads still start without an active trace.

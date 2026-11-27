@@ -3,17 +3,18 @@ module Datadog
     class Context
       include Core::Utils::Forking
 
-      @parent: Context?
+      @inherited_position: FiberInheritedContext::Position?
+
+      @fiber_inheritance: FiberInheritedContext?
 
       attr_reader active_trace: untyped
+      attr_reader inherited_position: FiberInheritedContext::Position?
       attr_writer otel_thread_context: OTelThreadContext?
 
-      def initialize: (?trace: untyped?, ?otel_thread_context: OTelThreadContext?, ?parent: Context?) -> void
+      def initialize: (?trace: untyped?, ?otel_thread_context: OTelThreadContext?, ?inherited_position: FiberInheritedContext::Position?, ?fiber_inheritance: FiberInheritedContext?) -> void
       def activate!: (untyped trace) ?{ () -> untyped } -> untyped
       def inherited_digest: () -> TraceDigest?
       def fork_clone: () -> untyped
-
-      attr_reader parent: Context?
 
       private
 

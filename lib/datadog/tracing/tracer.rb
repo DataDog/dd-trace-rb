@@ -464,6 +464,7 @@ module Datadog
         end
 
         @otel_thread_context&.subscribe_to_tracer_events!(events)
+        @provider.subscribe_to_trace_events!(events)
       end
 
       # Creates a new TraceOperation, with events bounds to this Tracer instance.

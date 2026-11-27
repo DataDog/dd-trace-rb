@@ -1568,6 +1568,17 @@ RSpec.describe Datadog::Tracing::Tracer do
         end
       end
 
+      it "continues the trace that was active when the Fiber was created" do
+        fiber = nil
+        tracer.trace("request1") { fiber = Fiber.new { tracer.trace("deferred") {} } }
+        tracer.trace("request2") { fiber.resume }
+
+        request1 = spans.find { |s| s.name == "request1" }
+        deferred = spans.find { |s| s.name == "deferred" }
+        expect(deferred.trace_id).to eq(request1.trace_id)
+        expect(deferred.parent_id).to eq(request1.id)
+      end
+
       it "does not continue the trace in a new Thread" do
         tracer.trace("parent") do
           Thread.new { tracer.trace("child") {} }.join

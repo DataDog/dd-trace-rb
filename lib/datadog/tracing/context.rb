@@ -18,19 +18,24 @@ module Datadog
       include Core::Utils::Forking
 
       attr_reader \
-        :active_trace
+        :active_trace,
+        :inherited_position
 
       attr_writer \
         :otel_thread_context
 
-      # @param parent the context of the Fiber that created this context's Fiber
+      # @param inherited_position where the trace of the Fiber that created this context's Fiber was
+      #   when it created it, see {FiberInheritedContext::Position}
+      # @param fiber_inheritance the {FiberInheritedContext} to notify when the active trace changes
       def initialize(
         trace: nil,
         otel_thread_context: nil,
-        parent: nil
+        inherited_position: nil,
+        fiber_inheritance: nil
       )
         @otel_thread_context = otel_thread_context
-        @parent = parent
+        @inherited_position = inherited_position
+        @fiber_inheritance = fiber_inheritance
         @active_trace = nil
         activate!(trace)
       end
@@ -60,11 +65,21 @@ module Datadog
         end
       end
 
-      # Digest of the closest ancestor context's active trace, for a new trace in this context to continue from.
+      # Digest for a new trace in this context to continue from, see {#inherited_position}.
       def inherited_digest
-        context = @parent
-        context = context.parent while context && context.active_trace.nil?
-        context&.active_trace&.to_digest
+        return unless (position = @inherited_position)
+
+        digest = position.trace.to_digest
+        return digest unless (span = position.span)
+
+        digest.merge(
+          span_id: span.id,
+          span_name: span.name,
+          span_resource: span.resource,
+          span_service: span.service,
+          span_type: span.type,
+          span_remote: false,
+        )
       end
 
       # Creates a copy of the context, when forked.
@@ -74,13 +89,10 @@ module Datadog
         self.class.new(
           trace: forked_trace,
           otel_thread_context: @otel_thread_context,
-          parent: @parent,
+          inherited_position: @inherited_position,
+          fiber_inheritance: @fiber_inheritance,
         )
       end
-
-      protected
-
-      attr_reader :parent
 
       private
 
@@ -97,6 +109,8 @@ module Datadog
         elsif previous_trace
           @otel_thread_context&.clear
         end
+
+        @fiber_inheritance&.record_position(self)
 
         @active_trace
       end
