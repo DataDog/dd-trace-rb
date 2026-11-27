@@ -247,6 +247,12 @@ module Datadog
         trace.to_correlation
       end
 
+      # Digest of the trace inherited from the Fiber that created the current Fiber, if any.
+      # @!visibility private
+      def inherited_digest
+        call_context.inherited_digest
+      end
+
       # Setup a new trace execution context to continue from where another
       # trace left off.
       # This is useful to continue distributed or async traces.

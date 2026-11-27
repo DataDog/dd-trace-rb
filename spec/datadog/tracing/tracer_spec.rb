@@ -1568,6 +1568,23 @@ RSpec.describe Datadog::Tracing::Tracer do
         end
       end
 
+      it "continues the trace when baggage is used before the first span" do
+        allow(Datadog::Tracing).to receive(:tracer).and_return(tracer)
+
+        child_baggage = tracer.trace("parent") do
+          Datadog::Tracing.baggage["key"] = "value"
+
+          Enumerator.new do |y|
+            Datadog::Tracing.baggage["child_key"] = "child_value"
+            y << tracer.trace("child") { |_span, trace| trace.baggage }
+          end.next
+        end
+
+        expect(child.trace_id).to eq(parent.trace_id)
+        expect(child.parent_id).to eq(parent.id)
+        expect(child_baggage).to eq("key" => "value", "child_key" => "child_value")
+      end
+
       it "continues the trace that was active when the Fiber was created" do
         fiber = nil
         tracer.trace("request1") { fiber = Fiber.new { tracer.trace("deferred") {} } }
