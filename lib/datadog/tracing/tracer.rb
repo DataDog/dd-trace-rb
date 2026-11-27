@@ -411,7 +411,7 @@ module Datadog
             remote_parent: digest.span_remote,
             distributed_sampling_priority: !!sampling_priority,
             tracer: self,
-            baggage: digest.baggage,
+            baggage: digest.baggage&.dup,
             auto_finish: auto_finish,
           )
         else

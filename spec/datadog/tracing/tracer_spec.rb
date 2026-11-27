@@ -1449,6 +1449,13 @@ RSpec.describe Datadog::Tracing::Tracer do
       expect(Datadog::Tracing.active_trace.to_digest.baggage).to eq("key1" => "value1")
     end
 
+    it "baggage continued from a digest can be updated" do
+      Datadog::Tracing.continue_trace!(Datadog::Tracing::TraceDigest.new(baggage: {"key1" => "value1"}))
+      Datadog::Tracing.baggage["key2"] = "value2"
+
+      expect(Datadog::Tracing.active_trace.to_digest.baggage).to eq("key1" => "value1", "key2" => "value2")
+    end
+
     it "sets a trace tag for the respective baggage key" do
       trace_digest = Datadog::Tracing::Contrib::HTTP.extract({"baggage" => "user.id=test-id"})
 
