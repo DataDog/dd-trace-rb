@@ -23,7 +23,7 @@ RSpec.describe Datadog::Core::Environment::Cgroup do
     end
 
     context "given a '/proc/self/cgroup' file" do
-      shared_examples "parsing a cgroup file into an array of entries" do
+      shared_examples "parsing cgroup file into an array of entries" do
         it "returns an array of entries" do
           is_expected.to be_an(Array)
           is_expected.to all(be_a(described_class::Entry))
@@ -36,98 +36,98 @@ RSpec.describe Datadog::Core::Environment::Cgroup do
 
       context "in a non-containerized environment" do
         include_context "non-containerized environment"
-        include_examples "parsing a cgroup file into an array of entries"
+        include_examples "parsing cgroup file into an array of entries"
       end
 
       context "in a non-containerized environment with VTE" do
         include_context "non-containerized environment with VTE"
-        include_examples "parsing a cgroup file into an array of entries"
+        include_examples "parsing cgroup file into an array of entries"
       end
 
       context "in a Docker environment" do
         include_context "Docker environment"
-        include_examples "parsing a cgroup file into an array of entries"
+        include_examples "parsing cgroup file into an array of entries"
       end
 
       context "in a Docker systemd environment" do
         include_context "Docker systemd environment"
-        include_examples "parsing a cgroup file into an array of entries"
+        include_examples "parsing cgroup file into an array of entries"
       end
 
       context "in a Kubernetes environment" do
         include_context "Kubernetes environment"
-        include_examples "parsing a cgroup file into an array of entries"
+        include_examples "parsing cgroup file into an array of entries"
       end
 
       context "in a Kubernetes burstable environment" do
         include_context "Kubernetes burstable environment"
-        include_examples "parsing a cgroup file into an array of entries"
+        include_examples "parsing cgroup file into an array of entries"
       end
 
       context "in an ECS environment" do
         include_context "ECS environment"
-        include_examples "parsing a cgroup file into an array of entries"
+        include_examples "parsing cgroup file into an array of entries"
       end
 
       context "in a Fargate 1.3- environment" do
         include_context "Fargate 1.3- environment"
-        include_examples "parsing a cgroup file into an array of entries"
+        include_examples "parsing cgroup file into an array of entries"
       end
 
       context "in a Fargate 1.4+ environment" do
         include_context "Fargate 1.4+ environment"
-        include_examples "parsing a cgroup file into an array of entries"
+        include_examples "parsing cgroup file into an array of entries"
       end
 
       context "in a Fargate 1.4+ (2-part) environment" do
         include_context "Fargate 1.4+ (2-part) environment"
-        include_examples "parsing a cgroup file into an array of entries"
+        include_examples "parsing cgroup file into an array of entries"
       end
 
       context "in a Fargate 1.4+ (2-part short random) environment" do
         include_context "Fargate 1.4+ (2-part short random) environment"
-        include_examples "parsing a cgroup file into an array of entries"
+        include_examples "parsing cgroup file into an array of entries"
       end
 
       context "in a Fargate 1.4+ with ECS+docker environment" do
         include_context "Fargate 1.4+ with ECS+docker environment"
-        include_examples "parsing a cgroup file into an array of entries"
+        include_examples "parsing cgroup file into an array of entries"
       end
 
       # Cgroups v2 contexts
       context "in a non-containerized v2 environment" do
         include_context "non-containerized v2 environment"
-        include_examples "parsing a cgroup file into an array of entries"
+        include_examples "parsing cgroup file into an array of entries"
       end
 
       context "in a Docker v2 environment" do
         include_context "Docker v2 environment"
-        include_examples "parsing a cgroup file into an array of entries"
+        include_examples "parsing cgroup file into an array of entries"
       end
 
       context "in a Docker systemd v2 environment" do
         include_context "Docker systemd v2 environment"
-        include_examples "parsing a cgroup file into an array of entries"
+        include_examples "parsing cgroup file into an array of entries"
       end
 
       context "in a Kubernetes v2 environment" do
         include_context "Kubernetes v2 environment"
-        include_examples "parsing a cgroup file into an array of entries"
+        include_examples "parsing cgroup file into an array of entries"
       end
 
       context "in a Kubernetes burstable v2 environment" do
         include_context "Kubernetes burstable v2 environment"
-        include_examples "parsing a cgroup file into an array of entries"
+        include_examples "parsing cgroup file into an array of entries"
       end
 
       context "in an ECS v2 environment" do
         include_context "ECS v2 environment"
-        include_examples "parsing a cgroup file into an array of entries"
+        include_examples "parsing cgroup file into an array of entries"
       end
 
       context "in a Fargate 1.4+ v2 environment" do
         include_context "Fargate 1.4+ v2 environment"
-        include_examples "parsing a cgroup file into an array of entries"
+        include_examples "parsing cgroup file into an array of entries"
       end
 
       context "when the cgroup file contains only a v2 root entry" do
@@ -140,7 +140,7 @@ RSpec.describe Datadog::Core::Environment::Cgroup do
           cgroup_file.rewind
         end
 
-        include_examples "parsing a cgroup file into an array of entries"
+        include_examples "parsing cgroup file into an array of entries"
 
         context "when the cgroup filesystem root exists" do
           let(:inode) { 12345 }
@@ -385,7 +385,7 @@ RSpec.describe Datadog::Core::Environment::Cgroup do
       end
     end
 
-    context "with a single controller" do
+    context "with single controller" do
       let(:controllers) { "memory" }
       let(:path) { "/docker/abc123" }
       let(:expected_path) { "/sys/fs/cgroup/memory/docker/abc123" }
@@ -417,7 +417,7 @@ RSpec.describe Datadog::Core::Environment::Cgroup do
 
         it { is_expected.to eq(inode) }
 
-        it "constructs the correct filesystem path without a controller directory" do
+        it "constructs the correct filesystem path without controller directory" do
           inode_for
           expect(File).to have_received(:exist?).with(expected_path)
         end

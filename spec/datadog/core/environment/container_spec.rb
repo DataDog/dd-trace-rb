@@ -75,7 +75,7 @@ RSpec.describe Datadog::Core::Environment::Container do
       end
     end
 
-    context "when in an ECS environment" do
+    context "when in a ECS environment" do
       include_context "ECS environment"
 
       it_behaves_like "container entry" do
@@ -356,7 +356,7 @@ RSpec.describe Datadog::Core::Environment::Container do
     context "when container_id is present" do
       include_context "Docker environment"
 
-      it "returns the entity ID with the ci- prefix" do
+      it "returns entity_id with ci- prefix" do
         expect(entity_id).to eq("ci-#{container_id}")
       end
     end
@@ -367,7 +367,7 @@ RSpec.describe Datadog::Core::Environment::Container do
         allow(described_class).to receive(:inode).and_return(12345)
       end
 
-      it "returns the entity ID with the in- prefix" do
+      it "returns entity_id with in- prefix" do
         expect(entity_id).to eq("in-12345")
       end
     end
@@ -433,7 +433,7 @@ RSpec.describe Datadog::Core::Environment::Container do
         allow(Datadog.configuration.container).to receive(:external_env).and_return(nil)
       end
 
-      it "returns an empty hash" do
+      it "returns empty hash" do
         expect(headers).to eq({})
       end
     end
