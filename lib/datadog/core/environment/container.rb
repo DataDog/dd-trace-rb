@@ -113,7 +113,7 @@ module Datadog
         end
 
         # Prefer a container ID over an inode.
-        # Within either choice, prefer v2 entries over v1.
+        # Prefer v2 entries when looking for a container ID.
         def self.entry
           return @entry if defined?(@entry)
 
@@ -125,7 +125,10 @@ module Datadog
           #
           # All v2 entries have the `hierarchy` set to zero.
           # v1 entries have a non-zero `hierarchy`.
-          entries = Cgroup.entries.partition { |d| d.hierarchy == "0" }.flatten(1)
+          v2_entries, v1_entries = Cgroup.entries.partition { |d| d.hierarchy == "0" }
+          # The Agent uses the memory controller for v1 and hybrid inode lookup.
+          unified_v2 = v1_entries.empty? && File.exist?("/sys/fs/cgroup/cgroup.controllers")
+          entries = v2_entries + v1_entries
           inode_entry = nil
           entries.each do |entry_obj|
             path = entry_obj.path
@@ -136,13 +139,7 @@ module Datadog
             path.delete_prefix!("/")
             parts = path.split("/")
 
-            if parts.empty? && entry_obj.inode && !running_on_host?
-              inode_entry ||= Entry.new(nil, nil, nil, entry_obj.inode)
-            end
-
-            next if parts.empty?
-
-            platform = parts[0][PLATFORM_REGEX, :platform]
+            platform = parts.empty? ? nil : parts[0][PLATFORM_REGEX, :platform]
 
             # Extract container_id and task_uid based on path structure
             container_id = task_uid = nil
@@ -164,7 +161,9 @@ module Datadog
             if container_id
               return @entry = Entry.new(platform, task_uid, container_id)
             elsif entry_obj.inode && !running_on_host?
-              inode_entry ||= Entry.new(platform, task_uid, nil, entry_obj.inode)
+              if unified_v2 || entry_obj.controllers.to_s.split(",").include?("memory")
+                inode_entry ||= Entry.new(platform, task_uid, nil, entry_obj.inode)
+              end
             end
           end
 

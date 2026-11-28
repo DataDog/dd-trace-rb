@@ -2,6 +2,6 @@
   "type": "Fixed",
   "product": "Core",
   "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6675",
-  "message": "Fix missing container and Kubernetes tags on traces from applications running in a cgroup v2 private namespace, where `/proc/self/cgroup` contains only `0::/`.",
+  "message": "Fix missing container and Kubernetes tags on traces when container identification requires a cgroup inode, including applications running in a private cgroup namespace.",
   "author": "@clucas"
 }
