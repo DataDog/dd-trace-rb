@@ -62,7 +62,7 @@ module Datadog
         def self.inode_for(controllers, path)
           return if controllers.nil? || path.nil?
 
-          # Namespace migration can produce parent references outside the cgroup mount.
+          # Paths outside the reader's cgroup namespace root appear with .. components.
           if path.split("/").none? { |component| component == ".." }
             # In cgroup v1, when multiple controllers are co-mounted, their names
             # become part of the directory name (with commas preserved).
