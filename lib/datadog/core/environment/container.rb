@@ -83,7 +83,7 @@ module Datadog
           entry.task_uid
         end
 
-        # The cgroup directory inode used for container origin detection.
+        # A unique identifier for the execution context (container or host namespace).
         #
         # Used as a fallback identifier when {#container_id} is unavailable.
         #
