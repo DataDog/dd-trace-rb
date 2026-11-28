@@ -75,7 +75,7 @@ RSpec.describe Datadog::Core::Environment::Container do
       end
     end
 
-    context "when in a ECS environment" do
+    context "when in an ECS environment" do
       include_context "ECS environment"
 
       it_behaves_like "container entry" do
@@ -186,44 +186,37 @@ RSpec.describe Datadog::Core::Environment::Container do
       end
     end
 
-    context "when in a Docker hybrid v1/v2 environment on the host" do
-      include_context "Docker hybrid v1/v2 environment"
+    context "when in a Docker hybrid v1/v2 environment" do
+      include_context "cgroup file"
 
-      before { allow(described_class).to receive(:running_on_host?).and_return(true) }
-
-      it_behaves_like "container entry" do
-        let(:task_uid) { nil }
-      end
-    end
-
-    context "when a Docker hybrid v1/v2 environment has a readable v2 inode" do
-      include_context "Docker hybrid v1/v2 environment"
-
-      let(:inode_path) { "/sys/fs/cgroup#{v2_path}" }
+      let(:platform) { "docker" }
+      let(:container_id) { "3726184226f5d3147c25fdeab5b60097e378e8a720503a5e19ecfdf29f869860" }
+      let(:v2_path) { "/" }
 
       before do
-        allow(described_class).to receive(:running_on_host?).and_return(false)
-        allow(File).to receive(:exist?).with(inode_path).and_return(true)
-        allow(File).to receive(:exist?).with("/sys/fs/cgroup/cpuset/docker/#{container_id}").and_return(false)
-        allow(File).to receive(:stat).and_call_original
-        allow(File).to receive(:stat).with(inode_path).and_return(double(ino: 12345))
+        cgroup_file.puts "0::#{v2_path}"
+        cgroup_file.puts "1:cpuset:/#{platform}/#{container_id}"
+        cgroup_file.rewind
       end
 
-      it "uses the v1 container ID for origin headers" do
-        is_expected.to have_attributes(
-          platform: platform,
-          task_uid: nil,
-          container_id: container_id,
-          inode: nil,
-        )
-        expect(described_class.to_headers).to include(
-          "Datadog-Container-ID" => container_id,
-          "Datadog-Entity-ID" => "ci-#{container_id}",
-        )
+      context "when using the host cgroup namespace" do
+        before { allow(described_class).to receive(:running_on_host?).and_return(true) }
+
+        it_behaves_like "container entry" do
+          let(:task_uid) { nil }
+        end
       end
 
-      context "when the v2 path is not the root and has no container ID" do
-        let(:v2_path) { "/user.slice/user-1000.slice" }
+      context "when the v2 inode is readable" do
+        let(:inode_path) { "/sys/fs/cgroup#{v2_path}" }
+
+        before do
+          allow(described_class).to receive(:running_on_host?).and_return(false)
+          allow(File).to receive(:exist?).with(inode_path).and_return(true)
+          allow(File).to receive(:exist?).with("/sys/fs/cgroup/cpuset/docker/#{container_id}").and_return(false)
+          allow(File).to receive(:stat).and_call_original
+          allow(File).to receive(:stat).with(inode_path).and_return(double(ino: 12345))
+        end
 
         it "uses the v1 container ID for origin headers" do
           is_expected.to have_attributes(
@@ -237,16 +230,36 @@ RSpec.describe Datadog::Core::Environment::Container do
             "Datadog-Entity-ID" => "ci-#{container_id}",
           )
         end
+
+        context "when the v2 path is not the root and has no container ID" do
+          let(:v2_path) { "/user.slice/user-1000.slice" }
+
+          it "uses the v1 container ID for origin headers" do
+            is_expected.to have_attributes(
+              platform: platform,
+              task_uid: nil,
+              container_id: container_id,
+              inode: nil,
+            )
+            expect(described_class.to_headers).to include(
+              "Datadog-Container-ID" => container_id,
+              "Datadog-Entity-ID" => "ci-#{container_id}",
+            )
+          end
+        end
       end
     end
 
-    context "when in a cgroup v2 private namespace environment" do
-      include_context "cgroup v2 private namespace environment"
+    context "when the cgroup file contains only a v2 root entry" do
+      include_context "cgroup file"
 
       let(:running_on_host) { false }
       let(:root_exists) { true }
 
       before do
+        cgroup_file.puts "0::/"
+        cgroup_file.rewind
+
         allow(described_class).to receive(:running_on_host?).and_return(running_on_host)
         allow(File).to receive(:exist?).with("/sys/fs/cgroup/").and_return(root_exists)
         allow(File).to receive(:stat).and_call_original
@@ -259,7 +272,7 @@ RSpec.describe Datadog::Core::Environment::Container do
         expect(described_class.to_headers).not_to have_key("Datadog-Container-ID")
       end
 
-      context "when running on the host" do
+      context "when running directly on the host" do
         let(:running_on_host) { true }
 
         it "omits the container identity" do
@@ -343,7 +356,7 @@ RSpec.describe Datadog::Core::Environment::Container do
     context "when container_id is present" do
       include_context "Docker environment"
 
-      it "returns entity_id with ci- prefix" do
+      it "returns the entity ID with the ci- prefix" do
         expect(entity_id).to eq("ci-#{container_id}")
       end
     end
@@ -354,7 +367,7 @@ RSpec.describe Datadog::Core::Environment::Container do
         allow(described_class).to receive(:inode).and_return(12345)
       end
 
-      it "returns entity_id with in- prefix" do
+      it "returns the entity ID with the in- prefix" do
         expect(entity_id).to eq("in-12345")
       end
     end
@@ -420,7 +433,7 @@ RSpec.describe Datadog::Core::Environment::Container do
         allow(Datadog.configuration.container).to receive(:external_env).and_return(nil)
       end
 
-      it "returns empty hash (all nil values compacted)" do
+      it "returns an empty hash" do
         expect(headers).to eq({})
       end
     end
