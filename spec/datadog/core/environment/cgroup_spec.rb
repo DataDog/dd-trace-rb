@@ -191,6 +191,19 @@ RSpec.describe Datadog::Core::Environment::Cgroup do
         end
       end
 
+      context "with a parent-relative v2 path" do
+        let(:entry_line) { "0::/.." }
+
+        before do
+          allow(File).to receive(:exist?).with("/sys/fs/cgroup/..").and_return(true)
+          expect(File).not_to receive(:stat)
+        end
+
+        it "preserves the entry without an inode" do
+          is_expected.to have_attributes(hierarchy: "0", controllers: "", path: "/..", inode: nil)
+        end
+      end
+
       context "with '.slice'" do
         let(:entry_line) { "11:memory:/user.slice" }
 
@@ -353,6 +366,31 @@ RSpec.describe Datadog::Core::Environment::Cgroup do
       let(:path) { nil }
 
       it { is_expected.to be_nil }
+    end
+
+    context "with a parent directory component inside a memory cgroup path" do
+      let(:controllers) { "memory" }
+      let(:path) { "/group/../sibling" }
+
+      before do
+        allow(File).to receive(:exist?).with("/sys/fs/cgroup/memory/group/../sibling").and_return(true)
+        expect(File).not_to receive(:stat)
+      end
+
+      it { is_expected.to be_nil }
+    end
+
+    context "with consecutive dots in a directory name" do
+      let(:controllers) { "memory" }
+      let(:path) { "/group..name" }
+      let(:expected_path) { "/sys/fs/cgroup/memory/group..name" }
+
+      before do
+        allow(File).to receive(:exist?).with(expected_path).and_return(true)
+        allow(File).to receive(:stat).with(expected_path).and_return(double(ino: 12345))
+      end
+
+      it { is_expected.to eq(12345) }
     end
 
     context "with comma-separated controllers (co-mounted in cgroup v1)" do

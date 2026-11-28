@@ -126,7 +126,7 @@ module Datadog
           # All v2 entries have the `hierarchy` set to zero.
           # v1 entries have a non-zero `hierarchy`.
           v2_entries, v1_entries = Cgroup.entries.partition { |d| d.hierarchy == "0" }
-          # The Agent uses the memory controller for v1 and hybrid inode lookup.
+          # The marker distinguishes a v2 mount from the tmpfs root used in hybrid layouts.
           unified_v2 = File.exist?("/sys/fs/cgroup/cgroup.controllers")
           entries = v2_entries + v1_entries
           inode_entry = nil
@@ -156,6 +156,7 @@ module Datadog
               end
             end
 
+            # The Agent uses the memory controller for v1 and hybrid inode lookup.
             inode_eligible = (unified_v2 && entry_obj.hierarchy == "0") ||
               entry_obj.controllers.to_s.split(",").include?("memory")
 
