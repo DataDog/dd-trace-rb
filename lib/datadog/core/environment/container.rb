@@ -129,7 +129,7 @@ module Datadog
           # The Agent uses the memory controller for v1 and hybrid inode lookup.
           unified_v2 = v1_entries.empty? && File.exist?("/sys/fs/cgroup/cgroup.controllers")
           entries = v2_entries + v1_entries
-          selected_entry = nil
+          inode_entry = nil
           entries.each do |entry_obj|
             path = entry_obj.path
             next unless path
@@ -159,16 +159,15 @@ module Datadog
             # container_id is a better container identifier than inode.
             # We MUST only populate one of them, to avoid container identification ambiguity.
             if container_id
-              selected_entry = Entry.new(platform, task_uid, container_id)
-              break
+              return @entry = Entry.new(platform, task_uid, container_id)
             elsif entry_obj.inode && !running_on_host?
               if unified_v2 || entry_obj.controllers.to_s.split(",").include?("memory")
-                selected_entry ||= Entry.new(platform, task_uid, nil, entry_obj.inode)
+                inode_entry ||= Entry.new(platform, task_uid, nil, entry_obj.inode)
               end
             end
           end
 
-          @entry = selected_entry || Entry.new
+          @entry = inode_entry || Entry.new
         rescue => e
           Datadog.logger.debug(
             "Error while reading container entry. Cause: #{e.class}: #{e.message} Location: #{Array(e.backtrace).first}",
