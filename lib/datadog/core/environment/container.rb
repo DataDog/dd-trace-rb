@@ -113,7 +113,7 @@ module Datadog
         end
 
         # Prefer a container ID over an inode.
-        # Prefer v2 entries when looking for a container ID.
+        # When choosing between container IDs, prefer v2 entries over v1.
         def self.entry
           return @entry if defined?(@entry)
 
