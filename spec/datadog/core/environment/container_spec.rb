@@ -208,7 +208,7 @@ RSpec.describe Datadog::Core::Environment::Container do
         end
       end
 
-      context "when the v2 and memory inodes are readable" do
+      context "when both inode paths are readable" do
         let(:inode_path) { "/sys/fs/cgroup#{v2_path}" }
         let(:memory_inode_path) { "/sys/fs/cgroup/memory#{v2_path}" }
 
