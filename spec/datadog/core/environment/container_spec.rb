@@ -433,7 +433,7 @@ RSpec.describe Datadog::Core::Environment::Container do
         allow(Datadog.configuration.container).to receive(:external_env).and_return(nil)
       end
 
-      it "returns empty hash" do
+      it "returns empty hash (all nil values compacted)" do
         expect(headers).to eq({})
       end
     end
