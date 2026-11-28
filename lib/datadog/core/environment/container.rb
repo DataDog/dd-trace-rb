@@ -127,7 +127,7 @@ module Datadog
           # v1 entries have a non-zero `hierarchy`.
           v2_entries, v1_entries = Cgroup.entries.partition { |d| d.hierarchy == "0" }
           # The Agent uses the memory controller for v1 and hybrid inode lookup.
-          unified_v2 = v1_entries.empty? && File.exist?("/sys/fs/cgroup/cgroup.controllers")
+          unified_v2 = File.exist?("/sys/fs/cgroup/cgroup.controllers")
           entries = v2_entries + v1_entries
           inode_entry = nil
           entries.each do |entry_obj|
@@ -156,14 +156,15 @@ module Datadog
               end
             end
 
+            inode_eligible = (unified_v2 && entry_obj.hierarchy == "0") ||
+              entry_obj.controllers.to_s.split(",").include?("memory")
+
             # container_id is a better container identifier than inode.
             # We MUST only populate one of them, to avoid container identification ambiguity.
             if container_id
               return @entry = Entry.new(platform, task_uid, container_id)
-            elsif entry_obj.inode && !running_on_host?
-              if unified_v2 || entry_obj.controllers.to_s.split(",").include?("memory")
-                inode_entry ||= Entry.new(platform, task_uid, nil, entry_obj.inode)
-              end
+            elsif inode_eligible && entry_obj.inode && !running_on_host?
+              inode_entry ||= Entry.new(platform, task_uid, nil, entry_obj.inode)
             end
           end
 

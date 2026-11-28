@@ -255,22 +255,24 @@ RSpec.describe Datadog::Core::Environment::Container do
       end
     end
 
-    context "when the cgroup file contains only a v2 entry" do
+    context "when the cgroup file contains a v2 entry" do
       include_context "cgroup file"
 
       let(:cgroup_path) { "/" }
       let(:inode_path) { "/sys/fs/cgroup#{cgroup_path}" }
+      let(:named_hierarchy_path) { nil }
       let(:running_on_host) { false }
-      let(:root_exists) { true }
+      let(:inode_path_exists) { true }
       let(:controllers_file_exists) { true }
 
       before do
         cgroup_file.puts "0::#{cgroup_path}"
+        cgroup_file.puts "1:name=systemd:#{named_hierarchy_path}" if named_hierarchy_path
         cgroup_file.rewind
 
         allow(described_class).to receive(:running_on_host?).and_return(running_on_host)
         allow(File).to receive(:exist?).with("/sys/fs/cgroup/cgroup.controllers").and_return(controllers_file_exists)
-        allow(File).to receive(:exist?).with(inode_path).and_return(root_exists)
+        allow(File).to receive(:exist?).with(inode_path).and_return(inode_path_exists)
         allow(File).to receive(:stat).and_call_original
         allow(File).to receive(:stat).with(inode_path).and_return(double(ino: 12345))
       end
@@ -290,8 +292,37 @@ RSpec.describe Datadog::Core::Environment::Container do
           expect(described_class.to_headers).not_to have_key("Datadog-Container-ID")
         end
 
-        context "when the cgroup v2 controllers file is absent" do
-          let(:controllers_file_exists) { false }
+        context "when the cgroup directory is absent" do
+          let(:inode_path_exists) { false }
+
+          it "omits the container identity" do
+            is_expected.to eq(described_class::Entry.new)
+            expect(described_class.to_headers).not_to include("Datadog-Container-ID", "Datadog-Entity-ID")
+          end
+        end
+      end
+
+      context "when a named v1 hierarchy is present" do
+        let(:named_hierarchy_path) { "/" }
+
+        before do
+          allow(File).to receive(:exist?).with("/sys/fs/cgroup/name=systemd/").and_return(false)
+        end
+
+        it "uses the v2 root inode for origin headers" do
+          is_expected.to have_attributes(platform: nil, task_uid: nil, container_id: nil, inode: 12345)
+          expect(described_class.to_headers).to include("Datadog-Entity-ID" => "in-12345")
+          expect(described_class.to_headers).not_to have_key("Datadog-Container-ID")
+        end
+
+        context "when only the named hierarchy inode is available" do
+          let(:cgroup_path) { "/user.slice/user-1000.slice" }
+          let(:inode_path_exists) { false }
+
+          before do
+            allow(File).to receive(:exist?).with("/sys/fs/cgroup/name=systemd/").and_return(true)
+            allow(File).to receive(:stat).with("/sys/fs/cgroup/name=systemd/").and_return(double(ino: 23456))
+          end
 
           it "omits the container identity" do
             is_expected.to eq(described_class::Entry.new)
@@ -311,16 +342,6 @@ RSpec.describe Datadog::Core::Environment::Container do
 
       context "when running directly on the host" do
         let(:running_on_host) { true }
-
-        it "omits the container identity" do
-          is_expected.to eq(described_class::Entry.new)
-          expect(described_class.to_headers).not_to include("Datadog-Container-ID", "Datadog-Entity-ID")
-        end
-      end
-
-      context "when the cgroup filesystem root is absent" do
-        let(:root_exists) { false }
-        let(:controllers_file_exists) { false }
 
         it "omits the container identity" do
           is_expected.to eq(described_class::Entry.new)
