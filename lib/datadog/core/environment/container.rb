@@ -31,7 +31,7 @@ module Datadog
         )
 
         # Returns HTTP headers representing container information.
-        # These can be used in any Datadog request that requires origin detection.
+        # These can used in any Datadog request that requires origin detection.
         # This is the recommended method to call to get container information.
         def self.to_headers
           headers = {}
@@ -41,7 +41,7 @@ module Datadog
           headers
         end
 
-        # Container ID, prefixed with "ci-", or inode, prefixed with "in-".
+        # Container ID, prefixed with "ci-" or Inode, prefixed with "in-".
         def self.entity_id
           if container_id
             "ci-#{container_id}"
@@ -92,9 +92,9 @@ module Datadog
           entry.inode
         end
 
-        # Checks whether the current process uses the host cgroup namespace.
+        # Checks if the current process is running on the host cgroup namespace.
         # Containers can also share the host cgroup namespace.
-        # Returns `false` when the namespace cannot be determined.
+        # When unsure, we return `false` (not running on host).
         def self.running_on_host?
           return @running_on_host if defined?(@running_on_host)
 
@@ -120,7 +120,7 @@ module Datadog
           # Scan all v2 entries first, only then falling back to v1 entries.
           #
           # To do this, we {Enumerable#partition} the list between v1 and v2,
-          # with a `true` predicate for v2 entries, making v2 the first
+          # with a `true` predicate for v2 entries, making v2 first
           # partition returned.
           #
           # All v2 entries have the `hierarchy` set to zero.
@@ -131,6 +131,8 @@ module Datadog
             path = entry_obj.path
             next unless path
 
+            # To ease handling, remove the emtpy leading "",
+            # as `path` starts with a "/".
             path.delete_prefix!("/")
             parts = path.split("/")
 
@@ -157,7 +159,7 @@ module Datadog
               end
             end
 
-            # A container ID is a better identifier than an inode.
+            # container_id is a better container identifier than inode.
             # We MUST only populate one of them, to avoid container identification ambiguity.
             if container_id
               return @entry = Entry.new(platform, task_uid, container_id)
