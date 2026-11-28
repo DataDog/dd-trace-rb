@@ -20,7 +20,7 @@ module Datadog
         def message: () -> String
       end
       interface _Logger
-        def debug: (?String message) ?{ () -> String } -> untyped
+        def debug: (?String message) ?{ () -> String } -> void
       end
       class Transport
         @apis: Core::Transport::HTTP::API::Map
