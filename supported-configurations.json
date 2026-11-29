@@ -28,14 +28,20 @@
       {
         "version": "A",
         "type": "int",
-        "default": "524288"
+        "default": "524288",
+        "configurationNames": [
+          "experimental.aiguard.maxContentSize"
+        ]
       }
     ],
     "DD_AI_GUARD_MAX_MESSAGES_LENGTH": [
       {
         "version": "A",
         "type": "int",
-        "default": "16"
+        "default": "16",
+        "configurationNames": [
+          "experimental.aiguard.maxMessagesLength"
+        ]
       }
     ],
     "DD_AI_GUARD_REDACTION_ENABLED": [
@@ -50,7 +56,10 @@
       {
         "version": "A",
         "type": "int",
-        "default": "10000"
+        "default": "10000",
+        "configurationNames": [
+          "experimental.aiguard.timeout"
+        ]
       }
     ],
     "DD_API_KEY": [
@@ -189,14 +198,22 @@
       {
         "version": "A",
         "type": "int",
-        "default": "2"
+        "default": "2",
+        "configurationNames": [
+          "appsec.stackTrace.maxStackTraces",
+          "experimental.appsec.stackTrace.maxStackTraces"
+        ]
       }
     ],
     "DD_APPSEC_MAX_STACK_TRACE_DEPTH": [
       {
         "version": "A",
         "type": "int",
-        "default": "32"
+        "default": "32",
+        "configurationNames": [
+          "appsec.stackTrace.maxDepth",
+          "experimental.appsec.stackTrace.maxDepth"
+        ]
       }
     ],
     "DD_APPSEC_MAX_STACK_TRACE_DEPTH_TOP_PERCENT": [
@@ -255,7 +272,11 @@
       {
         "version": "A",
         "type": "int",
-        "default": "100"
+        "default": "100",
+        "configurationNames": [
+          "appsec.rateLimit",
+          "experimental.appsec.rateLimit"
+        ]
       }
     ],
     "DD_APPSEC_WAF_DEBUG": [
@@ -316,7 +337,10 @@
         "version": "C",
         "type": "int",
         "default": "150",
-        "aliases": ["DD_DYNAMIC_INSTRUMENTATION_CAPTURE_TIMEOUT"]
+        "aliases": ["DD_DYNAMIC_INSTRUMENTATION_CAPTURE_TIMEOUT"],
+        "configurationNames": [
+          "dynamicInstrumentation.captureTimeoutMs"
+        ]
       }
     ],
     "DD_DYNAMIC_INSTRUMENTATION_ENABLED": [
@@ -331,7 +355,10 @@
       {
         "version": "A",
         "type": "int",
-        "default": "50"
+        "default": "50",
+        "configurationNames": [
+          "dynamicInstrumentation.evaluationTimeoutMs"
+        ]
       }
     ],
     "DD_DYNAMIC_INSTRUMENTATION_MAX_TIME_TO_SERIALIZE": [
@@ -478,7 +505,10 @@
       {
         "version": "A",
         "type": "int",
-        "default": "30000"
+        "default": "30000",
+        "configurationNames": [
+          "experimental.flaggingProvider.initializationTimeoutMs"
+        ]
       }
     ],
     "DD_EXPERIMENTAL_FLAGGING_PROVIDER_SPAN_ENRICHMENT_ENABLED": [
@@ -1118,7 +1148,10 @@
       {
         "version": "A",
         "type": "int",
-        "default": "8126"
+        "default": "8126",
+        "configurationNames": [
+          "port"
+        ]
       }
     ],
     "DD_TRACE_AGENT_TIMEOUT_SECONDS": [
@@ -2210,7 +2243,11 @@
       {
         "version": "A",
         "type": "int",
-        "default": "100"
+        "default": "100",
+        "configurationNames": [
+          "rateLimit",
+          "ingestion.rateLimit"
+        ]
       }
     ],
     "DD_TRACE_REDIS_ANALYTICS_ENABLED": [
