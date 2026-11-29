@@ -160,6 +160,71 @@ RSpec.describe "Server tracer" do
         expect(custom.get_tag("messaging.system")).to eq("sidekiq")
       end
     end
+
+    context "with a job wrapped by ActiveJob" do
+      let(:sidekiq_options) { {quantize: {args: {show: :all}}} }
+
+      let(:wrapper_class) do
+        stub_const(
+          "ActiveJobStyleWrapper",
+          Class.new do
+            include Sidekiq::Worker
+
+            def perform(*)
+            end
+          end,
+        )
+      end
+
+      def push_wrapped(wrapped, arguments)
+        payload = {
+          "job_class" => wrapped,
+          "job_id" => "18a1bfcc-8597-4715-9892-6b658e44eb07",
+          "queue_name" => "default",
+          "arguments" => arguments,
+          "executions" => 0,
+          "locale" => "en",
+        }
+
+        Sidekiq::Client.push("class" => wrapper_class, "wrapped" => wrapped, "args" => [payload])
+      end
+
+      def job_span
+        spans.find { |span| span.get_tag("sidekiq.job.queue") && span.name == "sidekiq.job" }
+      end
+
+      it "reports the arguments of the wrapped job" do
+        push_wrapped("FooJob", ["a", 1])
+
+        expect(job_span.resource).to eq("FooJob")
+        expect(job_span.get_tag("sidekiq.job.args")).to eq(["a", 1].to_s)
+      end
+
+      it "does not report a tag when the wrapped job has no arguments" do
+        push_wrapped("FooJob", [])
+
+        expect(job_span.get_tag("sidekiq.job.args")).to be_nil
+      end
+
+      it "drops the delivery details of an ActionMailer::DeliveryJob" do
+        push_wrapped("ActionMailer::DeliveryJob", ["UserMailer", "welcome", "deliver_now", 42])
+
+        expect(job_span.get_tag("sidekiq.job.args")).to eq([42].to_s)
+      end
+
+      it "reports the params and arguments of an ActionMailer::MailDeliveryJob" do
+        mail = {"params" => {"locale" => "en"}, "args" => [42]}
+        push_wrapped("ActionMailer::MailDeliveryJob", ["UserMailer", "welcome", "deliver_now", mail])
+
+        expect(job_span.get_tag("sidekiq.job.args")).to eq([{"locale" => "en"}, [42]].to_s)
+      end
+
+      it "keeps the raw arguments when the payload is not in the ActiveJob format" do
+        Sidekiq::Client.push("class" => wrapper_class, "wrapped" => "FooJob", "args" => ["plain"])
+
+        expect(job_span.get_tag("sidekiq.job.args")).to eq(["plain"].to_s)
+      end
+    end
   end
 
   context "with delayed extensions",
