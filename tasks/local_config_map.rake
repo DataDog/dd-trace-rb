@@ -31,7 +31,8 @@ namespace :local_config_map do
   aliases = {}
   deprecations = Set.new
   alias_to_canonical = {}
-  startup_boolean_options = {}
+  startup_option_names = {bool: {}, int: {}}
+  startup_option_types = {"boolean" => :bool, "int" => :int}
   supported_configurations = data[:supportedConfigurations].each.with_object([]) do |(name, configs), result|
     configs.each do |config|
       config["aliases"]&.each do |alias_name|
@@ -51,9 +52,10 @@ namespace :local_config_map do
     end
     if configs.size == 1
       config = configs.first
-      if config["type"] == "boolean" && !config["allowed"] && !config["transform"] &&
+      type = startup_option_types[config["type"]]
+      if type && !config["allowed"] && !config["transform"] &&
           !config["sensitive"] && !config["deprecations"]
-        startup_boolean_options[name] = config["configurationNames"]&.first
+        startup_option_names.fetch(type)[name] = config["configurationNames"]&.first
       end
     end
     result << name
@@ -63,7 +65,7 @@ namespace :local_config_map do
   aliases = aliases.transform_values!(&:to_a).sort.to_h
   deprecations = deprecations.to_a.sort
   alias_to_canonical = alias_to_canonical.sort.to_h
-  startup_boolean_options = startup_boolean_options.sort.to_h
+  startup_option_names.transform_values! { |names| names.sort.to_h }
 
   # Read the data from the JSON file and generate ahead-of-time map for supported configurations, aliases and deprecations
   desc "Generate the supported configurations, aliases and deprecations map"
@@ -96,7 +98,10 @@ namespace :local_config_map do
                 #{ConfigPrinter.pp(alias_to_canonical)}.freeze
 
               STARTUP_BOOLEAN_OPTIONS =
-                #{ConfigPrinter.pp(startup_boolean_options)}.freeze
+                #{ConfigPrinter.pp(startup_option_names.fetch(:bool))}.freeze
+
+              STARTUP_INTEGER_OPTIONS =
+                #{ConfigPrinter.pp(startup_option_names.fetch(:int))}.freeze
             end
           end
         end

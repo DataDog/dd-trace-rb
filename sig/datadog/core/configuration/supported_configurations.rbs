@@ -8,6 +8,7 @@ module Datadog
       DEPRECATIONS: Set[env_var_name]
       ALIAS_TO_CANONICAL: Hash[env_var_name, env_var_name]
       STARTUP_BOOLEAN_OPTIONS: Hash[env_var_name, String?]
+      STARTUP_INTEGER_OPTIONS: Hash[env_var_name, String?]
     end
   end
 end

@@ -95,8 +95,10 @@ Edit the `supported-configurations.json` file and add your variable (Please keep
 #### Configuration Structure
 
 - `supportedConfigurations` maps variable names to configuration definitions. Ruby currently uses one definition per variable.
-  The generator indexes standard boolean definitions for the startup resolver. For a shared setting, copy the Node
-  reference manifest's `configurationNames` to give programmatic values the same names in the resolver.
+  The generator indexes standard boolean and integer definitions for the startup resolver. For a shared setting, copy the
+  Node reference manifest's `configurationNames` to give programmatic values the same names in the resolver.
+  Ruby applies its option setter after resolving values from each source. The Ruby integer parser handles inputs outside the
+  signed 64-bit range and supplies the original source-specific error for invalid values.
   - `version`: String indicating which implementations the tracer supports. Implementations are defined in the Configuration Registry. Versions are non-numeric to avoid confusion with library versions.
   - `type`: Optional, one of `boolean | int | float | string | array | map`. Indicates the type of the configuration value. **Different value means different version!**
   - `default`: Optional, the default value, as a string (like if we gave the default value through environment variable). **Different value means different version!**

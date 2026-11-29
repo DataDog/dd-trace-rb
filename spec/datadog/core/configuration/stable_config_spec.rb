@@ -127,6 +127,7 @@ RSpec.describe Datadog::Core::Configuration::StableConfig do
     let(:configuration) { Datadog::Core::Configuration }
     let(:settings) { configuration::Settings.new }
     let(:sources) { [] }
+    let(:diagnostics) { [] }
 
     before do
       skip_if_libdatadog_not_supported
@@ -137,7 +138,9 @@ RSpec.describe Datadog::Core::Configuration::StableConfig do
       allow(described_class).to receive(:configuration).and_return({})
       allow_any_instance_of(configuration::CoreConfigResolver).to receive(:request).and_wrap_original do |request, payload|
         reply = request.call(payload)
-        sources.concat(JSON.parse(reply).fetch("sources"))
+        result = JSON.parse(reply)
+        sources.concat(result.fetch("sources"))
+        diagnostics.concat(result.fetch("diagnostics"))
         reply
       end
     end
@@ -233,6 +236,103 @@ RSpec.describe Datadog::Core::Configuration::StableConfig do
       ])
       expect(settings.runtime_metrics.enabled).to be(false)
       expect(settings.tracing.log_injection).to be(true)
+    end
+
+    context "when an integer is configured in each startup source" do
+      with_env "DD_TRACE_RATE_LIMIT" => " \t+0D1_234\n"
+
+      it "uses the Ruby integer grammar before applying source precedence" do
+        allow(described_class).to receive(:configuration).and_return({
+          local: {config: {"DD_TRACE_RATE_LIMIT" => "3_2"}},
+          fleet: {config: {"DD_TRACE_RATE_LIMIT" => "0d4321"}},
+        })
+        sampling = settings.tracing.sampling
+        precedence = configuration::Option::Precedence
+
+        expect(sampling.rate_limit).to eq(4321)
+        expect(sources.map { |source| [source.fetch("origin"), source.fetch("input"), source.dig("value", "value")] }).to eq([
+          ["local_stable_config", "3_2", 32],
+          ["env_var", " \t+0D1_234\n", 1234],
+          ["fleet_stable_config", "0d4321", 4321],
+        ])
+        sampling.unset_option(:rate_limit, precedence: precedence::FLEET_STABLE)
+        expect(sampling.rate_limit).to eq(1234)
+        sampling.unset_option(:rate_limit, precedence: precedence::ENVIRONMENT)
+        expect(sampling.rate_limit).to eq(32)
+      end
+    end
+
+    it "uses the reference name and preserves exact code integers" do
+      sampling = settings.tracing.sampling
+      sampling.rate_limit = -(2**63)
+      expect(sampling.rate_limit).to eq(-(2**63))
+      expect(sources.map { |source| [source.fetch("input_name"), source.fetch("input")] }).to eq([
+        ["rateLimit", {"kind" => "number", "value" => -(2**63)}],
+      ])
+
+      sampling.rate_limit = 2**63
+      expect(sampling.rate_limit).to eq(2**63)
+      sampling.rate_limit = nil
+      expect(sampling.rate_limit).to be_nil
+      expect(sources.size).to eq(1)
+    end
+
+    context "when a Stable Config integer needs Ruby's parser" do
+      with_env "DD_TRACE_RATE_LIMIT" => nil
+
+      it "preserves arbitrary precision and the runtime's handling of NUL" do
+        embedded_nul = "1_2\0tail"
+        allow(described_class).to receive(:configuration).and_return({
+          local: {config: {"DD_TRACE_RATE_LIMIT" => embedded_nul}},
+          fleet: {config: {"DD_TRACE_RATE_LIMIT" => "9_223_372_036_854_775_808"}},
+        })
+        sampling = settings.tracing.sampling
+
+        expect(sampling.rate_limit).to eq(2**63)
+        sampling.unset_option(:rate_limit, precedence: configuration::Option::Precedence::FLEET_STABLE)
+        expect(sampling.rate_limit).to eq(Integer(embedded_nul, 10))
+        expect(sources.map { |source| source.fetch("value") }).to eq([nil, nil])
+        expect(diagnostics.map { |diagnostic| diagnostic.dig("problem", "kind") }).to eq(["invalid_value", "invalid_value"])
+      end
+    end
+
+    context "when the process integer is invalid" do
+      with_env "DD_TRACE_RATE_LIMIT" => "nope"
+
+      it "reports the environment name and keeps the applied local value" do
+        allow(described_class).to receive(:configuration).and_return({local: {config: {"DD_TRACE_RATE_LIMIT" => "0d12"}}})
+        sampling = settings.tracing.sampling
+
+        expect { sampling.rate_limit }.to raise_error(ArgumentError,
+          "Expected environment variable DD_TRACE_RATE_LIMIT to be a int, but 'nope' was provided.")
+        expect(sampling.rate_limit).to eq(12)
+        expect(sources.map { |source| source.fetch("origin") }).to eq(["local_stable_config", "env_var"])
+      end
+    end
+
+    context "when the fleet integer is invalid" do
+      with_env "DD_TRACE_RATE_LIMIT" => "0d12"
+
+      it "reports the Fleet Stable Config variable and keeps the applied process value" do
+        allow(described_class).to receive(:configuration).and_return({fleet: {config: {"DD_TRACE_RATE_LIMIT" => "1__2"}}})
+        sampling = settings.tracing.sampling
+
+        expect { sampling.rate_limit }.to raise_error(ArgumentError,
+          "Expected fleet configuration file variable DD_TRACE_RATE_LIMIT to be a int, but '1__2' was provided.")
+        expect(sampling.rate_limit).to eq(12)
+        expect(sources.map { |source| source.fetch("origin") }).to eq(["env_var", "fleet_stable_config"])
+      end
+    end
+
+    context "when a standard integer has a Ruby setter" do
+      with_env "DD_APPSEC_MAX_STACK_TRACES" => "-0d5"
+
+      it "applies the setter to the parsed value" do
+        expect(settings.appsec.stack_trace.max_stack_traces).to eq(0)
+        expect(sources.map { |source| [source.fetch("name"), source.dig("value", "value")] }).to eq([
+          ["DD_APPSEC_MAX_STACK_TRACES", -5],
+        ])
+      end
     end
 
     it "keeps the applied local boolean when reading the process value raises" do

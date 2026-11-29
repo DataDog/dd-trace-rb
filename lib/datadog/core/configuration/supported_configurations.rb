@@ -623,6 +623,43 @@ module Datadog
          "DD_TRACE_WATERDROP_ENABLED" => nil,
          "OTEL_LOG_LEVEL" => nil,
          "OTEL_TRACES_EXPORTER" => nil}.freeze
+
+      STARTUP_INTEGER_OPTIONS =
+        {"DD_AI_GUARD_MAX_CONTENT_SIZE" => "experimental.aiguard.maxContentSize",
+         "DD_AI_GUARD_MAX_MESSAGES_LENGTH" => "experimental.aiguard.maxMessagesLength",
+         "DD_AI_GUARD_TIMEOUT" => "experimental.aiguard.timeout",
+         "DD_API_SECURITY_MAX_DOWNSTREAM_BODY_BYTES" => nil,
+         "DD_API_SECURITY_MAX_DOWNSTREAM_REQUEST_BODY_ANALYSIS" => nil,
+         "DD_APPSEC_BODY_PARSING_SIZE_LIMIT" => nil,
+         "DD_APPSEC_MAX_STACK_TRACES" => "appsec.stackTrace.maxStackTraces",
+         "DD_APPSEC_MAX_STACK_TRACE_DEPTH" => "appsec.stackTrace.maxDepth",
+         "DD_APPSEC_MAX_STACK_TRACE_DEPTH_TOP_PERCENT" => nil,
+         "DD_APPSEC_TRACE_RATE_LIMIT" => "appsec.rateLimit",
+         "DD_DYNAMIC_INSTRUMENTATION_CAPTURE_TIMEOUT_MS" => "dynamicInstrumentation.captureTimeoutMs",
+         "DD_DYNAMIC_INSTRUMENTATION_EVALUATION_TIMEOUT_MS" => "dynamicInstrumentation.evaluationTimeoutMs",
+         "DD_DYNAMIC_INSTRUMENTATION_MAX_TIME_TO_SERIALIZE" => nil,
+         "DD_EXPERIMENTAL_FLAGGING_PROVIDER_INITIALIZATION_TIMEOUT_MS" =>
+          "experimental.flaggingProvider.initializationTimeoutMs",
+         "DD_FEATURE_FLAGS_CONFIGURATION_SOURCE_AGENTLESS_POLL_INTERVAL_SECONDS" => nil,
+         "DD_FEATURE_FLAGS_CONFIGURATION_SOURCE_AGENTLESS_REQUEST_TIMEOUT_SECONDS" => nil,
+         "DD_METRIC_AGENT_PORT" => nil,
+         "DD_PROFILING_EXPERIMENTAL_HEAP_SAMPLE_RATE" => nil,
+         "DD_PROFILING_MAX_FRAMES" => nil,
+         "DD_PROFILING_UPLOAD_PERIOD" => nil,
+         "DD_TELEMETRY_EXTENDED_HEARTBEAT_INTERVAL" => nil,
+         "DD_TRACE_AGENT_PORT" => "port",
+         "DD_TRACE_AGENT_TIMEOUT_SECONDS" => nil,
+         "DD_TRACE_RATE_LIMIT" => "rateLimit",
+         "DD_TRACE_X_DATADOG_TAGS_MAX_LENGTH" => nil,
+         "OTEL_BLRP_EXPORT_TIMEOUT" => nil,
+         "OTEL_BLRP_MAX_EXPORT_BATCH_SIZE" => nil,
+         "OTEL_BLRP_MAX_QUEUE_SIZE" => nil,
+         "OTEL_BLRP_SCHEDULE_DELAY" => nil,
+         "OTEL_EXPORTER_OTLP_LOGS_TIMEOUT" => nil,
+         "OTEL_EXPORTER_OTLP_METRICS_TIMEOUT" => nil,
+         "OTEL_EXPORTER_OTLP_TIMEOUT" => nil,
+         "OTEL_METRIC_EXPORT_INTERVAL" => nil,
+         "OTEL_METRIC_EXPORT_TIMEOUT" => nil}.freeze
     end
   end
 end
