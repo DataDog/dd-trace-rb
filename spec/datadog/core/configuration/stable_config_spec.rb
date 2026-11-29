@@ -199,6 +199,67 @@ RSpec.describe Datadog::Core::Configuration::StableConfig do
       expect(settings.version).to eq("release")
     end
 
+    context "when a standard boolean is configured in each startup source" do
+      with_env "DD_RUNTIME_METRICS_ENABLED" => " \tTrUe "
+
+      it "resolves raw values and retains false when restoring a source" do
+        allow(described_class).to receive(:configuration).and_return({
+          local: {config: {"DD_RUNTIME_METRICS_ENABLED" => "unexpected"}},
+          fleet: {config: {"DD_RUNTIME_METRICS_ENABLED" => ""}},
+        })
+        runtime_metrics = settings.runtime_metrics
+        precedence = configuration::Option::Precedence
+
+        expect(runtime_metrics.enabled).to be(false)
+        expect(sources.map { |source| [source.fetch("origin"), source.fetch("input"), source.dig("value", "value")] }).to eq([
+          ["local_stable_config", "unexpected", false],
+          ["env_var", " \tTrUe ", true],
+          ["fleet_stable_config", "", false],
+        ])
+        runtime_metrics.unset_option(:enabled, precedence: precedence::FLEET_STABLE)
+        expect(runtime_metrics.enabled).to be(true)
+        runtime_metrics.unset_option(:enabled, precedence: precedence::ENVIRONMENT)
+        expect(runtime_metrics.enabled).to be(false)
+      end
+    end
+
+    it "uses the reference programmatic names for typed booleans" do
+      settings.runtime_metrics.enabled = false
+      settings.tracing.log_injection = true
+
+      expect(sources.map { |source| [source.fetch("name"), source.fetch("input_name"), source.fetch("input")] }).to eq([
+        ["DD_RUNTIME_METRICS_ENABLED", "runtimeMetrics.enabled", {"kind" => "boolean", "value" => false}],
+        ["DD_LOGS_INJECTION", "logInjection", {"kind" => "boolean", "value" => true}],
+      ])
+      expect(settings.runtime_metrics.enabled).to be(false)
+      expect(settings.tracing.log_injection).to be(true)
+    end
+
+    it "keeps the applied local boolean when reading the process value raises" do
+      allow(described_class).to receive(:configuration).and_return({
+        local: {config: {"DD_RUNTIME_METRICS_ENABLED" => "true"}},
+      })
+      allow(Datadog::DATADOG_ENV).to receive(:[]).and_call_original
+      invalid = (+"\xFF").force_encoding(::Encoding::UTF_8)
+      allow(Datadog::DATADOG_ENV).to receive(:[]).with("DD_RUNTIME_METRICS_ENABLED").and_return(invalid)
+
+      runtime_metrics = settings.runtime_metrics
+      expect { runtime_metrics.enabled }.to raise_error(ArgumentError) do |error|
+        expect(error.message.b).to include("Expected environment variable DD_RUNTIME_METRICS_ENABLED")
+      end
+      expect(runtime_metrics.enabled).to be(true)
+      expect(sources.map { |source| source.fetch("origin") }).to eq(["local_stable_config"])
+    end
+
+    context "when a boolean has a custom parser" do
+      with_env "DD_TRACE_DEBUG" => nil, "OTEL_LOG_LEVEL" => "debug"
+
+      it "lets the Ruby parser interpret the OTel alias" do
+        expect(settings.diagnostics.debug).to be(true)
+        expect(sources).to be_empty
+      end
+    end
+
     it "preserves nil and byte strings in code assignments" do
       settings.service = nil
       expect(settings.service).to be_nil
@@ -229,7 +290,7 @@ RSpec.describe Datadog::Core::Configuration::StableConfig do
     end
 
     context "when the native resolver reports an error" do
-      with_env "DD_SERVICE" => "environment-service"
+      with_env "DD_SERVICE" => "environment-service", "DD_RUNTIME_METRICS_ENABLED" => " TrUe "
 
       it "preserves the environment and code values" do
         allow_any_instance_of(configuration::CoreConfigResolver).to receive(:request).and_return(
@@ -240,6 +301,9 @@ RSpec.describe Datadog::Core::Configuration::StableConfig do
         service = "code-service"
         settings.service = service
         expect(settings.service).to equal(service)
+        expect(settings.runtime_metrics.enabled).to be(true)
+        settings.runtime_metrics.enabled = false
+        expect(settings.runtime_metrics.enabled).to be(false)
       end
     end
 
