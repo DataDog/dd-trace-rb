@@ -41,7 +41,7 @@ module Datadog
           reply["sources"].each_with_object({}) do |source, values_by_origin|
             values_by_origin[source["origin"]] = source.dig("value", "value")
           end
-        rescue JSON::ParserError, RuntimeError
+        rescue JSON::GeneratorError, JSON::ParserError, RuntimeError
           nil
         end
       end

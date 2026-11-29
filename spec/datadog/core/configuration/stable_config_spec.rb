@@ -120,6 +120,155 @@ RSpec.describe Datadog::Core::Configuration::StableConfig do
     expect(status).to be_success, stderr
   end
 
+  describe "native startup settings" do
+    with_env "DD_ENV" => nil, "DD_SERVICE" => nil, "DD_VERSION" => nil, "OTEL_SERVICE_NAME" => nil,
+      "DD_TAGS" => nil, "OTEL_RESOURCE_ATTRIBUTES" => nil
+
+    let(:configuration) { Datadog::Core::Configuration }
+    let(:settings) { configuration::Settings.new }
+    let(:sources) { [] }
+
+    before do
+      skip_if_libdatadog_not_supported
+      unless defined?(Datadog::Core::Configuration::CoreConfigResolver)
+        skip "requires a libdatadog build with the config-core feature"
+      end
+
+      allow(described_class).to receive(:configuration).and_return({})
+      allow_any_instance_of(configuration::CoreConfigResolver).to receive(:request).and_wrap_original do |request, payload|
+        reply = request.call(payload)
+        sources.concat(JSON.parse(reply).fetch("sources"))
+        reply
+      end
+    end
+
+    context "when service is configured in each startup source" do
+      with_env "OTEL_SERVICE_NAME" => "process"
+
+      it "applies each service before reading the next source" do
+        allow(described_class).to receive(:configuration).and_return({
+          local: {config: {"OTEL_SERVICE_NAME" => "local"}},
+          fleet: {config: {"DD_SERVICE" => "fleet", "OTEL_SERVICE_NAME" => "ignored"}},
+        })
+
+        process = Datadog::Core::Environment::Process
+        published = []
+        allow(process).to receive(:set_service).and_wrap_original do |set_service, value, **options|
+          published << value
+          set_service.call(value, **options)
+        end
+        allow(Datadog::DATADOG_ENV).to receive(:[]).and_wrap_original do |get, name|
+          if name == "DD_SERVICE"
+            expect(published.last).to eq("local")
+            expect(process.tags).to include("svc.user:true")
+          end
+          get.call(name)
+        end
+
+        expect(settings.service).to eq("fleet")
+        expect(sources.map { |source| [source.fetch("origin"), source.dig("value", "value")] }).to eq([
+          ["local_stable_config", "local"], ["env_var", "process"], ["fleet_stable_config", "fleet"],
+        ])
+        settings.unset_option(:service, precedence: configuration::Option::Precedence::FLEET_STABLE)
+        expect(settings.service).to eq("process")
+        expect(published.last).to eq("process")
+        settings.unset_option(:service, precedence: configuration::Option::Precedence::ENVIRONMENT)
+        expect(settings.service).to eq("local")
+        expect(published.last).to eq("local")
+      end
+    end
+
+    it "uses the manifest's typed code inputs and preserves caller-owned strings" do
+      service = Class.new(String) do
+        def to_json(*)
+          raise "must not serialize the original string object"
+        end
+      end.new("service").freeze
+
+      settings.env = "environment"
+      settings.service = service
+      settings.version = "release"
+
+      expect(sources.map { |source| [source.fetch("name"), source.fetch("input_name"), source.fetch("input")] }).to eq([
+        ["DD_ENV", "env", {"kind" => "string", "value" => "environment"}],
+        ["DD_SERVICE", "service", {"kind" => "string", "value" => "service"}],
+        ["DD_VERSION", "version", {"kind" => "string", "value" => "release"}],
+      ])
+      expect(settings.service).to equal(service)
+      expect(settings.env).to eq("environment")
+      expect(settings.version).to eq("release")
+    end
+
+    it "preserves nil and byte strings in code assignments" do
+      settings.service = nil
+      expect(settings.service).to be_nil
+
+      bytes = "\xFF".b.freeze
+      settings.service = bytes
+      expect(settings.service).to equal(bytes)
+      expect(sources).to be_empty
+    end
+
+    context "when the canonical service is empty" do
+      with_env "DD_SERVICE" => "", "OTEL_SERVICE_NAME" => "alias"
+
+      it "uses the explicit empty service" do
+        expect(settings.service).to eq("")
+        expect(settings.service_without_fallback).to eq("")
+        expect(sources.map { |source| source.dig("value", "value") }).to eq([""])
+      end
+    end
+
+    context "when the service environment value contains non-UTF-8 bytes" do
+      with_env "DD_SERVICE" => "\xFF".b
+
+      it "preserves the original bytes" do
+        expect(settings.service.bytes).to eq([255])
+        expect(sources).to be_empty
+      end
+    end
+
+    context "when the native resolver reports an error" do
+      with_env "DD_SERVICE" => "environment-service"
+
+      it "preserves the environment and code values" do
+        allow_any_instance_of(configuration::CoreConfigResolver).to receive(:request).and_return(
+          '{"status":"error","message":"invalid manifest"}',
+        )
+
+        expect(settings.service).to eq("environment-service")
+        service = "code-service"
+        settings.service = service
+        expect(settings.service).to equal(service)
+      end
+    end
+
+    it "keeps the service when the manifest path cannot be JSON encoded" do
+      script = <<~'RUBY'
+        manifest_requested = false
+        File.singleton_class.prepend(Module.new do
+          define_method(:expand_path) do |path, *arguments|
+            if path == "../../../../supported-configurations.json"
+              manifest_requested = true
+              "/datadog-\xFF/supported-configurations.json".b
+            else
+              super(path, *arguments)
+            end
+          end
+        end)
+
+        require "datadog"
+        abort "service value differs" unless Datadog.configuration.service == "environment-service"
+        abort "manifest path was not requested" unless manifest_requested
+      RUBY
+
+      _, stderr, status = Open3.capture3(
+        {"DD_SERVICE" => "environment-service"}, RbConfig.ruby, "-Ilib", "-e", script,
+      )
+      expect(status).to be_success, stderr
+    end
+  end
+
   describe "#extract_configuration" do
     context "when libdatadog API is not available" do
       it "returns an empty hash" do

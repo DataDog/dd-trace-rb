@@ -81,15 +81,21 @@ module Datadog
 
         def set_default_value: () -> void
 
-        def set_core_environment_values: () -> bool
+        CORE_SETTING_NAMES: Hash[String, Symbol]
 
-        def resolve_core_environment_values: (StartupConfig::setting env, Hash[Precedence::Value, String] values) -> void
+        def core_environment_name: () -> StartupConfig::environment_name?
 
-        def set_env_value: () -> void
+        def set_environment_values: () -> void
 
-        def set_customer_stable_config_value: () -> void
+        def apply_core_environment_values: (StartupConfig::environment_name env, Hash[Precedence::Value, String] values) -> void
 
-        def set_fleet_stable_config_value: () -> void
+        def resolve_core_programmatic_value: (String value) -> String
+
+        def resolve_core_values: (StartupConfig::environment_name | StartupConfig::programmatic_name name, Array[StartupConfig::layer] layers) -> Hash[String, String]?
+
+        def wire_compatible_string?: (String value) -> bool
+
+        def each_environment_value: () { (Precedence::Value precedence, env_value value) -> void } -> void
 
         def get_value_from_env: () -> env_value
 

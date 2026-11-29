@@ -150,11 +150,7 @@ module Datadog
             # This approach handles scenarios where an environment value is unset
             # by falling back to the default value consistently.
             set_default_value
-            unless set_core_environment_values
-              set_customer_stable_config_value
-              set_env_value
-              set_fleet_stable_config_value
-            end
+            set_environment_values
           end
 
           @value
@@ -310,7 +306,14 @@ module Datadog
         # Directly manipulates the current value and currently set precedence.
         def internal_set(value, precedence)
           old_value = @value
-          (@value = context_exec(validate_type(value), old_value, &definition.setter)).tap do |v|
+          validated = validate_type(value)
+          if precedence.equal?(Precedence::PROGRAMMATIC)
+            case validated
+            when String
+              validated = resolve_core_programmatic_value(validated)
+            end
+          end
+          (@value = context_exec(validated, old_value, &definition.setter)).tap do |v|
             @is_set = true
             @precedence_set = precedence
             # Store original value to ensure we can always safely call `#internal_set`
@@ -333,72 +336,98 @@ module Datadog
           set(default_value, precedence: Precedence::DEFAULT)
         end
 
-        def set_core_environment_values
+        CORE_SETTING_NAMES = {"DD_ENV" => :env, "DD_SERVICE" => :service, "DD_VERSION" => :version}.freeze
+        private_constant :CORE_SETTING_NAMES
+
+        def core_environment_name
+          return unless defined?(CoreConfigResolver)
+
           env = definition.env
-          return false unless defined?(CoreConfigResolver)
-          return false unless env == "DD_ENV" || env == "DD_VERSION"
-          return false unless definition.type == :string && definition.env_parser.nil? &&
-            definition.setter.equal?(OptionDefinition::IDENTITY) && definition.after_set.nil?
+          return unless CORE_SETTING_NAMES.key?(env) && definition.type == :string && definition.env_parser.nil? &&
+            definition.setter.equal?(OptionDefinition::IDENTITY)
 
-          stable_config = StableConfig.configuration
-          local_config = stable_config.dig(:local, :config)
-          fleet_config = stable_config.dig(:fleet, :config)
-          # @type var values: Hash[Precedence::Value, String]
-          values = {
-            Precedence::LOCAL_STABLE => local_config && get_value_from(local_config, "local"),
-            Precedence::ENVIRONMENT => get_value_from_env,
-            Precedence::FLEET_STABLE => fleet_config && get_value_from(fleet_config, "fleet"),
-          }.compact
-          return true if values.empty?
-
-          wire_safe = values.values.all? do |value|
-            value.ascii_only? || (value.encoding == ::Encoding::UTF_8 && value.valid_encoding?)
-          end
-          if wire_safe
-            env_name = env #: StartupConfig::setting
-            resolve_core_environment_values(env_name, values)
-          end
-          values.each_pair { |precedence, value| set(value, precedence: precedence) }
-          true
+          env #: StartupConfig::environment_name
         end
 
-        def resolve_core_environment_values(env, values)
-          require_relative "startup_config"
-
-          layers = values.map do |precedence, value|
-            {origin: precedence.origin, entries: [{name: env, value: value}]} #: StartupConfig::layer
-          end
-          sources = StartupConfig.resolve(layers)
-          unless sources
-            Datadog.config_init_logger.debug { "Unable to resolve #{env} with libdatadog startup config" }
+        def set_environment_values
+          env = core_environment_name
+          unless env
+            each_environment_value { |precedence, value| set(value, precedence: precedence) }
             return
           end
 
-          values.each_key do |precedence|
-            value = sources[precedence.origin]
-            values[precedence] = value if value && value != values[precedence]
+          values = {} #: Hash[Precedence::Value, String]
+          apply_in_order = definition.after_set
+          each_environment_value do |precedence, value|
+            string = value #: String
+            values[precedence] = string
+            if apply_in_order
+              apply_core_environment_values(env, values)
+              values.clear
+            end
+          end
+          apply_core_environment_values(env, values)
+        end
+
+        def apply_core_environment_values(env, values)
+          return if values.empty?
+
+          if values.values.all? { |value| wire_compatible_string?(value) }
+            layers = values.map do |precedence, value|
+              {origin: precedence.origin, entries: [{name: env, value: value}]} #: StartupConfig::layer
+            end
+            sources = resolve_core_values(env, layers)
+          end
+
+          values.each_pair do |precedence, value|
+            resolved = sources&.[](precedence.origin)
+            set((resolved && resolved != value) ? resolved : value, precedence: precedence)
           end
         end
 
-        def set_env_value
-          value = get_value_from_env
-          set(value, precedence: Precedence::ENVIRONMENT) unless value.nil?
+        def resolve_core_programmatic_value(value)
+          env = core_environment_name
+          return value unless env && CORE_SETTING_NAMES.fetch(env) == definition.name
+
+          string = String.new(value)
+          return value unless wire_compatible_string?(string)
+
+          name = definition.name.to_s #: StartupConfig::programmatic_name
+          layer = {
+            origin: Precedence::PROGRAMMATIC.origin,
+            entries: [{name: name, value: {kind: "string", value: string}}],
+          } #: StartupConfig::layer
+          resolved = resolve_core_values(name, [layer])&.[](layer[:origin])
+          (resolved && resolved != string) ? resolved : value
         end
 
-        def set_customer_stable_config_value
+        def resolve_core_values(name, layers)
+          require_relative "startup_config"
+
+          sources = StartupConfig.resolve(layers)
+          Datadog.config_init_logger.debug { "Unable to resolve #{name} with libdatadog startup config" } unless sources
+          sources
+        end
+
+        def wire_compatible_string?(value)
+          value.ascii_only? || (value.encoding == ::Encoding::UTF_8 && value.valid_encoding?)
+        end
+
+        def each_environment_value
           customer_config = StableConfig.configuration.dig(:local, :config)
-          return if customer_config.nil?
+          if customer_config
+            value = get_value_from(customer_config, "local")
+            yield Precedence::LOCAL_STABLE, value unless value.nil?
+          end
 
-          value = get_value_from(customer_config, "local")
-          set(value, precedence: Precedence::LOCAL_STABLE) unless value.nil?
-        end
+          value = get_value_from_env
+          yield Precedence::ENVIRONMENT, value unless value.nil?
 
-        def set_fleet_stable_config_value
           fleet_config = StableConfig.configuration.dig(:fleet, :config)
           return if fleet_config.nil?
 
           value = get_value_from(fleet_config, "fleet")
-          set(value, precedence: Precedence::FLEET_STABLE) unless value.nil?
+          yield Precedence::FLEET_STABLE, value unless value.nil?
         end
 
         def get_value_from_env

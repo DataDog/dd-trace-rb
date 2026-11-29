@@ -362,6 +362,7 @@
       {
         "version": "B",
         "type": "string",
+        "configurationNames": ["env"],
         "default": null
       }
     ],
@@ -822,6 +823,7 @@
       {
         "version": "B",
         "type": "string",
+        "configurationNames": ["service"],
         "default": "ruby",
         "aliases": ["OTEL_SERVICE_NAME"]
       }
@@ -2579,6 +2581,7 @@
       {
         "version": "B",
         "type": "string",
+        "configurationNames": ["version"],
         "default": null
       }
     ],

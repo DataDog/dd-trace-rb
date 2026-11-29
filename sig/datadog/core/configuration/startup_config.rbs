@@ -2,8 +2,14 @@ module Datadog
   module Core
     module Configuration
       module StartupConfig
-        type setting = "DD_ENV" | "DD_VERSION"
-        type layer = { origin: String, entries: [{ name: setting, value: String }] }
+        type environment_name = "DD_ENV" | "DD_SERVICE" | "DD_VERSION"
+
+        type programmatic_name = "env" | "service" | "version"
+
+        type entry = { name: environment_name, value: String }
+          | { name: programmatic_name, value: { kind: "string", value: String } }
+
+        type layer = { origin: String, entries: [entry] }
 
         MUTEX: Mutex
 
