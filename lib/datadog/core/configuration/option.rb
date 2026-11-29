@@ -351,44 +351,32 @@ module Datadog
           }.compact
           return true if values.empty?
 
-          if values.values.all? { |value| value.encoding == ::Encoding::UTF_8 && value.valid_encoding? }
-            resolve_core_environment_values(env, values)
+          wire_safe = values.values.all? do |value|
+            value.ascii_only? || (value.encoding == ::Encoding::UTF_8 && value.valid_encoding?)
+          end
+          if wire_safe
+            env_name = env #: StartupConfig::setting
+            resolve_core_environment_values(env_name, values)
           end
           values.each_pair { |precedence, value| set(value, precedence: precedence) }
           true
         end
 
         def resolve_core_environment_values(env, values)
-          require "json"
-          configuration_directory = __dir__ #: String
+          require_relative "startup_config"
 
-          request = {
-            version: 1,
-            operation: "resolve_once",
-            manifest: {
-              kind: "path",
-              value: File.expand_path("../../../../supported-configurations.json", configuration_directory),
-            },
-            inputs: {
-              skip_defaults: true,
-              report_sources: true,
-              layers: values.map do |precedence, value|
-                {origin: precedence.origin, entries: [{name: env, value: value}]}
-              end,
-            },
-          }
-          reply = JSON.parse(CoreConfigResolver.new.request(JSON.generate(request)))
-          unless reply["status"] == "complete" && reply["sources"].length == values.length
+          layers = values.map do |precedence, value|
+            {origin: precedence.origin, entries: [{name: env, value: value}]} #: StartupConfig::layer
+          end
+          sources = StartupConfig.resolve(layers)
+          unless sources
             Datadog.config_init_logger.debug { "Unable to resolve #{env} with libdatadog startup config" }
             return
           end
 
-          sources = reply["sources"].each_with_object({}) do |source, values_by_origin|
-            values_by_origin[source["origin"]] = source.dig("value", "value")
-          end
           values.each_key do |precedence|
-            value = sources[precedence.origin] #: String?
-            values[precedence] = value if value
+            value = sources[precedence.origin]
+            values[precedence] = value if value && value != values[precedence]
           end
         end
 

@@ -3,6 +3,7 @@ module Datadog
     module Configuration
       class CoreConfigResolver
         def initialize: () -> void
+
         def request: (String payload) -> String
       end
 
