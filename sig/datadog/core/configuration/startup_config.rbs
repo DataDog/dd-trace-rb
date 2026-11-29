@@ -2,12 +2,8 @@ module Datadog
   module Core
     module Configuration
       module StartupConfig
-        type environment_name = "DD_ENV" | "DD_SERVICE" | "DD_VERSION"
-
-        type programmatic_name = "env" | "service" | "version"
-
-        type entry = { name: environment_name, value: String }
-          | { name: programmatic_name, value: { kind: "string", value: String } }
+        type wire_value = { kind: "string", value: String } | { kind: "boolean", value: bool }
+        type entry = { name: String, value: String | wire_value }
 
         type layer = { origin: String, entries: [entry] }
 
@@ -15,7 +11,7 @@ module Datadog
 
         self.@resolver: CoreConfigResolver?
 
-        def self.resolve: (Array[layer] layers) -> Hash[String, String]?
+        def self.resolve: (Array[layer] layers) -> Hash[String, String | bool]?
       end
     end
   end

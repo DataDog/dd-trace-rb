@@ -203,7 +203,9 @@ module Datadog
 
         private
 
-        def coerce_env_variable(value)
+        def coerce_env_variable(value, raw: false)
+          return value if raw && wire_compatible_string?(value)
+
           env_parser = @definition.env_parser
           return context_exec(value, &env_parser) if env_parser
 
@@ -309,7 +311,7 @@ module Datadog
           validated = validate_type(value)
           if precedence.equal?(Precedence::PROGRAMMATIC)
             case validated
-            when String
+            when String, TrueClass, FalseClass
               validated = resolve_core_programmatic_value(validated)
             end
           end
@@ -343,10 +345,14 @@ module Datadog
           return unless defined?(CoreConfigResolver)
 
           env = definition.env
-          return unless CORE_SETTING_NAMES.key?(env) && definition.type == :string && definition.env_parser.nil? &&
-            definition.setter.equal?(OptionDefinition::IDENTITY)
+          return unless env && definition.env_parser.nil? && definition.setter.equal?(OptionDefinition::IDENTITY)
 
-          env #: StartupConfig::environment_name
+          case definition.type
+          when :string
+            env if CORE_SETTING_NAMES.key?(env)
+          when :bool
+            env if STARTUP_BOOLEAN_OPTIONS.key?(env)
+          end
         end
 
         def set_environment_values
@@ -356,11 +362,11 @@ module Datadog
             return
           end
 
-          values = {} #: Hash[Precedence::Value, String]
-          apply_in_order = definition.after_set
-          each_environment_value do |precedence, value|
-            string = value #: String
-            values[precedence] = string
+          values = {} #: Hash[Precedence::Value, String | bool]
+          apply_in_order = definition.type == :bool || definition.after_set
+          each_environment_value(raw: true) do |precedence, value|
+            input = value #: (String | bool)
+            values[precedence] = input
             if apply_in_order
               apply_core_environment_values(env, values)
               values.clear
@@ -372,33 +378,47 @@ module Datadog
         def apply_core_environment_values(env, values)
           return if values.empty?
 
-          if values.values.all? { |value| wire_compatible_string?(value) }
+          if values.all? { |_precedence, value| value.is_a?(String) && wire_compatible_string?(value) }
             layers = values.map do |precedence, value|
-              {origin: precedence.origin, entries: [{name: env, value: value}]} #: StartupConfig::layer
+              string = value #: String
+              {origin: precedence.origin, entries: [{name: env, value: string}]} #: StartupConfig::layer
             end
             sources = resolve_core_values(env, layers)
           end
 
           values.each_pair do |precedence, value|
             resolved = sources&.[](precedence.origin)
-            set((resolved && resolved != value) ? resolved : value, precedence: precedence)
+            if resolved.nil? || resolved == value
+              resolved = value.is_a?(String) ? coerce_env_variable(value) : value
+            end
+            set(resolved, precedence: precedence)
           end
         end
 
         def resolve_core_programmatic_value(value)
           env = core_environment_name
-          return value unless env && CORE_SETTING_NAMES.fetch(env) == definition.name
+          return value unless env
 
-          string = String.new(value)
-          return value unless wire_compatible_string?(string)
+          if value.is_a?(String)
+            return value unless CORE_SETTING_NAMES[env] == definition.name
 
-          name = definition.name.to_s #: StartupConfig::programmatic_name
+            string = String.new(value)
+            return value unless wire_compatible_string?(string)
+
+            name = definition.name.to_s
+            encoded = {kind: "string", value: string} #: StartupConfig::wire_value
+          else
+            name = STARTUP_BOOLEAN_OPTIONS[env]
+            return value unless name
+
+            encoded = {kind: "boolean", value: value} #: StartupConfig::wire_value
+          end
           layer = {
             origin: Precedence::PROGRAMMATIC.origin,
-            entries: [{name: name, value: {kind: "string", value: string}}],
+            entries: [{name: name, value: encoded}],
           } #: StartupConfig::layer
           resolved = resolve_core_values(name, [layer])&.[](layer[:origin])
-          (resolved && resolved != string) ? resolved : value
+          (resolved.nil? || resolved == encoded[:value]) ? value : resolved
         end
 
         def resolve_core_values(name, layers)
@@ -413,29 +433,29 @@ module Datadog
           value.ascii_only? || (value.encoding == ::Encoding::UTF_8 && value.valid_encoding?)
         end
 
-        def each_environment_value
+        def each_environment_value(raw: false)
           customer_config = StableConfig.configuration.dig(:local, :config)
           if customer_config
-            value = get_value_from(customer_config, "local")
+            value = get_value_from(customer_config, "local", raw: raw)
             yield Precedence::LOCAL_STABLE, value unless value.nil?
           end
 
-          value = get_value_from_env
+          value = get_value_from_env(raw: raw)
           yield Precedence::ENVIRONMENT, value unless value.nil?
 
           fleet_config = StableConfig.configuration.dig(:fleet, :config)
           return if fleet_config.nil?
 
-          value = get_value_from(fleet_config, "fleet")
+          value = get_value_from(fleet_config, "fleet", raw: raw)
           yield Precedence::FLEET_STABLE, value unless value.nil?
         end
 
-        def get_value_from_env
+        def get_value_from_env(raw: false)
           env = definition.env
           return unless env
 
           value = DATADOG_ENV[env]
-          coerce_env_variable(value) unless value.nil?
+          coerce_env_variable(value, raw: raw) unless value.nil?
         rescue ArgumentError
           # This will be raised when the type is set to :int or :float but an invalid env var value is provided.
           raise ArgumentError,
@@ -445,14 +465,14 @@ module Datadog
             "to be a #{definition.type}, but '#{value}' was provided."
         end
 
-        def get_value_from(source_env, source_name)
+        def get_value_from(source_env, source_name, raw: false)
           env = definition.env
           return unless env
 
           # An instance of ConfigHelper could be used with any Hash but this is the only place where
           # it's used with something else than ENV, let's keep it simple for now by overriding the source_env parameter.
           value = DATADOG_ENV.get_environment_variable(env, source_env: source_env)
-          coerce_env_variable(value) unless value.nil?
+          coerce_env_variable(value, raw: raw) unless value.nil?
         rescue ArgumentError
           # This will be raised when the type is set to :int or :float but an invalid env var value is provided.
           raise ArgumentError,

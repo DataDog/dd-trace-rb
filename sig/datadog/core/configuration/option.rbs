@@ -64,7 +64,7 @@ module Datadog
 
         private
 
-        def coerce_env_variable: (String value) -> env_value
+        def coerce_env_variable: (String value, ?raw: bool) -> env_value
 
         class InvalidDefinitionError < StandardError
         end
@@ -83,23 +83,23 @@ module Datadog
 
         CORE_SETTING_NAMES: Hash[String, Symbol]
 
-        def core_environment_name: () -> StartupConfig::environment_name?
+        def core_environment_name: () -> String?
 
         def set_environment_values: () -> void
 
-        def apply_core_environment_values: (StartupConfig::environment_name env, Hash[Precedence::Value, String] values) -> void
+        def apply_core_environment_values: (String env, Hash[Precedence::Value, String | bool] values) -> void
 
-        def resolve_core_programmatic_value: (String value) -> String
+        def resolve_core_programmatic_value: (String | bool value) -> (String | bool)
 
-        def resolve_core_values: (StartupConfig::environment_name | StartupConfig::programmatic_name name, Array[StartupConfig::layer] layers) -> Hash[String, String]?
+        def resolve_core_values: (String name, Array[StartupConfig::layer] layers) -> Hash[String, String | bool]?
 
         def wire_compatible_string?: (String value) -> bool
 
-        def each_environment_value: () { (Precedence::Value precedence, env_value value) -> void } -> void
+        def each_environment_value: (?raw: bool) { (Precedence::Value precedence, env_value value) -> void } -> void
 
-        def get_value_from_env: () -> env_value
+        def get_value_from_env: (?raw: bool) -> env_value
 
-        def get_value_from: (env_vars env_vars, String source_name) -> env_value
+        def get_value_from: (env_vars env_vars, String source_name, ?raw: bool) -> env_value
 
         UNSET: Object
       end
