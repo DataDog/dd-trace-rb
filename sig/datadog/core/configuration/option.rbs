@@ -83,7 +83,7 @@ module Datadog
 
         def set_core_environment_values: () -> bool
 
-        def resolve_core_environment_values: (String env, Hash[Precedence::Value, String] values) -> void
+        def resolve_core_environment_values: (StartupConfig::setting env, Hash[Precedence::Value, String] values) -> void
 
         def set_env_value: () -> void
 

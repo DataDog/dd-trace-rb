@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "json"
+require "open3"
 
 RSpec.describe Datadog::Core::Configuration::StableConfig do
   before do
@@ -37,39 +38,86 @@ RSpec.describe Datadog::Core::Configuration::StableConfig do
     end
   end
 
-  it "keeps native startup values available when a higher source is unset" do
+  it "reuses one native schema and restores earlier startup sources" do
     skip_if_libdatadog_not_supported
     unless defined?(Datadog::Core::Configuration::CoreConfigResolver)
       skip "requires a libdatadog build with the config-core feature"
     end
 
     config = Datadog::Core::Configuration
+    require "datadog/core/configuration/startup_config"
+    startup_config = config::StartupConfig
+    previous_resolver = startup_config.instance_variable_get(:@resolver)
+    startup_config.instance_variable_set(:@resolver, nil)
+
     allow(described_class).to receive(:configuration).and_return({
       local: {config: {"DD_ENV" => "local"}},
       fleet: {config: {"DD_ENV" => "fleet"}},
     })
     allow(Datadog::DATADOG_ENV).to receive(:[]).and_call_original
-    allow(Datadog::DATADOG_ENV).to receive(:[]).with("DD_ENV").and_return("process")
-    allow(Datadog::DATADOG_ENV).to receive(:[]).with("DD_VERSION").and_return(nil)
+    process_value = "process".encode(Encoding::US_ASCII).freeze
+    allow(Datadog::DATADOG_ENV).to receive(:[]).with("DD_ENV").and_return(process_value)
+    allow(Datadog::DATADOG_ENV).to receive(:[]).with("DD_VERSION").and_return("version")
 
     resolver = config::CoreConfigResolver.new
     allow(config::CoreConfigResolver).to receive(:new).and_return(resolver)
-    expect(resolver).to receive(:request).and_wrap_original do |request, value|
+    operations = []
+    source_orders = []
+    allow(resolver).to receive(:request).and_wrap_original do |request, value|
+      operations << JSON.parse(value).fetch("operation")
       result = request.call(value)
       snapshot = JSON.parse(result)
       expect(snapshot.fetch("status")).to eq("complete")
-      expect(snapshot.fetch("sources").map { |source| source.fetch("origin") }).to eq(
-        ["local_stable_config", "env_var", "fleet_stable_config"],
-      )
+      source_orders << snapshot.fetch("sources").map { |source| source.fetch("origin") }
       result
     end
 
     settings = config::Settings.new
     expect(settings.env).to eq("fleet")
+    expect(settings.version).to eq("version")
+    expect(config::CoreConfigResolver).to have_received(:new).once
+    expect(operations).to eq(["initialize", "resolve"])
+    expect(source_orders).to contain_exactly(
+      ["local_stable_config", "env_var", "fleet_stable_config"],
+      ["env_var"],
+    )
     settings.unset_option(:env, precedence: config::Option::Precedence::FLEET_STABLE)
-    expect(settings.env).to eq("process")
+    expect(settings.env).to equal(process_value)
     settings.unset_option(:env, precedence: config::Option::Precedence::ENVIRONMENT)
     expect(settings.env).to eq("local")
+  ensure
+    startup_config&.instance_variable_set(:@resolver, previous_resolver)
+  end
+
+  it "resolves real environment strings in the C locale without changing their encoding" do
+    skip_if_libdatadog_not_supported
+    unless defined?(Datadog::Core::Configuration::CoreConfigResolver)
+      skip "requires a libdatadog build with the config-core feature"
+    end
+
+    script = <<~RUBY
+      requested = false
+      trace = TracePoint.new(:c_call) do |event|
+        if event.method_id == :request && event.defined_class.name == "Datadog::Core::Configuration::CoreConfigResolver"
+          requested = true
+        end
+      end
+      trace.enable do
+        require "datadog"
+        settings = Datadog.configuration
+        source = ENV.fetch("DD_ENV")
+        abort "configuration value differs" unless settings.env == source && settings.version == "native-release"
+        abort "environment string metadata differs" unless settings.env.encoding == source.encoding &&
+          settings.env.frozen? == source.frozen?
+      end
+      abort "the native resolver did not run" unless requested
+    RUBY
+
+    _, stderr, status = Open3.capture3(
+      {"LC_ALL" => "C", "DD_ENV" => "native-env", "DD_VERSION" => "native-release"},
+      RbConfig.ruby, "-Ilib", "-e", script,
+    )
+    expect(status).to be_success, stderr
   end
 
   describe "#extract_configuration" do

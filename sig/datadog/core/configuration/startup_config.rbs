@@ -1,0 +1,16 @@
+module Datadog
+  module Core
+    module Configuration
+      module StartupConfig
+        type setting = "DD_ENV" | "DD_VERSION"
+        type layer = { origin: String, entries: [{ name: setting, value: String }] }
+
+        MUTEX: Mutex
+
+        self.@resolver: CoreConfigResolver?
+
+        def self.resolve: (Array[layer] layers) -> Hash[String, String]?
+      end
+    end
+  end
+end

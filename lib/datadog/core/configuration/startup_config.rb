@@ -1,0 +1,50 @@
+# frozen_string_literal: true
+
+require "json"
+
+module Datadog
+  module Core
+    module Configuration
+      # @api private
+      module StartupConfig
+        MUTEX = Mutex.new
+        private_constant :MUTEX
+
+        def self.resolve(layers)
+          request = {
+            version: 1,
+            operation: "resolve",
+            resolved_only: true,
+            inputs: {skip_defaults: true, report_sources: true, layers: layers},
+          }
+          reply = MUTEX.synchronize do
+            resolver = @resolver
+            payload = if resolver
+              request
+            else
+              resolver = CoreConfigResolver.new
+              configuration_directory = __dir__ #: String
+              request.merge(
+                operation: "initialize",
+                manifest: {
+                  kind: "path",
+                  value: File.expand_path("../../../../supported-configurations.json", configuration_directory),
+                },
+              )
+            end
+            response = JSON.parse(resolver.request(JSON.generate(payload)))
+            @resolver ||= resolver if response["status"] == "complete"
+            response
+          end
+          return unless reply["status"] == "complete" && reply["sources"].length == layers.length
+
+          reply["sources"].each_with_object({}) do |source, values_by_origin|
+            values_by_origin[source["origin"]] = source.dig("value", "value")
+          end
+        rescue JSON::ParserError, RuntimeError
+          nil
+        end
+      end
+    end
+  end
+end
