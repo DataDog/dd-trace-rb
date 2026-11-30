@@ -170,7 +170,7 @@ module Datadog
             end
 
             def request_datadog_attribute(params)
-              names = Array(params[:message_attribute_names]).map(&:to_s)
+              names = Array(params[:message_attribute_names]&.map(&:to_s))
               return params if names.include?(ATTRIBUTE_NAME) || names.include?("All") || names.include?(".*")
 
               params.merge(message_attribute_names: names + [ATTRIBUTE_NAME])
