@@ -45,7 +45,7 @@ module Datadog
 
             value = resolved["value"]
             value = value.map { |item| item["value"] } if resolved["kind"] == "array"
-            values_by_origin[source["origin"]] = value unless value.nil?
+            values_by_origin[source["origin"]] = [value, source["config_id"]] unless value.nil?
           end
         rescue EncodingError, JSON::GeneratorError, JSON::ParserError, RuntimeError
           nil

@@ -51,8 +51,8 @@ RSpec.describe Datadog::Core::Configuration::StableConfig do
     startup_config.instance_variable_set(:@resolver, nil)
 
     allow(described_class).to receive(:configuration).and_return({
-      local: {config: {"DD_ENV" => "local"}},
-      fleet: {config: {"DD_ENV" => "fleet"}},
+      local: {id: "local-environment", config: {"DD_ENV" => "local"}},
+      fleet: {id: "fleet-environment", config: {"DD_ENV" => "fleet"}},
     })
     allow(Datadog::DATADOG_ENV).to receive(:[]).and_call_original
     process_value = "process".encode(Encoding::US_ASCII).freeze
@@ -62,13 +62,13 @@ RSpec.describe Datadog::Core::Configuration::StableConfig do
     resolver = config::CoreConfigResolver.new
     allow(config::CoreConfigResolver).to receive(:new).and_return(resolver)
     operations = []
-    source_orders = []
+    source_policies = []
     allow(resolver).to receive(:request).and_wrap_original do |request, value|
       operations << JSON.parse(value).fetch("operation")
       result = request.call(value)
       snapshot = JSON.parse(result)
       expect(snapshot.fetch("status")).to eq("complete")
-      source_orders << snapshot.fetch("sources").map { |source| source.fetch("origin") }
+      source_policies << snapshot.fetch("sources").map { |source| [source.fetch("origin"), source["config_id"]] }
       result
     end
 
@@ -77,9 +77,9 @@ RSpec.describe Datadog::Core::Configuration::StableConfig do
     expect(settings.version).to eq("version")
     expect(config::CoreConfigResolver).to have_received(:new).once
     expect(operations).to eq(["initialize", "resolve"])
-    expect(source_orders).to contain_exactly(
-      ["local_stable_config", "env_var", "fleet_stable_config"],
-      ["env_var"],
+    expect(source_policies).to contain_exactly(
+      [["local_stable_config", "local-environment"], ["env_var", nil], ["fleet_stable_config", "fleet-environment"]],
+      [["env_var", nil]],
     )
     settings.unset_option(:env, precedence: config::Option::Precedence::FLEET_STABLE)
     expect(settings.env).to equal(process_value)
@@ -150,8 +150,8 @@ RSpec.describe Datadog::Core::Configuration::StableConfig do
 
       it "applies each service before reading the next source" do
         allow(described_class).to receive(:configuration).and_return({
-          local: {config: {"OTEL_SERVICE_NAME" => "local"}},
-          fleet: {config: {"DD_SERVICE" => "fleet", "OTEL_SERVICE_NAME" => "ignored"}},
+          local: {id: "local-service", config: {"OTEL_SERVICE_NAME" => "local"}},
+          fleet: {id: "fleet-service", config: {"DD_SERVICE" => "fleet", "OTEL_SERVICE_NAME" => "ignored"}},
         })
 
         process = Datadog::Core::Environment::Process
@@ -169,8 +169,10 @@ RSpec.describe Datadog::Core::Configuration::StableConfig do
         end
 
         expect(settings.service).to eq("fleet")
-        expect(sources.map { |source| [source.fetch("origin"), source.dig("value", "value")] }).to eq([
-          ["local_stable_config", "local"], ["env_var", "process"], ["fleet_stable_config", "fleet"],
+        expect(sources.map { |source| [source.fetch("origin"), source.dig("value", "value"), source["config_id"]] }).to eq([
+          ["local_stable_config", "local", "local-service"],
+          ["env_var", "process", nil],
+          ["fleet_stable_config", "fleet", "fleet-service"],
         ])
         settings.unset_option(:service, precedence: configuration::Option::Precedence::FLEET_STABLE)
         expect(settings.service).to eq("process")
@@ -565,6 +567,40 @@ RSpec.describe Datadog::Core::Configuration::StableConfig do
           expect(Datadog.configuration.tracing.send(:resolve_option, :log_injection).precedence_set).to eq(Datadog::Core::Configuration::Option::Precedence::LOCAL_STABLE)
           expect(Datadog.configuration.appsec.enabled).to be true
           expect(Datadog.configuration.appsec.send(:resolve_option, :enabled).precedence_set).to eq(Datadog::Core::Configuration::Option::Precedence::FLEET_STABLE)
+        end
+
+        it "reports the policy IDs supplied by native startup resolution" do
+          unless defined?(Datadog::Core::Configuration::CoreConfigResolver)
+            skip "requires a libdatadog build with the config-core feature"
+          end
+
+          sources = []
+          allow_any_instance_of(Datadog::Core::Configuration::CoreConfigResolver).to receive(:request).and_wrap_original do |request, payload|
+            result = JSON.parse(request.call(payload))
+            result.fetch("sources").each do |source|
+              next unless source["config_id"] && ["DD_LOGS_INJECTION", "DD_APPSEC_ENABLED"].include?(source["name"])
+
+              sources << source.values_at("name", "origin", "config_id")
+              # Use a distinct ID to verify telemetry takes it from the native response.
+              source["config_id"] = "resolved-#{source["config_id"]}"
+            end
+            JSON.generate(result)
+          end
+
+          components = Datadog.send(:components)
+          components.settings.appsec.enabled = false
+          components.settings.appsec.unset_option(:enabled, precedence: Datadog::Core::Configuration::Option::Precedence::PROGRAMMATIC)
+          expect(components.settings.appsec.enabled).to be true
+
+          event = Datadog::Core::Telemetry::Event::AppStarted.new(components: components)
+          expect(sources).to contain_exactly(
+            ["DD_LOGS_INJECTION", "local_stable_config", "12345"],
+            ["DD_APPSEC_ENABLED", "fleet_stable_config", "56789"],
+          )
+          expect(event.payload[:configuration]).to include(
+            {name: "DD_LOGS_INJECTION", origin: "local_stable_config", seq_id: 2, value: false, config_id: "resolved-12345"},
+            {name: "DD_APPSEC_ENABLED", origin: "fleet_stable_config", seq_id: 4, value: true, config_id: "resolved-56789"},
+          )
         end
       end
 

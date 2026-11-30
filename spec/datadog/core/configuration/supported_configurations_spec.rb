@@ -3,6 +3,8 @@
 require "spec_helper"
 require "json"
 
+require_relative "../../../../tasks/lib/local_config_map"
+
 RSpec.describe "Supported configurations" do
   describe "consistency validation" do
     it "validates that the generated data matches the JSON file" do
@@ -40,6 +42,12 @@ RSpec.describe "Supported configurations" do
       expect(aliases).to eq(Datadog::Core::Configuration::ALIASES), error_message
       expect(deprecations).to eq(Datadog::Core::Configuration::DEPRECATIONS), error_message
       expect(alias_to_canonical).to eq(Datadog::Core::Configuration::ALIAS_TO_CANONICAL), error_message
+
+      startup_options = LocalConfigMap.startup_options(json_data.fetch(:supportedConfigurations))
+      expect(Datadog::Core::Configuration::STARTUP_BOOLEAN_OPTIONS).to eq(startup_options.fetch(:bool)), error_message
+      expect(Datadog::Core::Configuration::STARTUP_INTEGER_OPTIONS).to eq(startup_options.fetch(:int)), error_message
+      expect(Datadog::Core::Configuration::STARTUP_ARRAY_OPTIONS).to eq(startup_options.fetch(:array)), error_message
+      expect(Datadog::Core::Configuration::STARTUP_MAP_OPTIONS).to eq(startup_options.fetch(:hash)), error_message
     end
   end
 end

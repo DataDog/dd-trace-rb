@@ -3,9 +3,10 @@ module Datadog
     module Configuration
       module StartupConfig
         type value = String | bool | Integer | Array[String] | Hash[String, String]
+        type resolved_source = [value, String?]
         type wire_string = { kind: "string", value: String }
         type wire_value = wire_string | { kind: "boolean", value: bool } | { kind: "number", value: Integer } | { kind: "array", value: Array[wire_string] } | { kind: "map", value: Hash[String, String] }
-        type entry = { name: String, value: String | wire_value }
+        type entry = { name: String, value: String | wire_value, ?config_id: String }
 
         type layer = { origin: String, entries: [entry] }
 
@@ -13,7 +14,7 @@ module Datadog
 
         self.@resolver: CoreConfigResolver?
 
-        def self.resolve: (Array[layer] layers) -> Hash[String, value]?
+        def self.resolve: (Array[layer] layers) -> Hash[String, resolved_source]?
       end
     end
   end

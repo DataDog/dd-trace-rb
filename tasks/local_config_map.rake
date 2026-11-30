@@ -4,6 +4,8 @@ require "json"
 require "pp" # rubocop:disable Lint/RedundantRequireStatement
 require "set"
 
+require_relative "lib/local_config_map"
+
 # Pretty print setup
 class Array
   def pretty_print(q)
@@ -31,8 +33,6 @@ namespace :local_config_map do
   aliases = {}
   deprecations = Set.new
   alias_to_canonical = {}
-  startup_option_names = {bool: {}, int: {}, array: {}, hash: {}}
-  startup_option_types = {"boolean" => :bool, "int" => :int, "array" => :array}
   supported_configurations = data[:supportedConfigurations].each.with_object([]) do |(name, configs), result|
     configs.each do |config|
       config["aliases"]&.each do |alias_name|
@@ -50,17 +50,6 @@ namespace :local_config_map do
       # Add deprecated configs with no replacement provided
       deprecations.add(name) if config["deprecations"]
     end
-    if configs.size == 1
-      config = configs.first
-      type = startup_option_types[config["type"]]
-      if config["type"] == "map" && ["ruby", "ruby_tags"].include?(config.dig("parse", "mapSyntax"))
-        type = :hash
-      end
-      if type && !config["allowed"] && !config["transform"] &&
-          !config["sensitive"] && !config["deprecations"]
-        startup_option_names.fetch(type)[name] = config["configurationNames"]&.first
-      end
-    end
     result << name
   end
   # Ignore comment field
@@ -68,7 +57,7 @@ namespace :local_config_map do
   aliases = aliases.transform_values!(&:to_a).sort.to_h
   deprecations = deprecations.to_a.sort
   alias_to_canonical = alias_to_canonical.sort.to_h
-  startup_option_names.transform_values! { |names| names.sort.to_h }
+  startup_option_names = LocalConfigMap.startup_options(data.fetch(:supportedConfigurations))
 
   # Read the data from the JSON file and generate ahead-of-time map for supported configurations, aliases and deprecations
   desc "Generate the supported configurations, aliases and deprecations map"
