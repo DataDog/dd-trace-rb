@@ -96,7 +96,7 @@ module Datadog
         end
 
         def work_pending?
-          !buffer.empty?
+          buffer.any?
         end
 
         def loop_wait_time
