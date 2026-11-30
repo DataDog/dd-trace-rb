@@ -13,8 +13,6 @@ module Datadog
 
           CONSUMED_PATHWAY: ::Symbol
 
-          BASE64_TEXT: ::Regexp
-
           def self.before_request: (::String? service, ::Symbol? operation, untyped context) -> void
 
           def self.after_response: (::String? service, ::Symbol? operation, untyped context, untyped response) -> void
@@ -25,13 +23,13 @@ module Datadog
 
           def self.restore_pathway: (Datadog::DataStreams::Processor? processor, Datadog::DataStreams::PathwayContext? context) -> void
 
-          def self.consumed_pathway: (untyped message) -> Datadog::DataStreams::PathwayContext?
+          def self.decode_consumed_pathway: (untyped message) -> Datadog::DataStreams::PathwayContext?
 
-          def self.sqs_payload_fits?: (::Array[::Hash[::Symbol, untyped]] messages) -> bool
+          def self.sqs_payload_fits?: (::Array[::Hash[::Symbol, untyped]]? messages) -> bool
 
-          def self.sns_payload_fits?: (::Array[::Hash[::Symbol, untyped]] messages) -> bool
+          def self.sns_payload_fits?: (::Array[::Hash[::Symbol, untyped]]? messages) -> bool
 
-          def self.payload_fits?: (::Array[::Hash[::Symbol, untyped]] messages, ::Symbol body_key, ::Integer limit) -> bool
+          def self.payload_fits?: (::Array[::Hash[::Symbol, untyped]]? messages, ::Symbol body_key, ::Integer limit) -> bool
 
           def self.payload_bytes: (::Hash[::Symbol, untyped] message, ::Symbol body_key) -> ::Integer?
 
@@ -47,9 +45,7 @@ module Datadog
 
           def self.extract_carrier: (untyped message) -> ::Hash[::String, untyped]?
 
-          def self.unwrap_double_encoding: (untyped value) -> untyped
-
-          def self.parse_attribute_hash: (::Hash[untyped, untyped] attribute) -> ::Hash[::String, untyped]?
+          def self.carrier_from_attribute: (::Hash[untyped, untyped] attribute) -> ::Hash[::String, untyped]?
 
           def self.parse_json: (untyped value) -> ::Hash[::String, untyped]?
 

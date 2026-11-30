@@ -165,17 +165,6 @@ RSpec.describe "AWS Data Streams instrumentation" do
       expect(context.parent_hash).to eq(produced_hash(pathway_from(carrier)))
     end
 
-    it "reads .NET's double base64 encoded pathway" do
-      sqs.send_message(queue_url: queue_url, message_body: "hi")
-      encoded = pathway_from(sent_params(sqs, :send_message)[:message_attributes]["_datadog"][:string_value])
-      double = JSON.generate("dd-pathway-ctx-base64" => Datadog::Core::Utils::Base64Codec.strict_encode64(encoded))
-      Datadog::DataStreams.pathway_context = nil
-
-      context = consume_messages([{message_id: "1", body: "hi", message_attributes: {"_datadog" => {data_type: "String", string_value: double}}}])
-
-      expect(context.parent_hash).to eq(produced_hash(encoded))
-    end
-
     it "starts a new pathway for a message without context" do
       sqs.send_message(queue_url: queue_url, message_body: "hi")
 

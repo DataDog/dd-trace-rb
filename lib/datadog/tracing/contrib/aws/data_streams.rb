@@ -15,8 +15,7 @@ module Datadog
           MAX_SQS_PAYLOAD_BYTES = 1_048_576
           MAX_SNS_PAYLOAD_BYTES = 262_144
           ATTRIBUTE_FIELDS = [:data_type, :string_value, :binary_value].freeze
-          CONSUMED_PATHWAY = :@datadog_data_streams_pathway
-          BASE64_TEXT = %r{\A(?:[A-Za-z0-9+/]{4})+(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?\z}.freeze
+          CONSUMED_PATHWAY = :@_datadog_data_streams_pathway
 
           class << self
             def before_request(service, operation, context)
@@ -29,7 +28,7 @@ module Datadog
               when ["sqs", :send_message_batch]
                 queue = queue_name(context.params)
                 injected = with_entries(context.params) { |entry| inject_sqs(entry, queue) }
-                context.params = injected if sqs_payload_fits?(injected[:entries] || [])
+                context.params = injected if sqs_payload_fits?(injected[:entries])
               when ["sqs", :receive_message]
                 context.params = request_datadog_attribute(context.params)
               when ["sns", :publish]
@@ -38,7 +37,7 @@ module Datadog
               when ["sns", :publish_batch]
                 topic = sns_destination(context.params)
                 injected = with_entries(context.params) { |entry| inject_sns(entry, topic) }
-                context.params = injected if sns_payload_fits?(injected[:publish_batch_request_entries] || [])
+                context.params = injected if sns_payload_fits?(injected[:publish_batch_request_entries])
               end
             rescue => e
               Datadog.logger.debug { "Error setting DSM produce checkpoint: #{e.class}: #{e.message}" }
@@ -63,7 +62,7 @@ module Datadog
             end
 
             def with_consumed_pathway(message)
-              context = consumed_pathway(message)
+              context = decode_consumed_pathway(message)
               return yield unless context
 
               processor = Datadog::DataStreams.send(:processor)
@@ -81,7 +80,7 @@ module Datadog
             def consume(queue, message)
               Datadog::DataStreams.pathway_context = nil
               carrier = extract_carrier(message)
-              pathway = carrier && unwrap_double_encoding(carrier[Datadog::DataStreams::Processor::PROPAGATION_KEY])
+              pathway = carrier && carrier[Datadog::DataStreams::Processor::PROPAGATION_KEY]
               encoded = Datadog::DataStreams.set_consume_checkpoint(type: "sqs", source: queue, auto_instrumentation: true) do |_key|
                 pathway
               end
@@ -94,7 +93,7 @@ module Datadog
               Datadog::DataStreams.pathway_context = context if Datadog::DataStreams.send(:processor).equal?(processor)
             end
 
-            def consumed_pathway(message)
+            def decode_consumed_pathway(message)
               return unless Datadog::DataStreams.enabled?
 
               data = message.respond_to?(:data) ? message.data : message
@@ -115,6 +114,8 @@ module Datadog
             end
 
             def payload_fits?(messages, body_key, limit)
+              return false unless messages
+
               messages.sum { |message| payload_bytes(message, body_key) || limit + 1 } <= limit
             end
 
@@ -149,7 +150,7 @@ module Datadog
               existing = attributes[ATTRIBUTE_NAME] || attributes[ATTRIBUTE_NAME.to_sym]
               return message if existing.nil? && attributes.size >= MAX_MESSAGE_ATTRIBUTES
 
-              carrier = existing ? parse_attribute_hash(existing) : {}
+              carrier = existing ? carrier_from_attribute(existing) : {}
               return message unless carrier
 
               Datadog::DataStreams.set_produce_checkpoint(type: type, destination: destination, auto_instrumentation: true) do |key, value|
@@ -169,7 +170,7 @@ module Datadog
             end
 
             def request_datadog_attribute(params)
-              names = (params[:message_attribute_names] || []).map(&:to_s)
+              names = Array(params[:message_attribute_names]).map(&:to_s)
               return params if names.include?(ATTRIBUTE_NAME) || names.include?("All") || names.include?(".*")
 
               params.merge(message_attribute_names: names + [ATTRIBUTE_NAME])
@@ -190,18 +191,7 @@ module Datadog
               parse_json(value)
             end
 
-            # .NET base64-encodes the pathway twice. A once-encoded pathway decodes to varint
-            # bytes with the high bit set, never base64 text, so this cannot misfire.
-            def unwrap_double_encoding(value)
-              return value unless value.is_a?(String) && BASE64_TEXT.match?(value)
-
-              decoded = Core::Utils::Base64Codec.strict_decode64(value)
-              BASE64_TEXT.match?(decoded) ? decoded : value
-            rescue ArgumentError
-              value
-            end
-
-            def parse_attribute_hash(attribute)
+            def carrier_from_attribute(attribute)
               value = attribute[:string_value] || attribute[:binary_value] ||
                 attribute["string_value"] || attribute["binary_value"]
               parse_json(value)
