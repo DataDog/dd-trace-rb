@@ -411,6 +411,28 @@ RSpec.describe Datadog::Core::Utils::AtForkMonkeyPatch do
     end
   end
 
+  describe "::at_fork_in_child", :isolated_fork_registry do
+    after do
+      clear_at_fork_blocks
+    end
+
+    it "registers the method only for the child stage" do
+      calls = []
+      klass = Class.new { define_singleton_method(:after_fork) { calls << :child } }
+      described_class.at_fork_in_child(klass, :after_fork)
+      snapshot = described_class.snapshot_at_fork_blocks
+
+      expect(snapshot.fetch(:before)).to be_empty
+      expect(snapshot.fetch(:parent)).to be_empty
+      described_class.run_at_fork_blocks(:child, snapshot: snapshot)
+      expect(calls).to eq([:child])
+    end
+
+    it "rejects instance receivers for process-lifetime method hooks" do
+      expect { described_class.at_fork_in_child(Object.new, :itself) }.to raise_error(ArgumentError, /class or module/)
+    end
+  end
+
   describe "::at_fork and ::run_at_fork_blocks", :isolated_fork_registry do
     after do
       clear_at_fork_blocks

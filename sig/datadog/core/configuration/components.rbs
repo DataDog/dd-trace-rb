@@ -24,6 +24,8 @@ module Datadog
 
         def self.reconfigure_data_streams: () -> nil
 
+        def self.after_fork_in_child: () -> void
+
         attr_reader settings: Settings
 
         attr_reader agent_settings: untyped
