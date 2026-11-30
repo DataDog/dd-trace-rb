@@ -1,4 +1,4 @@
-FROM ghcr.io/datadog/images-rb/engines/ruby:3.1-gnu-gcc-g4d1aa4be57cceb734c020c31e51dd04007c13d9e
+FROM ghcr.io/datadog/images-rb/engines/ruby:3.1-gnu-gcc-gd1c928bd5cfe2e60d03d871a68497e556a8706b3
 
 ENV DEBIAN_FRONTEND=noninteractive
 
