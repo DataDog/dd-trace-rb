@@ -21,7 +21,7 @@ module Datadog
           standard_library_path: RbConfig::CONFIG.fetch("rubylibdir"),
           ruby_native_filename: Datadog::Profiling::Collectors::Stack._native_ruby_native_filename
         )
-          @libraries_by_name = {}
+          @recorded_library_names = Set.new
           @libraries_by_path = {}
           @seen_files = Set.new
           @seen_libraries = Set.new
@@ -55,7 +55,7 @@ module Datadog
 
         private
 
-        attr_reader :libraries_by_name #: ::Hash[::String, Library]
+        attr_reader :recorded_library_names #: Set[String]
         attr_reader :libraries_by_path #: ::Hash[::String, Library]
         attr_reader :seen_files #: ::Set[::String]
         attr_reader :seen_libraries #: ::Set[Library]
@@ -63,7 +63,7 @@ module Datadog
 
         #: (Library) -> void
         def record_library(library)
-          libraries_by_name[library.name] = library
+          recorded_library_names << library.name
           libraries_by_path[library.path] = library
         end
 
@@ -88,7 +88,7 @@ module Datadog
           recorded_library = false
 
           loaded_specs.each do |spec|
-            next if libraries_by_name.key?(spec.name)
+            next if recorded_library_names.include?(spec.name)
 
             extra_paths = [(spec.extension_dir if spec.extensions.any?)]
             spec.executables&.each do |executable|
