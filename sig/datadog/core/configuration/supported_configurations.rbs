@@ -9,6 +9,8 @@ module Datadog
       ALIAS_TO_CANONICAL: Hash[env_var_name, env_var_name]
       STARTUP_BOOLEAN_OPTIONS: Hash[env_var_name, String?]
       STARTUP_INTEGER_OPTIONS: Hash[env_var_name, String?]
+      STARTUP_ARRAY_OPTIONS: Hash[env_var_name, String?]
+      STARTUP_MAP_OPTIONS: Hash[env_var_name, String?]
     end
   end
 end

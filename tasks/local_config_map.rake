@@ -31,8 +31,8 @@ namespace :local_config_map do
   aliases = {}
   deprecations = Set.new
   alias_to_canonical = {}
-  startup_option_names = {bool: {}, int: {}}
-  startup_option_types = {"boolean" => :bool, "int" => :int}
+  startup_option_names = {bool: {}, int: {}, array: {}, hash: {}}
+  startup_option_types = {"boolean" => :bool, "int" => :int, "array" => :array}
   supported_configurations = data[:supportedConfigurations].each.with_object([]) do |(name, configs), result|
     configs.each do |config|
       config["aliases"]&.each do |alias_name|
@@ -53,6 +53,9 @@ namespace :local_config_map do
     if configs.size == 1
       config = configs.first
       type = startup_option_types[config["type"]]
+      if config["type"] == "map" && ["ruby", "ruby_tags"].include?(config.dig("parse", "mapSyntax"))
+        type = :hash
+      end
       if type && !config["allowed"] && !config["transform"] &&
           !config["sensitive"] && !config["deprecations"]
         startup_option_names.fetch(type)[name] = config["configurationNames"]&.first
@@ -102,6 +105,12 @@ namespace :local_config_map do
 
               STARTUP_INTEGER_OPTIONS =
                 #{ConfigPrinter.pp(startup_option_names.fetch(:int))}.freeze
+
+              STARTUP_ARRAY_OPTIONS =
+                #{ConfigPrinter.pp(startup_option_names.fetch(:array))}.freeze
+
+              STARTUP_MAP_OPTIONS =
+                #{ConfigPrinter.pp(startup_option_names.fetch(:hash))}.freeze
             end
           end
         end

@@ -660,6 +660,27 @@ module Datadog
          "OTEL_EXPORTER_OTLP_TIMEOUT" => nil,
          "OTEL_METRIC_EXPORT_INTERVAL" => nil,
          "OTEL_METRIC_EXPORT_TIMEOUT" => nil}.freeze
+
+      STARTUP_ARRAY_OPTIONS =
+        {"DD_DYNAMIC_INSTRUMENTATION_REDACTED_IDENTIFIERS" => "dynamicInstrumentation.redactedIdentifiers",
+         "DD_DYNAMIC_INSTRUMENTATION_REDACTED_TYPES" => nil,
+         "DD_DYNAMIC_INSTRUMENTATION_REDACTION_EXCLUDED_IDENTIFIERS" =>
+          "dynamicInstrumentation.redactionExcludedIdentifiers",
+         "DD_ERROR_TRACKING_HANDLED_ERRORS_INCLUDE" => nil,
+         "DD_TRACE_BAGGAGE_TAG_KEYS" => "baggageTagKeys",
+         "DD_TRACE_EXCON_ERROR_STATUS_CODES" => nil,
+         "DD_TRACE_FARADAY_ERROR_STATUS_CODES" => nil,
+         "DD_TRACE_GRAPE_ERROR_STATUS_CODES" => nil,
+         "DD_TRACE_GRAPHQL_ERROR_EXTENSIONS" => nil,
+         "DD_TRACE_HEADER_TAGS" => "headerTags",
+         "DD_TRACE_HTTPCLIENT_ERROR_STATUS_CODES" => nil,
+         "DD_TRACE_PROPAGATION_STYLE" => nil,
+         "DD_TRACE_PROPAGATION_STYLE_EXTRACT" => "tracePropagationStyle.extract",
+         "DD_TRACE_PROPAGATION_STYLE_INJECT" => "tracePropagationStyle.inject",
+         "OTEL_PROPAGATORS" => nil}.freeze
+
+      STARTUP_MAP_OPTIONS =
+        {"DD_TAGS" => "tags", "DD_TRACE_PEER_SERVICE_MAPPING" => "peerServiceMapping"}.freeze
     end
   end
 end

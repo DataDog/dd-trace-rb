@@ -202,6 +202,50 @@ RSpec.describe Datadog::Core::Configuration::StableConfig do
       expect(settings.version).to eq("release")
     end
 
+    context "with Ruby collections in the environment" do
+      with_env "OTEL_RESOURCE_ATTRIBUTES" => "service.name=api,service.version=2,deployment.environment.name=prod,bare",
+        "DD_TRACE_PROPAGATION_STYLE_EXTRACT" => " tracecontext ,\vdatadog, , ",
+        "DD_TRACE_PEER_SERVICE_MAPPING" => " database : physical-db ,cache:redis"
+
+      it "resolves lists and maps before applying Ruby settings" do
+        expect(settings.service).to eq("api")
+        expect(settings.tags).to include("service" => "api", "version" => "2", "env" => "prod", "bare" => "")
+        expect(settings.tracing.propagation_style_extract).to eq(["tracecontext", "datadog"])
+        expect(settings.tracing.contrib.peer_service_mapping).to eq("database " => " physical-db", "cache" => "redis")
+        expect(sources.map { |source| source.fetch("name") }).to include(
+          "DD_TAGS", "DD_TRACE_PROPAGATION_STYLE_EXTRACT", "DD_TRACE_PEER_SERVICE_MAPPING",
+        )
+      end
+    end
+
+    context "with a peer mapping that contains a bare key" do
+      with_env "DD_TRACE_PEER_SERVICE_MAPPING" => "bare,cache:redis"
+
+      it "preserves the nil value when the native resolver cannot represent the map" do
+        expect(settings.tracing.contrib.peer_service_mapping).to eq("bare" => nil, "cache" => "redis")
+        expect(diagnostics.map { |diagnostic| diagnostic.fetch("name") }).to include("DD_TRACE_PEER_SERVICE_MAPPING")
+      end
+    end
+
+    it "uses the reference code names and preserves caller-owned collection entries" do
+      item = Class.new(String) do
+        def to_json(*)
+          raise "must not serialize the original collection entry"
+        end
+      end.new("configured").freeze
+      baggage = [item]
+
+      settings.tracing.baggage_tag_keys = baggage
+      settings.tags = {"tier" => item}
+
+      expect(settings.tracing.baggage_tag_keys).to equal(baggage)
+      expect(settings.tags.fetch("tier")).to equal(item)
+      code_sources = sources.select { |source| source.fetch("origin") == "code" }
+      expect(code_sources.map { |source| source["input_name"] }).to eq([
+        "baggageTagKeys", "tags",
+      ])
+    end
+
     context "when a standard boolean is configured in each startup source" do
       with_env "DD_RUNTIME_METRICS_ENABLED" => " \tTrUe "
 

@@ -379,6 +379,7 @@
       {
         "version": "A",
         "type": "array",
+        "configurationNames": ["dynamicInstrumentation.redactedIdentifiers"],
         "default": ""
       }
     ],
@@ -393,6 +394,7 @@
       {
         "version": "A",
         "type": "array",
+        "configurationNames": ["dynamicInstrumentation.redactionExcludedIdentifiers"],
         "default": "[]"
       }
     ],
@@ -908,6 +910,8 @@
         "version": "B",
         "type": "map",
         "aliases": ["OTEL_RESOURCE_ATTRIBUTES"],
+        "configurationNames": ["tags"],
+        "parse": {"mapSyntax": "ruby_tags"},
         "default": ""
       }
     ],
@@ -1214,6 +1218,7 @@
       {
         "version": "A",
         "type": "array",
+        "configurationNames": ["baggageTagKeys"],
         "default": "user.id, session.id, account.id"
       }
     ],
@@ -1616,6 +1621,7 @@
       {
         "version": "A",
         "type": "array",
+        "configurationNames": ["headerTags"],
         "default": ""
       }
     ],
@@ -1990,6 +1996,8 @@
       {
         "version": "A",
         "type": "map",
+        "configurationNames": ["peerServiceMapping"],
+        "parse": {"mapSyntax": "ruby"},
         "default": ""
       }
     ],
@@ -2089,6 +2097,7 @@
       {
         "version": "B",
         "type": "array",
+        "configurationNames": ["tracePropagationStyle.extract"],
         "default": "datadog, tracecontext, baggage"
       }
     ],
@@ -2096,6 +2105,7 @@
       {
         "version": "B",
         "type": "array",
+        "configurationNames": ["tracePropagationStyle.inject"],
         "default": "datadog, tracecontext, baggage"
       }
     ],

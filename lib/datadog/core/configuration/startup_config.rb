@@ -26,7 +26,7 @@ module Datadog
               configuration_directory = __dir__ #: String
               request.merge(
                 operation: "initialize",
-                policy: {booleans: "ruby", numbers: "ruby_integer"},
+                policy: {booleans: "ruby", numbers: "ruby_integer", arrays: "ruby"},
                 manifest: {
                   kind: "path",
                   value: File.expand_path("../../../../supported-configurations.json", configuration_directory),
@@ -40,7 +40,11 @@ module Datadog
           return unless reply["status"] == "complete" && reply["sources"].length == layers.length
 
           reply["sources"].each_with_object({}) do |source, values_by_origin|
-            value = source.dig("value", "value")
+            resolved = source["value"]
+            next if resolved.nil?
+
+            value = resolved["value"]
+            value = value.map { |item| item["value"] } if resolved["kind"] == "array"
             values_by_origin[source["origin"]] = value unless value.nil?
           end
         rescue EncodingError, JSON::GeneratorError, JSON::ParserError, RuntimeError

@@ -93,6 +93,8 @@ module Datadog
 
         def resolve_core_values: (String name, Array[StartupConfig::layer] layers) -> Hash[String, StartupConfig::value]?
 
+        def core_programmatic_string: (untyped value) -> String?
+
         def wire_compatible_string?: (String value) -> bool
 
         def each_environment_value: (?resolve_core: bool) { (Precedence::Value precedence, env_value value) -> void } -> void

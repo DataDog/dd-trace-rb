@@ -18,6 +18,32 @@ require_relative "../../opentelemetry/configuration/settings"
 module Datadog
   module Core
     module Configuration
+      TAGS_ENVIRONMENT_PARSER = ->(env_value) do
+        result = {}
+        unless env_value.nil? || env_value.empty?
+          separator = env_value.include?(",") ? "," : " "
+          env_value.split(separator).each do |tag|
+            tag.strip!
+            next if tag.empty?
+
+            key, value = tag.split(/[:=]/, 2).map(&:strip)
+            value ||= ""
+            key = case key.downcase
+            when "deployment.environment.name"
+              result["env"] = value
+              nil
+            when "deployment.environment" then "env" unless result.key?("env")
+            when "service.version" then "version"
+            when "service.name" then "service"
+            else key
+            end
+            result[key] = value unless key.nil? || key.empty?
+          end
+        end
+        result
+      end
+      private_constant :TAGS_ENVIRONMENT_PARSER
+
       # Global configuration settings for the Datadog library.
       # @public_api
       # standard:disable Metrics/BlockLength
@@ -744,36 +770,7 @@ module Datadog
           o.type :hash, nilable: true
           # Note: Alias (OTEL_RESOURCE_ATTRIBUTES) defined in supported-configurations.json
           o.env Core::Environment::Ext::ENV_TAGS
-          o.env_parser do |env_value|
-            # Parses a string containing key-value pairs and returns a hash.
-            # Key-value pairs are delimited by ':' OR `=`, and pairs are separated by whitespace, comma, OR BOTH.
-            result = {}
-            unless env_value.nil? || env_value.empty?
-              # falling back to comma as separator
-              sep = env_value.include?(",") ? "," : " "
-              # split by separator
-              env_value.split(sep).each do |tag|
-                tag.strip!
-                next if tag.empty?
-
-                # tag by : or = (for OpenTelemetry)
-                key, val = tag.split(/[:=]/, 2).map(&:strip)
-                val ||= ""
-                # maps OpenTelemetry semantic attributes to Datadog tags
-                key = case key.downcase
-                when "deployment.environment.name"
-                  result["env"] = val
-                  nil
-                when "deployment.environment" then "env" unless result.key?("env")
-                when "service.version" then "version"
-                when "service.name" then "service"
-                else key
-                end
-                result[key] = val unless key.nil? || key.empty?
-              end
-            end
-            result
-          end
+          o.env_parser(&TAGS_ENVIRONMENT_PARSER)
           o.setter do |new_value, old_value|
             raw_tags = new_value || {}
 

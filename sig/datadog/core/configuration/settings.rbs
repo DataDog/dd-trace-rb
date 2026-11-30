@@ -1,6 +1,8 @@
 module Datadog
   module Core
     module Configuration
+      TAGS_ENVIRONMENT_PARSER: ^(String?) -> Hash[String, String]
+
       class Settings
         include Base
 

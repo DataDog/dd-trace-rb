@@ -309,7 +309,7 @@ module Datadog
           validated = validate_type(value)
           if precedence.equal?(Precedence::PROGRAMMATIC)
             case validated
-            when String, TrueClass, FalseClass, Integer
+            when String, TrueClass, FalseClass, Integer, Array, Hash
               validated = resolve_core_programmatic_value(validated)
             end
           end
@@ -343,7 +343,12 @@ module Datadog
           return unless defined?(CoreConfigResolver)
 
           env = definition.env
-          return unless env && definition.env_parser.nil?
+          return unless env
+
+          parser = definition.env_parser
+          if parser
+            return unless env == "DD_TAGS" && defined?(TAGS_ENVIRONMENT_PARSER) && parser.equal?(TAGS_ENVIRONMENT_PARSER)
+          end
 
           case definition.type
           when :string
@@ -352,6 +357,10 @@ module Datadog
             env if STARTUP_BOOLEAN_OPTIONS.key?(env)
           when :int
             env if STARTUP_INTEGER_OPTIONS.key?(env)
+          when :array
+            env if STARTUP_ARRAY_OPTIONS.key?(env)
+          when :hash
+            env if STARTUP_MAP_OPTIONS.key?(env)
           end
         end
 
@@ -394,13 +403,15 @@ module Datadog
           env = core_environment_name
           return value unless env
 
+          comparable = value
           case value
           when String
             return value unless CORE_SETTING_NAMES[env] == definition.name
 
-            string = String.new(value)
-            return value unless wire_compatible_string?(string)
+            string = core_programmatic_string(value)
+            return value unless string
 
+            comparable = string
             name = definition.name.to_s
             encoded = {kind: "string", value: string} #: StartupConfig::wire_value
           when Integer
@@ -408,6 +419,36 @@ module Datadog
             return value unless name && value.bit_length <= 63
 
             encoded = {kind: "number", value: value} #: StartupConfig::wire_value
+          when Array
+            name = STARTUP_ARRAY_OPTIONS[env]
+            return value unless name && value.instance_of?(Array)
+
+            items = Array.new(value).map do |item|
+              string = core_programmatic_string(item)
+              return value unless string
+
+              string
+            end
+            comparable = items
+            strings = items.map { |item| {kind: "string", value: item} } #: Array[StartupConfig::wire_string]
+            encoded = {kind: "array", value: strings} #: StartupConfig::wire_value
+          when Hash
+            name = STARTUP_MAP_OPTIONS[env]
+            return value unless name && value.instance_of?(Hash)
+
+            values = {}.replace(value)
+            return value if values.compare_by_identity?
+
+            map = values.each_with_object({}) do |(key, item), copy| # $ Hash[String, String]
+              name_string = core_programmatic_string(key)
+              value_string = core_programmatic_string(item)
+              return value unless name_string && value_string
+
+              copy[name_string] = value_string
+            end
+
+            comparable = map
+            encoded = {kind: "map", value: map} #: StartupConfig::wire_value
           else
             name = STARTUP_BOOLEAN_OPTIONS[env]
             return value unless name
@@ -419,7 +460,7 @@ module Datadog
             entries: [{name: name, value: encoded}],
           } #: StartupConfig::layer
           resolved = resolve_core_values(name, [layer])&.[](layer[:origin])
-          (resolved.nil? || resolved == encoded[:value]) ? value : resolved
+          (resolved.nil? || resolved == comparable) ? value : resolved
         end
 
         def resolve_core_values(name, layers)
@@ -428,6 +469,13 @@ module Datadog
           sources = StartupConfig.resolve(layers)
           Datadog.config_init_logger.debug { "Unable to resolve #{name} with libdatadog startup config" } unless sources
           sources
+        end
+
+        def core_programmatic_string(value)
+          return unless value.is_a?(String)
+
+          string = String.new(value)
+          string if wire_compatible_string?(string)
         end
 
         def wire_compatible_string?(value)
@@ -455,7 +503,9 @@ module Datadog
         end
 
         def coerce_source_value(value, env, core_origin:)
-          if core_origin && wire_compatible_string?(value)
+          type = definition.type
+          collection = type == :array || type == :hash
+          if core_origin && (!collection || value.encoding == ::Encoding::UTF_8) && wire_compatible_string?(value)
             layer = {origin: core_origin, entries: [{name: env, value: value}]} #: StartupConfig::layer
             resolved = resolve_core_values(env, [layer])&.[](core_origin)
             return resolved unless resolved.nil?
