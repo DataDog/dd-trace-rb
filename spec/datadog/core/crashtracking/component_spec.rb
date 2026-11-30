@@ -437,7 +437,7 @@ RSpec.describe Datadog::Core::Crashtracking::Component do
       end
 
       context "when forked" do
-        # This tests that the callback registered with `Utils::AtForkMonkeyPatch.at_fork`
+        # This tests that the callback registered with `AtForkMonkeyPatch`
         # does not contain a stale instance of the crashtracker component.
 
         reset_at_fork_monkey_patch_for_components!
@@ -453,7 +453,7 @@ RSpec.describe Datadog::Core::Crashtracking::Component do
           allow(described_class).to receive(:_native_start_or_update_on_fork)
 
           # `Datadog.configure` to trigger crashtracking component reinstantiation,
-          #  a callback is first registered with `Utils::AtForkMonkeyPatch.at_fork`,
+          #  a callback is first registered with `AtForkMonkeyPatch`,
           #  but not with the second `Datadog.configure` invokation.
           Datadog.configure do |c|
             c.agent.host = "example.com"
