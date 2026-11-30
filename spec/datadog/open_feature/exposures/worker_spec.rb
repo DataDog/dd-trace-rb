@@ -194,6 +194,59 @@ RSpec.describe Datadog::OpenFeature::Exposures::Worker do
     end
   end
 
+  it "drains a first child exposure that races a concurrent shutdown" do
+    sent = Queue.new
+    allow(transport).to receive(:send_exposures) do |payload|
+      sent << payload
+      response
+    end
+    worker.send(:loop_base_interval=, 30)
+    worker.enqueue(event)
+    Timeout.timeout(1) { sent.pop }
+    expect_in_fork do
+      restarting = Queue.new
+      release = Queue.new
+      allow(worker).to receive(:after_fork).and_wrap_original do |method|
+        restarting << true
+        release.pop
+        method.call
+      end
+      enqueue_thread = Thread.new { worker.enqueue(event.merge(subject: {id: "child"})) }
+      Timeout.timeout(1) { restarting.pop }
+      shutdown_thread = Thread.new { worker.graceful_shutdown }
+      try_wait_until { shutdown_thread.status == "sleep" || !shutdown_thread.alive? }
+      release << true
+
+      expect(enqueue_thread.value).to be(true)
+      shutdown_thread.join
+      expect(Array.new(sent.size) { sent.pop }.flat_map { |payload| payload[:exposures].map { |exposure| exposure[:subject][:id] } }).to eq(["child"])
+      expect(worker).not_to be_running
+      expect(worker.enqueue(event)).to be(false)
+    end
+  end
+
+  it "wakes a restarted poller that is already waiting for the first child exposure" do
+    sent = Queue.new
+    allow(transport).to receive(:send_exposures) do |payload|
+      sent << payload
+      response
+    end
+    worker.send(:loop_base_interval=, 30)
+    worker.enqueue(event)
+    Timeout.timeout(1) { sent.pop }
+    expect_in_fork do
+      allow(worker).to receive(:start).and_wrap_original do |method|
+        method.call
+        try_wait_until { worker.send(:worker).status == "sleep" }
+      end
+
+      worker.enqueue(event.merge(subject: {id: "child"}))
+
+      payload = Timeout.timeout(2) { sent.pop }
+      expect(payload[:exposures].map { |exposure| exposure[:subject][:id] }).to eq(["child"])
+    end
+  end
+
   describe "#graceful_shutdown" do
     it "preserves the Agent transport shutdown wait budget" do
       agent_settings = Datadog::Core::Configuration::AgentSettingsResolver.call(settings)

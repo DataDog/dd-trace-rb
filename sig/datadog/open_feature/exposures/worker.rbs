@@ -21,6 +21,9 @@ module Datadog
         @telemetry: Core::Telemetry::Component
         @batch_builder: BatchBuilder
         @buffer_limit: Integer
+        @lifecycle_mutex: Thread::Mutex
+        @stop_requested: bool
+        @poller_wake_pending: bool
 
         def initialize: (
           settings: Core::Configuration::Settings,
@@ -43,6 +46,8 @@ module Datadog
 
         def work_pending?: () -> bool
 
+        def loop_wait_time: () -> (Integer | Float)
+
         def after_fork: () -> void
 
         private
@@ -54,6 +59,12 @@ module Datadog
         def forked?: () -> bool
 
         def perform: (*untyped) -> void
+
+        def enqueue_and_start: (Event::t event) -> bool
+
+        def push_event: (Event::t event) -> bool
+
+        def wake_poller: () -> void
 
         def send_events: (Array[Event::t], Integer) -> Core::Transport::Response?
 

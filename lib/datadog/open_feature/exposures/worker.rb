@@ -35,6 +35,9 @@ module Datadog
           @telemetry = telemetry
           @batch_builder = BatchBuilder.new(settings)
           @buffer_limit = buffer_limit
+          @lifecycle_mutex = Mutex.new
+          @stop_requested = false
+          @poller_wake_pending = false
 
           self.buffer = Buffer.new(buffer_limit)
           self.fork_policy = Core::Workers::Async::Thread::FORK_POLICY_RESTART
@@ -56,16 +59,9 @@ module Datadog
 
         def enqueue(event)
           return false unless enabled?
+          return enqueue_and_start(event) if forked? || !running?
 
-          start if forked?
-          unless buffer.push(event)
-            @logger.debug { "Feature Flags: exposure not queued: buffer closed" }
-            return false
-          end
-
-          start unless running?
-
-          true
+          push_event(event)
         end
 
         def dequeue
@@ -78,7 +74,10 @@ module Datadog
         end
 
         def graceful_shutdown
-          buffer.close
+          @lifecycle_mutex.synchronize do
+            @stop_requested = true
+            buffer.close
+          end
           wait_time = if @transport.is_a?(Transport::HTTP)
             loop_base_interval + GRACEFUL_SHUTDOWN_EXTRA_SECONDS
           else
@@ -100,6 +99,13 @@ module Datadog
           !buffer.empty?
         end
 
+        def loop_wait_time
+          return super unless @poller_wake_pending
+
+          @poller_wake_pending = false
+          0
+        end
+
         protected
 
         def after_fork
@@ -107,6 +113,38 @@ module Datadog
         end
 
         private
+
+        # Holds the lifecycle lock across the fork restart and push so a concurrent
+        # shutdown either drains this event or rejects it before a worker starts.
+        def enqueue_and_start(event)
+          @lifecycle_mutex.synchronize do
+            return false if @stop_requested
+
+            restarting = forked?
+            start if restarting
+            return false unless push_event(event)
+
+            restarting ? wake_poller : start
+            true
+          end
+        end
+
+        def push_event(event)
+          return true if buffer.push(event)
+
+          @logger.debug { "Feature Flags: exposure not queued: buffer closed" }
+          false
+        end
+
+        # The restarted poller may already be waiting on an empty buffer. Setting the
+        # flag under the loop mutex covers a poller that checked for work but has not
+        # started waiting yet.
+        def wake_poller
+          mutex.synchronize do
+            @poller_wake_pending = true
+            shutdown.signal
+          end
+        end
 
         def send_events(events, dropped)
           return if events.empty?
