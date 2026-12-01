@@ -300,6 +300,7 @@ typedef struct {
   VALUE trace_id;
 } otel_span;
 
+void collectors_thread_context_init(VALUE profiling_module);
 static void thread_context_collector_typed_data_mark(void *state_ptr);
 static void thread_context_collector_typed_data_free(void *state_ptr);
 static void per_thread_context_typed_data_mark(void *ctx_ptr);

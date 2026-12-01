@@ -28,6 +28,7 @@ struct idle_sampling_loop_state {
   void (*run_action_function)(void);
 };
 
+void collectors_idle_sampling_helper_init(VALUE profiling_module);
 static VALUE _native_new(VALUE klass);
 static void reset_state(idle_sampling_loop_state *state);
 static VALUE _native_idle_sampling_loop(DDTRACE_UNUSED VALUE self, VALUE self_instance, VALUE cpu_and_wall_time_worker_instance);

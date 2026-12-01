@@ -256,6 +256,7 @@ typedef struct {
   bool full_update;
 } heap_recorder_update_locked_args;
 
+void collectors_heap_recorder_init(void);
 static heap_record_t* get_or_create_heap_record(heap_recorder_t*, ddog_prof_Slice_Location);
 static void cleanup_heap_record_if_unused(heap_recorder_t*, heap_record_t*);
 static void on_committed_object_record_cleanup(heap_recorder_t *heap_recorder, object_record *record);

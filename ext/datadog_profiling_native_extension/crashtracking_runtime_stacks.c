@@ -9,6 +9,8 @@
 // being available and built
 #include "extconf.h"
 
+void crashtracking_runtime_stacks_init(void);
+
 #if defined(__linux__)
 
 #include <datadog/crashtracker.h>

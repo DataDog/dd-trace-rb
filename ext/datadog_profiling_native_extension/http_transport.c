@@ -26,6 +26,7 @@ typedef struct {
   bool send_ran;
 } call_exporter_without_gvl_arguments;
 
+void http_transport_init(VALUE profiling_module);
 static inline ddog_ByteSlice byte_slice_from_ruby_string(VALUE string);
 static VALUE _native_validate_exporter(VALUE self, VALUE exporter_configuration);
 static ddog_prof_ProfileExporter_Result create_exporter(VALUE exporter_configuration, VALUE tags_as_array);

@@ -238,6 +238,7 @@ typedef struct {
   ddog_prof_Profile_Result result;
 } record_sample_arguments;
 
+void stack_recorder_init(VALUE profiling_module);
 static VALUE _native_new(VALUE klass);
 static void initialize_slot_concurrency_control(stack_recorder_state *state);
 static void stack_recorder_typed_data_mark(void *data);

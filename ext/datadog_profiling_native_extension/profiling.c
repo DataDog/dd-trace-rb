@@ -14,6 +14,8 @@
 #include "time_helpers.h"
 #include "unsafe_api_calls_check.h"
 
+void DDTRACE_EXPORT Init_datadog_profiling_native_extension(void);
+
 // Each class/module here is implemented in their separate file
 void collectors_cpu_and_wall_time_worker_init(VALUE profiling_module);
 void collectors_discrete_dynamic_sampler_init(VALUE profiling_module);

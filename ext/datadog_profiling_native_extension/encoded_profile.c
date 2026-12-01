@@ -6,6 +6,7 @@
 // This class exists to wrap a ddog_prof_EncodedProfile into a Ruby object
 // This file implements the native bits of the Datadog::Profiling::EncodedProfile class
 
+void encoded_profile_init(VALUE profiling_module);
 static void encoded_profile_typed_data_free(void *state_ptr);
 static VALUE _native_bytes(VALUE self);
 

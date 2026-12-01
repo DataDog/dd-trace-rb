@@ -236,6 +236,7 @@ typedef struct {
   } stats;
 } cpu_and_wall_time_worker_state;
 
+void collectors_cpu_and_wall_time_worker_init(VALUE profiling_module);
 static VALUE _native_new(VALUE klass);
 static VALUE _native_initialize(int argc, VALUE *argv, DDTRACE_UNUSED VALUE _self);
 static void cpu_and_wall_time_worker_typed_data_mark(void *state_ptr);

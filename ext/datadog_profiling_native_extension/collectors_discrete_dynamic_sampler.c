@@ -327,6 +327,7 @@ VALUE discrete_dynamic_sampler_state_snapshot(discrete_dynamic_sampler *sampler)
 // ---
 // Below here is boilerplate to expose the above code to Ruby so that we can test it with RSpec as usual.
 
+void collectors_discrete_dynamic_sampler_init(VALUE profiling_module);
 static VALUE _native_new(VALUE klass);
 static VALUE _native_initialize(VALUE self, VALUE now);
 static VALUE _native_reset(VALUE self, VALUE now);

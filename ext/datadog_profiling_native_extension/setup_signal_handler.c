@@ -17,6 +17,7 @@ const sigset_t *const sigprof_signal_mask = &sigprof_signal_mask_storage;
 
 static VALUE existing_signal_handler_exception_class = Qnil;
 
+void setup_signal_handler_init(VALUE profiling_module);
 static void install_sigprof_signal_handler_internal(
   void (*signal_handler_function)(int, siginfo_t *, void *),
   const char *handler_pretty_name,
