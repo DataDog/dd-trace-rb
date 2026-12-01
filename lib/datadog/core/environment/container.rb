@@ -87,13 +87,13 @@ module Datadog
         #
         # Used as a fallback identifier when {#container_id} is unavailable.
         #
-        # @return [Integer, nil] The cgroup directory inode, or nil if unavailable
+        # @return [Integer, nil] The namespace inode, or nil if unavailable
         def self.inode
           entry.inode
         end
 
         # Checks if the current process is running on the host cgroup namespace.
-        # Containers can also share the host cgroup namespace.
+        # This indicates that the process is not running inside a container.
         # When unsure, we return `false` (not running on host).
         def self.running_on_host?
           return @running_on_host if defined?(@running_on_host)
@@ -125,10 +125,9 @@ module Datadog
           #
           # All v2 entries have the `hierarchy` set to zero.
           # v1 entries have a non-zero `hierarchy`.
-          v2_entries, v1_entries = Cgroup.entries.partition { |d| d.hierarchy == "0" }
+          entries = Cgroup.entries.partition { |d| d.hierarchy == "0" }.flatten(1)
           # The marker distinguishes a v2 mount from the tmpfs root used in hybrid layouts.
           unified_v2 = File.exist?("/sys/fs/cgroup/cgroup.controllers")
-          entries = v2_entries + v1_entries
           inode_entry = nil
           entries.each do |entry_obj|
             path = entry_obj.path

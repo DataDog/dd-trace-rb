@@ -177,7 +177,7 @@ RSpec.describe Datadog::Core::Environment::Cgroup do
         end
       end
 
-      context "with the root path" do
+      context "with an empty path" do
         let(:entry_line) { "12:freezer:/" }
 
         it { is_expected.to be_a_kind_of(described_class::Entry) }
@@ -231,7 +231,7 @@ RSpec.describe Datadog::Core::Environment::Cgroup do
         end
       end
 
-      context "with no controllers" do
+      context "with no group" do
         let(:entry_line) { "0::/user.slice/user-1000.slice/user@1000.service/gnome-terminal-server.service" }
 
         it { is_expected.to be_a_kind_of(described_class::Entry) }

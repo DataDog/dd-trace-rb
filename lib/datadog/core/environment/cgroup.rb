@@ -18,7 +18,7 @@ module Datadog
           :inode,
         )
 
-        # Parses the /proc/self/cgroup file.
+        # Parses the /proc/self/cgroup file,
         # @return [Array<Entry>] one entry for each valid cgroup line
         def self.entries
           filepath = "/proc/self/cgroup"
@@ -57,13 +57,13 @@ module Datadog
 
         # We can find the container inode by running a file stat on the cgroup filesystem path.
         # Example:
-        #   For the entry `10:cpu:/docker/abc123`,
+        #   For the entry `0:cpu:/docker/abc123`,
         #   we read `stat -c '%i' /sys/fs/cgroup/cpu/docker/abc123`
         def self.inode_for(controllers, path)
           return if controllers.nil? || path.nil?
 
-          # In cgroup v1, when multiple controllers are co-mounted, their names
-          # become part of the directory name (with commas preserved).
+          # In cgroup v1, when multiple controllers are co-mounted, the controllers
+          # becomes part of the directory name (with commas preserved).
           # Example entry:
           #   For the line "10:cpu,cpuacct:/docker/abc123", the path is
           #   "/sys/fs/cgroup/cpu,cpuacct/docker/abc123"
