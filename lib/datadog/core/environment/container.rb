@@ -87,13 +87,13 @@ module Datadog
         #
         # Used as a fallback identifier when {#container_id} is unavailable.
         #
-        # @return [Integer, nil] The cgroup directory inode, or nil if unavailable
+        # @return [Integer, nil] The namespace inode, or nil if unavailable
         def self.inode
           entry.inode
         end
 
         # Checks if the current process is running on the host cgroup namespace.
-        # Containers can also share the host cgroup namespace.
+        # This indicates that the process is not running inside a container.
         # When unsure, we return `false` (not running on host).
         def self.running_on_host?
           return @running_on_host if defined?(@running_on_host)
