@@ -98,7 +98,7 @@
 // Maximum allowed value for an allocation weight. Attempts to use higher values will result in clamping.
 // See https://docs.google.com/document/d/1lWLB714wlLBBq6T4xZyAc4a5wtWhSmr4-hgiPKeErlA/edit#heading=h.ugp0zxcj5iqh
 // (Datadog-only link) for research backing the choice of this value.
-unsigned int MAX_ALLOC_WEIGHT = 10000;
+static const unsigned int MAX_ALLOC_WEIGHT = 10000;
 
 #ifndef NO_POSTPONED_TRIGGER
   // Used to call the rb_postponed_job_trigger from Ruby 3.3+. These get initialized in
@@ -353,7 +353,7 @@ static pid_t miteruby_process_id;
 //
 // Carryover of state between profiler instances can happen and is not considered to be a problem -- see expectations for this
 // API documented in profiling.rb .
-__thread uint64_t allocation_count = 0;
+static __thread uint64_t allocation_count = 0;
 
 void collectors_cpu_and_wall_time_worker_init(VALUE profiling_module) {
   rb_global_variable(&active_sampler_instance);
