@@ -46,7 +46,7 @@ module Datadog
         # @rbs return: self
         def refresh(loaded_files: $LOADED_FEATURES, loaded_specs: Gem.loaded_specs.values)
           record_loaded_specs(loaded_specs)
-          record_loaded_files(loaded_files)
+          record_loaded_files(loaded_files, common_library_prefix)
 
           self
         end
@@ -119,14 +119,17 @@ module Datadog
           sort_libraries_by_longest_path_first if recorded_library
         end
 
-        #: (::Array[::String]) -> void
-        def record_loaded_files(loaded_files)
+        #: (::Array[::String], String) -> void
+        def record_loaded_files(loaded_files, common_prefix)
           unmatched_directories = Set.new #: Set[String]
 
           loaded_files.each do |file_path|
             next if seen_files.include?(file_path)
 
             seen_files << file_path
+
+            # Quickly check if the current file is even inside any of the unseen_libraries_by_path
+            next unless file_path.start_with?(common_prefix)
 
             # Cache result of checking the directory
             directory = File.dirname(file_path)
@@ -146,6 +149,19 @@ module Datadog
             # unmatched in that situation, since it could still match again
             unmatched_directories << directory unless matched
           end
+        end
+
+        # @rbs return: String
+        def common_library_prefix
+          return "" if unseen_libraries_by_path.empty?
+
+          paths = unseen_libraries_by_path.keys
+          prefix = paths.first.dup #: String
+
+          # In a sorted collection, a prefix shared by the first and last paths contains every path between them.
+          last = paths.last #: String
+          prefix.chop! until last.start_with?(prefix)
+          prefix
         end
 
         # This is intended to mirror bundler's `Bundler.bin_path` with one key difference: the bundler version of the
