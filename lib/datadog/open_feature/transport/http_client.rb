@@ -115,7 +115,7 @@ module Datadog
         def unescape_userinfo(value)
           return unless value
 
-          parser = defined?(URI::RFC2396_PARSER) ? URI::RFC2396_PARSER : URI::DEFAULT_PARSER
+          parser = defined?(URI::RFC2396_PARSER) ? URI::RFC2396_PARSER : URI::DEFAULT_PARSER #: URI::RFC2396_Parser
           parser.unescape(value)
         end
 

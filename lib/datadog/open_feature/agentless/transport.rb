@@ -52,7 +52,7 @@ module Datadog
           username = uri.user
           return unless username
 
-          parser = defined?(URI::RFC2396_PARSER) ? URI::RFC2396_PARSER : URI::DEFAULT_PARSER
+          parser = defined?(URI::RFC2396_PARSER) ? URI::RFC2396_PARSER : URI::DEFAULT_PARSER #: URI::RFC2396_Parser
           request.basic_auth(parser.unescape(username), parser.unescape(uri.password.to_s))
         end
 
