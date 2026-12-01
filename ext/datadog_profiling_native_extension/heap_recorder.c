@@ -269,7 +269,7 @@ static void commit_recording(heap_recorder_t *, pending_recording);
 static void heap_recorder_update(heap_recorder_t *heap_recorder, bool full_update);
 static VALUE heap_recorder_update_locked(VALUE heap_recorder_update_locked_args_as_value);
 static VALUE heap_recorder_commit_recordings_may_lose_gvl_locked(VALUE heap_recorder_as_value);
-static inline double ewma_stat(double previous, double current);
+static inline double ewma_stat(double previous, size_t current_count);
 static void unintern_or_raise(heap_recorder_t *, ddog_prof_ManagedStringId);
 static void unintern_all_or_raise(heap_recorder_t *recorder, ddog_prof_Slice_ManagedStringId ids);
 static VALUE get_ruby_string_or_raise(heap_recorder_t*, ddog_prof_ManagedStringId);
@@ -1150,9 +1150,9 @@ static VALUE get_ruby_string_or_raise(heap_recorder_t *recorder, ddog_prof_Manag
   return ruby_string;
 }
 
-static inline double ewma_stat(double previous, double current) {
+static inline double ewma_stat(double previous, size_t current_count) {
   double alpha = 0.3;
-  return (1 - alpha) * previous + alpha * current;
+  return (1 - alpha) * previous + alpha * (double) current_count;
 }
 
 VALUE heap_recorder_testonly_is_object_recorded(heap_recorder_t *heap_recorder, long record_id) {

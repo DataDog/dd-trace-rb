@@ -101,7 +101,7 @@ bool discrete_dynamic_sampler_skipped_sample(discrete_dynamic_sampler *sampler, 
   return should_readjust(sampler, now);
 }
 
-static double ewma_adj_window(double latest_value, double avg, long current_window_time_ns, bool is_first) {
+static double ewma_adj_window(double latest_value, double avg, double current_window_time_ns, bool is_first) {
   if (is_first) {
     return latest_value;
   }
@@ -109,7 +109,7 @@ static double ewma_adj_window(double latest_value, double avg, long current_wind
   // We don't want samples coming from partial adjustment windows (e.g. preempted due to number of samples)
   // to lead to quick "forgetting" of the past. Thus, we'll tweak the weight of this new value based on the
   // size of the time window from which we gathered it in relation to our standard adjustment window time.
-  double fraction_of_full_window = double_min_of((double) current_window_time_ns / ADJUSTMENT_WINDOW_NS, 1);
+  double fraction_of_full_window = double_min_of(current_window_time_ns / ADJUSTMENT_WINDOW_NS, 1);
   double alpha = EMA_SMOOTHING_FACTOR * fraction_of_full_window;
 
   return (1-alpha) * avg + alpha * latest_value;
@@ -132,14 +132,15 @@ static inline bool should_readjust(discrete_dynamic_sampler *sampler, coarse_ins
 // NOTE: This method ASSUMES should_readjust == true
 // NOTE: See header for an explanation of when this should get used
 void discrete_dynamic_sampler_readjust(discrete_dynamic_sampler *sampler, long now_ns) {
-  long this_window_time_ns = sampler->last_readjust_time_ns == 0 ? ADJUSTMENT_WINDOW_NS : now_ns - sampler->last_readjust_time_ns;
+  long elapsed_ns = sampler->last_readjust_time_ns == 0 ? ADJUSTMENT_WINDOW_NS : now_ns - sampler->last_readjust_time_ns;
 
-  if (this_window_time_ns <= 0) {
+  if (elapsed_ns <= 0) {
     // should not be possible given should_readjust but lets protect against div by 0 below.
     return;
   }
 
   // If we got this far, lets recalculate our sampling params based on new observations
+  double this_window_time_ns = (double) elapsed_ns;
   bool first_readjustment = !sampler->has_completed_full_adjustment_window;
 
   // Update our running average of events/sec with latest observation.
@@ -166,8 +167,8 @@ void discrete_dynamic_sampler_readjust(discrete_dynamic_sampler *sampler, long n
       sampler->sampling_time_clamps++;
     }
     double smoothed_sampling_time_ns = ewma_adj_window(
-      avg_sampling_time_in_window_ns,
-      sampler->sampling_time_ns,
+      (double) avg_sampling_time_in_window_ns,
+      (double) sampler->sampling_time_ns,
       this_window_time_ns,
       first_readjustment
     );
@@ -184,7 +185,7 @@ void discrete_dynamic_sampler_readjust(discrete_dynamic_sampler *sampler, long n
   long this_window_sampling_overshoot_time_ns = long_max_of(0, sampler->sampling_time_since_last_readjustment_ns - this_window_sampling_target_time_ns);
   // Our overhead adjustment should always be between [-target_overhead, 0]. Higher adjustments would lead to negative overhead targets
   // which don't make much sense.
-  double last_target_overhead_adjustment = -double_min_of(sampler->target_overhead, this_window_sampling_overshoot_time_ns * 100. / this_window_time_ns);
+  double last_target_overhead_adjustment = -double_min_of(sampler->target_overhead, (double) this_window_sampling_overshoot_time_ns * 100. / this_window_time_ns);
   sampler->target_overhead_adjustment = ewma_adj_window(
     last_target_overhead_adjustment,
     sampler->target_overhead_adjustment,
@@ -233,7 +234,7 @@ void discrete_dynamic_sampler_readjust(discrete_dynamic_sampler *sampler, long n
   //                        = max_sampling_overhead / avg_sampling_overhead
 
   double max_sampling_overhead = target_overhead / 100.;
-  double avg_sampling_overhead = sampler->events_per_ns * sampler->sampling_time_ns * (1 - max_sampling_overhead);
+  double avg_sampling_overhead = sampler->events_per_ns * (double) sampler->sampling_time_ns * (1 - max_sampling_overhead);
 
   if (max_sampling_overhead == 0.0) {
     // if we aren't allowed any sampling overhead at all, probability has to be 0
@@ -268,16 +269,16 @@ void discrete_dynamic_sampler_readjust(discrete_dynamic_sampler *sampler, long n
     double allocs_in_60s = sampler->events_per_ns * 1e9 * 60;
     double samples_in_60s = allocs_in_60s * sampler->sampling_probability;
     double expected_total_sampling_time_in_60s =
-      samples_in_60s * sampler->sampling_time_ns / 1e9;
+      samples_in_60s * (double) sampler->sampling_time_ns / 1e9;
     double num_this_windows_in_60s = 60 * 1e9 / this_window_time_ns;
-    double real_total_sampling_time_in_60s = sampler->sampling_time_since_last_readjustment_ns * num_this_windows_in_60s / 1e9;
+    double real_total_sampling_time_in_60s = (double) sampler->sampling_time_since_last_readjustment_ns * num_this_windows_in_60s / 1e9;
 
     fprintf(stderr, "[dds.%s] readjusting...\n", sampler->debug_name);
     fprintf(stderr, "events_since_last_readjustment=%ld\n", sampler->events_since_last_readjustment);
     fprintf(stderr, "samples_since_last_readjustment=%ld\n", sampler->samples_since_last_readjustment);
-    fprintf(stderr, "this_window_time=%ld\n", this_window_time_ns);
+    fprintf(stderr, "this_window_time=%ld\n", elapsed_ns);
     fprintf(stderr, "this_window_sampling_time=%ld\n", sampler->sampling_time_since_last_readjustment_ns);
-    fprintf(stderr, "this_working_window_time=%ld\n", this_window_time_ns - sampler->sampling_time_since_last_readjustment_ns);
+    fprintf(stderr, "this_working_window_time=%ld\n", elapsed_ns - sampler->sampling_time_since_last_readjustment_ns);
     fprintf(stderr, "this_window_sampling_target_time=%ld\n", this_window_sampling_target_time_ns);
     fprintf(stderr, "this_window_sampling_overshoot_time=%ld\n", this_window_sampling_overshoot_time_ns);
     fprintf(stderr, "\n");

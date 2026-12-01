@@ -1377,10 +1377,10 @@ static VALUE _native_stats(DDTRACE_UNUSED VALUE self, VALUE instance) {
 
   unsigned long total_cpu_samples_attempted = state->stats.cpu_sampled + state->stats.cpu_skipped;
   VALUE effective_cpu_sample_rate =
-    total_cpu_samples_attempted == 0 ? Qnil : DBL2NUM(((double) state->stats.cpu_sampled) / total_cpu_samples_attempted);
+    RUBY_AVG_OR_NIL(state->stats.cpu_sampled, total_cpu_samples_attempted);
   unsigned long total_allocation_samples_attempted = state->stats.allocation_sampled + state->stats.allocation_skipped;
   VALUE effective_allocation_sample_rate =
-    total_allocation_samples_attempted == 0 ? Qnil : DBL2NUM(((double) state->stats.allocation_sampled) / total_allocation_samples_attempted);
+    RUBY_AVG_OR_NIL(state->stats.allocation_sampled, total_allocation_samples_attempted);
 
   VALUE allocation_sampler_snapshot = state->allocation_profiling_enabled && state->dynamic_sampling_rate_enabled ?
     discrete_dynamic_sampler_state_snapshot(&state->allocation_sampler) : Qnil;

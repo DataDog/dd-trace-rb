@@ -74,7 +74,7 @@ NORETURN(
   } while (0)
 
 #define RUBY_NUM_OR_NIL(val, condition, conv) ((val condition) ? conv(val) : Qnil)
-#define RUBY_AVG_OR_NIL(total, count) ((count == 0) ? Qnil : DBL2NUM(((double) total) / count))
+#define RUBY_AVG_OR_NIL(total, count) (((count) == 0) ? Qnil : DBL2NUM((double) (total) / (double) (count)))
 
 // Called by ENFORCE_SUCCESS_HELPER; should not be used directly
 NORETURN(void private_raise_enforce_syserr(
