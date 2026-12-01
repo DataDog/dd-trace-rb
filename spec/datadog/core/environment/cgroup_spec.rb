@@ -156,6 +156,24 @@ RSpec.describe Datadog::Core::Environment::Cgroup do
           end
         end
       end
+
+      context "when the cgroup path ends with a carriage return" do
+        include_context "cgroup file"
+
+        before do
+          cgroup_file.write "0::/worker\r\n"
+          cgroup_file.rewind
+
+          allow(File).to receive(:exist?).with("/sys/fs/cgroup/worker\r").and_return(true)
+          allow(File).to receive(:exist?).with("/sys/fs/cgroup/worker").and_return(true)
+          allow(File).to receive(:stat).with("/sys/fs/cgroup/worker\r").and_return(double(ino: 12345))
+          allow(File).to receive(:stat).with("/sys/fs/cgroup/worker").and_return(double(ino: 23456))
+        end
+
+        it "preserves the path and uses its inode" do
+          is_expected.to contain_exactly(have_attributes(path: "/worker\r", inode: 12345))
+        end
+      end
     end
   end
 

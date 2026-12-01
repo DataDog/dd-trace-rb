@@ -26,7 +26,7 @@ module Datadog
 
           ret = []
           File.foreach(filepath) do |entry_line|
-            line = entry_line.chomp
+            line = entry_line.delete_suffix("\n")
             ret << parse(line) unless line.empty?
           end
           ret
