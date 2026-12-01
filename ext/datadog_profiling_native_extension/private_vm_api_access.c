@@ -1160,6 +1160,9 @@ static ssize_t rb_gen_method_name(VALUE owner, VALUE method_name, char *buf, siz
 
 static ssize_t calculate_iseq_label(VALUE owner, const rb_iseq_t *iseq, char *buf, size_t buf_size, bool allow_allocation) {
   switch (ISEQ_BODY(iseq)->type) {
+#ifdef NO_ISEQ_TYPE_PLAIN
+    case ISEQ_TYPE_DEFINED_GUARD:
+#endif
     case ISEQ_TYPE_TOP:
     case ISEQ_TYPE_CLASS:
     case ISEQ_TYPE_MAIN:
@@ -1203,11 +1206,10 @@ static ssize_t calculate_iseq_label(VALUE owner, const rb_iseq_t *iseq, char *bu
     case ISEQ_TYPE_EVAL:
       iseq = ISEQ_PARENT(iseq);
       return calculate_iseq_label(owner, iseq, buf, buf_size, allow_allocation);
-
-    default:
-      // Upstream: rb_bug("calculate_iseq_label: unreachable");
-      return ONLY_METHOD_NAME;
   }
+
+  // Upstream: rb_bug("calculate_iseq_label: unreachable");
+  return ONLY_METHOD_NAME;
 }
 
 // MRI: location_label()
