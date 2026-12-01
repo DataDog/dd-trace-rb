@@ -273,6 +273,11 @@ MITERUBY_INTERNAL void miteruby_serializer_check_available(VALUE serializer) {
 }
 
 MITERUBY_INTERNAL void miteruby_serializer_raise_if_failed(miteruby_serializer_exit_reason_t reason) {
+  #ifdef __clang__
+    #pragma clang diagnostic push
+    // A new serializer exit reason should get its own error message.
+    #pragma clang diagnostic ignored "-Wswitch-default"
+  #endif
   switch (reason) {
     case MITERUBY_SERIALIZER_OK: return;
     case MITERUBY_SERIALIZER_NOT_COMPLETED: rb_raise(rb_eRuntimeError, "Streaming profile serialization did not complete");
@@ -292,6 +297,9 @@ MITERUBY_INTERNAL void miteruby_serializer_raise_if_failed(miteruby_serializer_e
     case MITERUBY_SERIALIZER_SAMPLE_SIZING_ERROR: rb_raise(rb_eRuntimeError, "Failed to size streaming sample");
     case MITERUBY_SERIALIZER_SAMPLE_ENCODING_ERROR: rb_raise(rb_eRuntimeError, "Failed to encode streaming sample");
   }
+  #ifdef __clang__
+    #pragma clang diagnostic pop
+  #endif
   rb_raise(rb_eRuntimeError, "Unknown miteruby serializer exit reason: %d", reason);
 }
 

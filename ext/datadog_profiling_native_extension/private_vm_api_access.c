@@ -1174,6 +1174,11 @@ static ssize_t rb_gen_method_name(VALUE owner, VALUE method_name, char *buf, siz
 }
 
 static ssize_t calculate_iseq_label(VALUE owner, const rb_iseq_t *iseq, char *buf, size_t buf_size) {
+  #ifdef __clang__
+    #pragma clang diagnostic push
+    // Let -Wswitch flag new Ruby ISEQ types so we can choose how to label them.
+    #pragma clang diagnostic ignored "-Wswitch-default"
+  #endif
   switch (ISEQ_BODY(iseq)->type) {
 #ifdef NO_ISEQ_TYPE_PLAIN
     case ISEQ_TYPE_DEFINED_GUARD:
@@ -1222,6 +1227,9 @@ static ssize_t calculate_iseq_label(VALUE owner, const rb_iseq_t *iseq, char *bu
       iseq = ISEQ_BODY(iseq)->parent_iseq;
       return calculate_iseq_label(owner, iseq, buf, buf_size);
   }
+  #ifdef __clang__
+    #pragma clang diagnostic pop
+  #endif
 
   // Upstream: rb_bug("calculate_iseq_label: unreachable");
   return ONLY_METHOD_NAME;
