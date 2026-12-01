@@ -255,8 +255,11 @@ static void categorize_sample_state(
   sample_labels labels,
   frame_info frame,
   ddog_CharSlice method,
-  DDTRACE_UNUSED ddog_CharSlice filename
+  ddog_CharSlice filename
 ) {
+  #ifdef NO_PRIMITIVE_POP
+    (void) filename;
+  #endif
   ddog_prof_Label *state_label = labels.state_label;
 
   // Did the caller already provide the state?
