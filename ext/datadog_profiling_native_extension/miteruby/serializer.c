@@ -464,10 +464,14 @@ static miteruby_serializer_exit_reason_t emit_string_table_entry(pb_ostream_t *s
   return MITERUBY_SERIALIZER_OK;
 }
 
+static miteruby_serializer_exit_reason_t emit_ruby_string_table_entry(pb_ostream_t *stream, VALUE string) {
+  return emit_string_table_entry(stream, RSTRING_PTR(string), (size_t) RSTRING_LEN(string));
+}
+
 static miteruby_serializer_exit_reason_t emit_thread_name(pb_ostream_t *stream, VALUE thread) {
   VALUE name = thread_name_for(thread);
   if (name != Qnil) {
-    return emit_string_table_entry(stream, RSTRING_PTR(name), RSTRING_LEN(name));
+    return emit_ruby_string_table_entry(stream, name);
   }
 
   const char *fallback;
@@ -712,19 +716,19 @@ static miteruby_serializer_exit_reason_t prepare_serialize_with_gvl(
     // Upcall into Ruby: Class names, method names, method metadata
     ssize_t written = ddtrace_location_label(function.cme, function.iseq, qualified_name, sizeof(qualified_name));
     if (written > 0) {
-      RETURN_IF_ERROR(emit_string_table_entry(stream, qualified_name, written));
+      RETURN_IF_ERROR(emit_string_table_entry(stream, qualified_name, (size_t) written));
     } else {
       VALUE name = ddtrace_location_base_label(function.cme, function.iseq);
-      RETURN_IF_ERROR(emit_string_table_entry(
-        stream, name == Qfalse ? "" : RSTRING_PTR(name), name == Qfalse ? 0 : RSTRING_LEN(name)
-      ));
+      RETURN_IF_ERROR(name == Qfalse
+        ? emit_string_table_entry(stream, "", 0)
+        : emit_ruby_string_table_entry(stream, name));
     }
     RETURN_IF_ERROR(flush_if_needed(state));
 
     // Upcall into Ruby: Method metadata, filenames
     if (function.iseq != NULL) {
       VALUE filename = ddtrace_iseq_path(function.iseq);
-      RETURN_IF_ERROR(emit_string_table_entry(stream, RSTRING_PTR(filename), RSTRING_LEN(filename)));
+      RETURN_IF_ERROR(emit_ruby_string_table_entry(stream, filename));
     } else {
       native_filename filename = native_filenames_lookup(&state->native_filenames_cache, ddtrace_cme_cfunc_func(function.cme));
       RETURN_IF_ERROR(emit_string_table_entry(stream, filename.path, strlen(filename.path)));
