@@ -21,7 +21,9 @@ typedef struct __attribute__((packed)) {
 } miteruby_stored_stack_t;
 
 // Interned sample: new stacks inline their IDs; repeats refer back via stack_id.
-typedef struct {
+// Embedding a stack that ends in a flexible array (ids[]) is a GNU extension.
+// __extension__ suppresses the warning for this declaration so we can keep the IDs inline.
+__extension__ typedef struct {
   miteruby_event_header_t header;
   value_thread_t thread;
   miteruby_stack_dedup_id_t stack_id;
