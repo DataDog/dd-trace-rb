@@ -119,6 +119,10 @@ if have_macro("__clang__")
   # The serializer uses variable-length arrays so shallow samples use less stack.
   # The sampling frame limit bounds their size even for the deepest samples.
   append_cflags "-Wno-vla"
+
+  # We use PRIsVALUE to print Ruby objects. Clang reads it as a signed integer format
+  # and warns whenever we pass the unsigned VALUE that Ruby expects.
+  append_cflags "-Wno-format-signedness"
 end
 
 # If we forget to include a Ruby header, the function call may still appear to work, but then

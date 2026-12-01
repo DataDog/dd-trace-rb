@@ -300,7 +300,7 @@ MITERUBY_INTERNAL void miteruby_serializer_raise_if_failed(miteruby_serializer_e
   #ifdef __clang__
     #pragma clang diagnostic pop
   #endif
-  rb_raise(rb_eRuntimeError, "Unknown miteruby serializer exit reason: %d", reason);
+  rb_raise(rb_eRuntimeError, "Unknown miteruby serializer exit reason: %u", (unsigned int) reason);
 }
 
 static miteruby_serializer_exit_reason_t initialize_compression(miteruby_serializer_persistent_state_t *state) {

@@ -1371,7 +1371,7 @@ static VALUE _native_inspect(DDTRACE_UNUSED VALUE _self, VALUE collector_instanc
   rb_str_concat(result, rb_sprintf(" native_filenames_enabled=%"PRIsVALUE, state->native_filenames_enabled ? Qtrue : Qfalse));
   rb_str_concat(result, rb_sprintf(" show_classes=%"PRIsVALUE, state->show_classes ? Qtrue : Qfalse));
   rb_str_concat(result, rb_sprintf(" native_filenames_cache_size=%zu", native_filenames_cache_size(&state->native_filenames_cache)));
-  rb_str_concat(result, rb_sprintf(" otel_context_enabled=%d", state->otel_context_enabled));
+  rb_str_concat(result, rb_sprintf(" otel_context_enabled=%u", state->otel_context_enabled));
   rb_str_concat(result, rb_sprintf(
     " time_converter_state={.system_epoch_ns_reference=%ld, .delta_to_epoch_ns=%ld}",
     state->time_converter_state.system_epoch_ns_reference,
