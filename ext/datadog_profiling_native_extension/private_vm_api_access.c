@@ -288,12 +288,21 @@ void ddtrace_thread_list(VALUE result_array) {
   //
   // I suspect the design in `rb_ractor_thread_list` may be done that way to perhaps in the future expose it to be
   // called from a different Ractor, but I'm not sure...
+  #ifdef __clang__
+    #pragma clang diagnostic push
+    // Ruby's list iterator uses typeof when the compiler supports it. That's a GNU extension
+    // in C11, and we build the profiler with -std=gnu11, so it's fine here.
+    #pragma clang diagnostic ignored "-Wlanguage-extension-token"
+  #endif
   #ifdef HAVE_RUBY_RACTOR_H
     rb_ractor_t *current_ractor = ddtrace_get_ractor();
     ccan_list_for_each(&current_ractor->threads.set, thread, lt_node)
   #else
     rb_vm_t *vm = GET_VM();
     list_for_each(&vm->living_threads, thread, vmlt_node)
+  #endif
+  #ifdef __clang__
+    #pragma clang diagnostic pop
   #endif
     {
       switch (thread->status) {
