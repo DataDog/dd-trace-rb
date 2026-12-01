@@ -1,0 +1,7 @@
+{
+  "type": "Changed",
+  "product": "Core",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6764",
+  "message": "Use memory-controller inodes for container origin detection on cgroup v1 and hybrid hosts, omitting non-memory inode fallback when no memory inode is available.",
+  "author": "@clucas"
+}
