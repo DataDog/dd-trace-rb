@@ -18,7 +18,7 @@ module Datadog
           :inode,
         )
 
-        # Parses the /proc/self/cgroup file.
+        # Parses the /proc/self/cgroup file,
         # @return [Array<Entry>] one entry for each valid cgroup line
         def self.entries
           filepath = "/proc/self/cgroup"
