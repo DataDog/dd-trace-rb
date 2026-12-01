@@ -105,7 +105,12 @@ void miteruby_allocator_free(void *allocation) {
   allocation_header *header = (allocation_header *)allocation - 1;
   size_t mapping_size = allocation_mapping_size(size);
   if (munmap(header, mapping_size) != 0) {
-    // ENOMEM can occur when splitting a VMA; keep the mapping counted and let the application continue.
+    // Linux can merge adjacent allocations into one virtual memory area (VMA). Unmapping the middle
+    // leaves two VMAs, so munmap can fail with ENOMEM if that would exceed the process's VMA limit
+    // or if the kernel can't allocate the metadata for the split.
+    // https://github.com/gregkh/linux/blob/v7.3.5/mm/vma.c#L1508-L1533
+    // https://github.com/gregkh/linux/blob/v7.3.5/mm/vma.c#L567-L586
+    // Accept the leak and keep the bytes counted so a profiler free can't abort the application on ENOMEM.
     if (errno == ENOMEM) return;
     rb_bug("Failed to unmap miteruby mapping at %p (mapping_size=%zu, errno=%d)", (void *) header, mapping_size, errno);
   }
