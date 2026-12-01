@@ -15,6 +15,8 @@
 #define MITERUBY_MAX_SIZE_BYTES \
   MITERUBY_ROUND_UP_TO_8_BYTES(sizeof(miteruby_event_stack_sample_t) + MAX_FRAMES_LIMIT * MITERUBY_BYTES_PER_FRAME)
 
+_Static_assert(MITERUBY_MAX_SIZE_BYTES <= UINT16_MAX, "Sample size and frame count must fit in the event header");
+
 #define MAX_FRAMES_LIMIT_PLUS_ONE (MAX_FRAMES_LIMIT + 1) // The 1 is to detect truncation -- if we get LIMIT+1 frames from Ruby we know that LIMIT will be truncated
 typedef frame_info miteruby_sample_frames_t[MAX_FRAMES_LIMIT_PLUS_ONE];
 #define MITERUBY_PUBLISH_STACK_BUDGET (sizeof(miteruby_sample_frames_t) + MITERUBY_MAX_SIZE_BYTES + KiB_AS_BYTES(16))
@@ -91,7 +93,7 @@ static __attribute__((noinline)) bool miteruby_sample_event_publish_internal(
   event->header.cpu_time = cpu_time;
   event->thread = thread;
   event->header.stack_truncated = truncated;
-  event->header.frame_count = count;
+  event->header.frame_count = (uint16_t) count;
 
   miteruby_bytecode_pos_t *bytecode_positions = (miteruby_bytecode_pos_t *)&event->frames[count];
   for (uint16_t i = 0; i < count; i++) {
@@ -104,7 +106,7 @@ static __attribute__((noinline)) bool miteruby_sample_event_publish_internal(
       bytecode_position >= 0 && bytecode_position < UINT16_MAX ? (uint16_t) bytecode_position : UINT16_MAX;
   }
   memset((uint8_t *)event + used_bytes, 0, size_bytes - used_bytes); // Zero the tail padding
-  event->header.size_bytes = size_bytes;
+  event->header.size_bytes = (uint16_t) size_bytes;
 
-  return miteruby_raw_events_queue_try_write(raw_events_queue, (const uint64_t *)event, size_bytes / sizeof(uint64_t), signal_mask);
+  return miteruby_raw_events_queue_try_write(raw_events_queue, (const uint64_t *)event, (uint16_t) (size_bytes / sizeof(uint64_t)), signal_mask);
 }
