@@ -179,31 +179,41 @@ RSpec.describe Datadog::Profiling::Collectors::CodeProvenance do
       # I'm not entirely sure if this can happen in end-user apps, but can happen in CI if bundler is configured to
       # install dependencies into a subfolder of datadog. In particular GitHub Actions does this.
 
-      it "matches the loaded file to the longest matching path" do
+      let(:byebug_root) { "/dd-trace-rb/vendor/bundle/ruby/2.7.0/gems/byebug-11.1.3" }
+      let(:loaded_specs) do
+        [
+          instance_double(
+            Gem::Specification,
+            name: "datadog",
+            version: "1.2.3",
+            gem_dir: "/dd-trace-rb",
+            extensions: [],
+            executables: [],
+          ),
+          instance_double(
+            Gem::Specification,
+            name: "byebug",
+            version: "11.1.3",
+            gem_dir: byebug_root,
+            extensions: [],
+            executables: [],
+          ),
+        ]
+      end
+
+      it "matches the first file to the nested gem" do
+        code_provenance.refresh(loaded_files: ["#{byebug_root}/lib/byebug.rb"], loaded_specs: loaded_specs)
+
+        expect(generate_result).to contain_exactly(hash_including(name: "byebug"))
+      end
+
+      it "also records the enclosing gem when another file loads from the nested gem" do
         code_provenance.refresh(
-          loaded_files: ["/dd-trace-rb/vendor/bundle/ruby/2.7.0/gems/byebug-11.1.3/lib/byebug.rb"],
-          loaded_specs: [
-            instance_double(
-              Gem::Specification,
-              name: "datadog",
-              version: "1.2.3",
-              gem_dir: "/dd-trace-rb",
-              extensions: [],
-              executables: [],
-            ),
-            instance_double(
-              Gem::Specification,
-              name: "byebug",
-              version: "4.5.6",
-              gem_dir: "/dd-trace-rb/vendor/bundle/ruby/2.7.0/gems/byebug-11.1.3",
-              extensions: [],
-              executables: [],
-            ),
-          ],
+          loaded_files: ["#{byebug_root}/lib/byebug.rb", "#{byebug_root}/lib/byebug/version.rb"],
+          loaded_specs: loaded_specs,
         )
 
-        expect(generate_result).to have(1).item
-        expect(generate_result.first).to match(hash_including(name: "byebug"))
+        expect(generate_result).to contain_exactly(hash_including(name: "byebug"), hash_including(name: "datadog"))
       end
     end
   end
