@@ -29,7 +29,7 @@ module Datadog
           @recorded_library_names = Set.new
           @unseen_libraries_by_path = {}
           @seen_files = Set.new
-          @seen_libraries = Set.new
+          @seen_libraries = []
           @executable_paths = [Gem.bindir, bundler_bin_path].uniq.compact.freeze
 
           record_library(
@@ -55,7 +55,7 @@ module Datadog
 
         #: () -> ::String
         def generate_json
-          JSON.generate(v1: seen_libraries.to_a)
+          JSON.generate(v1: seen_libraries)
         end
 
         private
@@ -63,7 +63,7 @@ module Datadog
         attr_reader :recorded_library_names #: Set[String]
         attr_reader :unseen_libraries_by_path #: ::Hash[::String, Library]
         attr_reader :seen_files #: ::Set[::String]
-        attr_reader :seen_libraries #: ::Set[Library]
+        attr_reader :seen_libraries #: Array[Library]
         attr_reader :executable_paths #: ::Array[::String]
 
         #: (Library) -> void
