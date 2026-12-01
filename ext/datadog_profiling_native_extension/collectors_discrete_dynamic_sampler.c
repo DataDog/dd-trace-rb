@@ -235,12 +235,12 @@ void discrete_dynamic_sampler_readjust(discrete_dynamic_sampler *sampler, long n
   double max_sampling_overhead = target_overhead / 100.;
   double avg_sampling_overhead = sampler->events_per_ns * sampler->sampling_time_ns * (1 - max_sampling_overhead);
 
-  if (max_sampling_overhead == 0) {
+  if (max_sampling_overhead == 0.0) {
     // if we aren't allowed any sampling overhead at all, probability has to be 0
     sampler->sampling_probability = 0;
   } else {
     // otherwise apply the formula described above (protecting against div by 0)
-    sampler->sampling_probability = avg_sampling_overhead == 0 ? 1. :
+    sampler->sampling_probability = avg_sampling_overhead == 0.0 ? 1. :
       double_min_of(1., max_sampling_overhead / avg_sampling_overhead);
   }
 
@@ -259,7 +259,7 @@ void discrete_dynamic_sampler_readjust(discrete_dynamic_sampler *sampler, long n
   //       round down to full 0. This means we have to be careful to handle div-by-0 as well as resulting double intervals that
   //       are so big they don't fit into the sampling_interval. In both cases lets just disable sampling until next readjustment
   //       by setting interval to 0.
-  double sampling_interval = sampler->sampling_probability == 0 ? 0 : ceil(1.0 / sampler->sampling_probability);
+  double sampling_interval = sampler->sampling_probability == 0.0 ? 0 : ceil(1.0 / sampler->sampling_probability);
   // NOTE: We use UINT32_MAX instead of ULONG_MAX here to avoid clang warnings; in practice, we shouldn't ever hit
   // such high sampling intervals.
   sampler->sampling_interval = sampling_interval > UINT32_MAX ? 0 : (unsigned long) sampling_interval;
