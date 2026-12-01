@@ -215,7 +215,7 @@ RSpec.describe Datadog::Profiling::Collectors::CodeProvenance do
 
       it "also records the enclosing gem when another file loads from the nested gem" do
         code_provenance.refresh(
-          loaded_files: ["#{byebug_root}/lib/byebug.rb", "#{byebug_root}/lib/byebug/version.rb"],
+          loaded_files: ["#{byebug_root}/lib/byebug.rb", "#{byebug_root}/lib/second.rb"],
           loaded_specs: loaded_specs,
         )
 

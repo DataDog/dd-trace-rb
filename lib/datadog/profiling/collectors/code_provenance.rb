@@ -123,21 +123,30 @@ module Datadog
 
         #: (::Array[::String]) -> void
         def record_loaded_files(loaded_files)
+          unmatched_directories = Set.new #: Set[String]
+
           loaded_files.each do |file_path|
             next if seen_files.include?(file_path)
 
             seen_files << file_path
 
+            # Cache result of checking the directory
+            directory = File.dirname(file_path)
+            next if unmatched_directories.include?(directory)
+
             # NOTE: Don't use .find, it allocates a lot more memory (see commit that added this note for details)
-            unseen_libraries_by_path.each do |library_path, library|
+            matched = unseen_libraries_by_path.any? do |library_path, library|
               next unless file_path.start_with?(library_path)
 
               seen_libraries << library
               # We accept that another file from a nested gem can mark its enclosing gem as seen
               # so that later files only have to be checked against libraries still awaiting a match.
               unseen_libraries_by_path.delete(library_path)
-              break
             end
+
+            # After a hit, a sibling file can still match an enclosing gem, hence we don't cache a directory as
+            # unmatched in that situation, since it could still match again
+            unmatched_directories << directory unless matched
           end
         end
 
