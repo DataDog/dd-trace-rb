@@ -150,6 +150,70 @@ RSpec.describe Datadog::Core::Configuration::StableConfig do
       ["fleet_stable_config", 0.75, "sampler-fleet"],
       ["code", 0.125, nil],
       ["code", 1, nil],
+      ["code", "Infinity", nil],
+      ["env_var", "Infinity", nil],
+    ])
+  end
+
+  it "resolves decimal options after Ruby parses their sources" do
+    skip_if_libdatadog_not_supported
+    unless defined?(Datadog::Core::Configuration::CoreConfigResolver)
+      skip "requires a libdatadog build with the config-core feature"
+    end
+
+    config = Datadog::Core::Configuration
+    poll_key = "DD_REMOTE_CONFIG_POLL_INTERVAL_SECONDS"
+    code_name = "remoteConfig.pollInterval"
+    heartbeat_key = "DD_TELEMETRY_HEARTBEAT_INTERVAL"
+    allow(described_class).to receive(:configuration).and_return({
+      local: {id: "poll-local", config: {poll_key => "1_024.125"}},
+      fleet: {id: "poll-fleet", config: {poll_key => "-0.0"}},
+    })
+    events = []
+    allow_any_instance_of(config::CoreConfigResolver).to receive(:request).and_wrap_original do |request, payload|
+      response = request.call(payload)
+      layer = JSON.parse(payload).dig("inputs", "layers", 0)
+      input = layer&.dig("entries", 0)
+      if input && [poll_key, code_name, heartbeat_key].include?(input["name"])
+        snapshot = JSON.parse(response)
+        expect(snapshot.fetch("status")).to eq("complete")
+        source = snapshot.fetch("sources").fetch(0)
+        expect(source.fetch("value")).to eq(input.fetch("value"))
+        events << [input.fetch("name"), source.fetch("origin"), source.dig("value", "value"), source["config_id"]]
+      end
+      response
+    end
+
+    ClimateControl.modify(poll_key => "0x1.fp4", heartbeat_key => "2.5e1") do
+      settings = config::Settings.new
+      remote = settings.remote
+      expect(1.0 / remote.poll_interval_seconds).to eq(-Float::INFINITY)
+      remote.poll_interval_seconds = -Float::INFINITY
+      expect(remote.poll_interval_seconds).to eq(-Float::INFINITY)
+      remote.poll_interval_seconds = Float::NAN
+      expect(remote.poll_interval_seconds).to be_nan
+      remote.unset_option(:poll_interval_seconds, precedence: config::Option::Precedence::PROGRAMMATIC)
+      expect(1.0 / remote.poll_interval_seconds).to eq(-Float::INFINITY)
+      remote.unset_option(:poll_interval_seconds, precedence: config::Option::Precedence::FLEET_STABLE)
+      expect(remote.poll_interval_seconds).to eq(31.0)
+      remote.unset_option(:poll_interval_seconds, precedence: config::Option::Precedence::ENVIRONMENT)
+      expect(remote.poll_interval_seconds).to eq(1024.125)
+      expect(settings.telemetry.heartbeat_interval_seconds).to eq(25.0)
+    end
+
+    allow(described_class).to receive(:configuration).and_return({})
+    ClimateControl.modify(poll_key => "1.0tail") do
+      expect { config::Settings.new.remote.poll_interval_seconds }.to raise_error(
+        ArgumentError, "Expected environment variable #{poll_key} to be a float, but '1.0tail' was provided.",
+      )
+    end
+
+    expect(events).to eq([
+      [poll_key, "local_stable_config", 1024.125, "poll-local"],
+      [poll_key, "env_var", 31.0, nil],
+      [poll_key, "fleet_stable_config", -0.0, "poll-fleet"],
+      [code_name, "code", "-Infinity", nil],
+      [heartbeat_key, "env_var", 25.0, nil],
     ])
   end
 

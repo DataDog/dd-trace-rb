@@ -113,6 +113,8 @@ module Datadog
 
         def resolve_core_source: (String name, String | StartupConfig::wire_value value, String origin, ?config_id: String?) -> StartupConfig::resolved_source?
 
+        def encode_core_float: (Float value) -> StartupConfig::wire_number?
+
         def core_programmatic_string: (untyped value) -> String?
 
         def wire_compatible_string?: (String value) -> bool

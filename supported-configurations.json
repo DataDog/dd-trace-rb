@@ -834,6 +834,9 @@
       {
         "version": "A",
         "type": "decimal",
+        "configurationNames": [
+          "remoteConfig.pollInterval"
+        ],
         "default": "5.0"
       }
     ],

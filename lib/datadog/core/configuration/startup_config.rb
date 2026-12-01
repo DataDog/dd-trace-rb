@@ -44,7 +44,15 @@ module Datadog
             next if resolved.nil?
 
             value = resolved["value"]
-            value = value.map { |item| item["value"] } if resolved["kind"] == "array"
+            case resolved["kind"]
+            when "array"
+              value = value.map { |item| item["value"] }
+            when "number"
+              case value
+              when "Infinity" then value = Float::INFINITY
+              when "-Infinity" then value = -Float::INFINITY
+              end
+            end
             values_by_origin[source["origin"]] = [value, source["config_id"]] unless value.nil?
           end
         rescue EncodingError, JSON::GeneratorError, JSON::ParserError, RuntimeError

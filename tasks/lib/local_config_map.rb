@@ -17,8 +17,6 @@ module LocalConfigMap
       next if definition.values_at("allowed", "transform", "sensitive", "deprecations").any?
 
       programmatic_name = definition["configurationNames"]&.first
-      next if type == :float && programmatic_name.nil?
-
       options.fetch(type)[name] = programmatic_name
     end
 

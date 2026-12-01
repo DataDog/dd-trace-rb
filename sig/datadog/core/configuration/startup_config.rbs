@@ -5,7 +5,8 @@ module Datadog
         type value = String | bool | Integer | Float | Array[String] | Hash[String, String]
         type resolved_source = [value, String?]
         type wire_string = { kind: "string", value: String }
-        type wire_value = wire_string | { kind: "boolean", value: bool } | { kind: "number", value: Integer | Float } | { kind: "array", value: Array[wire_string] } | { kind: "map", value: Hash[String, String] }
+        type wire_number = { kind: "number", value: Integer | Float | "Infinity" | "-Infinity" }
+        type wire_value = wire_string | { kind: "boolean", value: bool } | wire_number | { kind: "array", value: Array[wire_string] } | { kind: "map", value: Hash[String, String] }
         type entry = { name: String, value: String | wire_value, ?config_id: String }
 
         type layer = { origin: String, entries: [entry] }

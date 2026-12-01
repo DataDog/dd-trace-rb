@@ -465,9 +465,7 @@ module Datadog
             encoded = {kind: "number", value: value} #: StartupConfig::wire_value
           when Float
             name = STARTUP_FLOAT_OPTIONS[env]
-            return value unless name && value.finite?
-
-            encoded = {kind: "number", value: value} #: StartupConfig::wire_value
+            return value unless name && (encoded = encode_core_float(value))
           when Array
             name = STARTUP_ARRAY_OPTIONS[env]
             return value unless name && value.instance_of?(Array)
@@ -527,6 +525,18 @@ module Datadog
           resolve_core_values(name, [layer])&.[](origin)
         end
 
+        def encode_core_float(value)
+          return if value.nan?
+
+          # @type var number: Float | "Infinity" | "-Infinity"
+          number = case value.infinite?
+          when 1 then "Infinity"
+          when -1 then "-Infinity"
+          else value
+          end
+          {kind: "number", value: number} #: StartupConfig::wire_number
+        end
+
         def core_programmatic_string(value)
           return unless value.is_a?(String)
 
@@ -563,9 +573,8 @@ module Datadog
           if core_origin && type == :float
             parsed = coerce_env_variable(value)
             return if parsed.nil?
-            return [parsed, config_id] unless parsed.is_a?(Float) && parsed.finite?
+            return [parsed, config_id] unless parsed.is_a?(Float) && (input = encode_core_float(parsed))
 
-            input = {kind: "number", value: parsed} #: StartupConfig::wire_value
             return resolve_core_source(env, input, core_origin, config_id: config_id) || [parsed, config_id]
           end
 
