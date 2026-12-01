@@ -17,7 +17,7 @@ static void check_for_unsafe_api_calls(DDTRACE_UNUSED void *_unused);
 
 void unsafe_api_calls_check_init(void) {
   #ifndef NO_POSTPONED_TRIGGER
-    int unused_flags = 0;
+    unsigned int unused_flags = 0;
 
     check_for_unsafe_api_calls_handle = rb_postponed_job_preregister(unused_flags, check_for_unsafe_api_calls, NULL);
 

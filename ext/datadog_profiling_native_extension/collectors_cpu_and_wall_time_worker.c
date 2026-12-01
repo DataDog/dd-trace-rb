@@ -363,7 +363,7 @@ void collectors_cpu_and_wall_time_worker_init(VALUE profiling_module) {
   miteruby_process_id = getpid();
 
   #ifndef NO_POSTPONED_TRIGGER
-    int unused_flags = 0;
+    unsigned int unused_flags = 0;
     sample_from_postponed_job_handle = rb_postponed_job_preregister(unused_flags, sample_from_postponed_job, NULL);
     after_gc_from_postponed_job_handle = rb_postponed_job_preregister(unused_flags, after_gc_from_postponed_job, NULL);
     after_gvl_running_from_postponed_job_handle = rb_postponed_job_preregister(unused_flags, after_gvl_running_from_postponed_job, NULL);
@@ -1136,7 +1136,7 @@ static void on_gc_event(VALUE tracepoint_data, DDTRACE_UNUSED void *unused) {
     return; // We're not on the main Ractor; we currently don't support profiling non-main Ractors
   }
 
-  int event = rb_tracearg_event_flag(rb_tracearg_from_tracepoint(tracepoint_data));
+  rb_event_flag_t event = rb_tracearg_event_flag(rb_tracearg_from_tracepoint(tracepoint_data));
   if (event != RUBY_INTERNAL_EVENT_GC_ENTER && event != RUBY_INTERNAL_EVENT_GC_EXIT) return; // Unknown event
 
   cpu_and_wall_time_worker_state *state = active_sampler_instance_state; // Read from global variable, see "sampler global state safety" note above
