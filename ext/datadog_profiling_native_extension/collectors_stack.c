@@ -398,7 +398,7 @@ void sample_thread(
         &line,
         last_ruby_frame_filename,
         last_ruby_line,
-        (native_function_pointer) ddtrace_cme_cfunc_func(cme),
+        ddtrace_cme_cfunc_func(cme),
         top_of_the_stack,
         native_filenames_enabled,
         filename_cache

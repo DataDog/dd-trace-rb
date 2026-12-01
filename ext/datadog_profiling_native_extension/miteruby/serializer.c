@@ -726,7 +726,7 @@ static miteruby_serializer_exit_reason_t prepare_serialize_with_gvl(
       VALUE filename = ddtrace_iseq_path(function.iseq);
       RETURN_IF_ERROR(emit_string_table_entry(stream, RSTRING_PTR(filename), RSTRING_LEN(filename)));
     } else {
-      native_filename filename = native_filenames_lookup(&state->native_filenames_cache, (native_function_pointer) ddtrace_cme_cfunc_func(function.cme));
+      native_filename filename = native_filenames_lookup(&state->native_filenames_cache, ddtrace_cme_cfunc_func(function.cme));
       RETURN_IF_ERROR(emit_string_table_entry(stream, filename.path, strlen(filename.path)));
     }
     RETURN_IF_ERROR(flush_if_needed(state));

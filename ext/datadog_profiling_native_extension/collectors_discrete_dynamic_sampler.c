@@ -54,7 +54,7 @@ void discrete_dynamic_sampler_set_overhead_target_percentage(discrete_dynamic_sa
     raise_error(rb_eArgError, "Target overhead must be a double between ]0,100] was %f", target_overhead);
   }
   sampler->target_overhead = target_overhead;
-  return discrete_dynamic_sampler_reset(sampler, now_ns);
+  discrete_dynamic_sampler_reset(sampler, now_ns);
 }
 
 // NOTE: See header for an explanation of when this should get used

@@ -8,6 +8,8 @@ typedef struct rb_iseq_struct rb_iseq_t;
 
 #include "extconf.h"
 
+typedef void (*native_function_pointer)(void);
+
 // Contains the current gvl owner, and a flag to indicate if it is valid
 typedef struct {
   bool valid;
@@ -108,7 +110,7 @@ VALUE ddtrace_permanent_mod_name(VALUE mod);
 
 ssize_t ddtrace_location_label(const rb_callable_method_entry_t *cme, const rb_iseq_t *iseq, char *buf, size_t buf_size);
 VALUE ddtrace_location_base_label(const rb_callable_method_entry_t *cme, const rb_iseq_t *iseq);
-void* ddtrace_cme_cfunc_func(const rb_callable_method_entry_t *cme);
+native_function_pointer ddtrace_cme_cfunc_func(const rb_callable_method_entry_t *cme);
 const char *ddtrace_cme_original_method_name(const rb_callable_method_entry_t *cme);
 
 // Returns true for internal objects (like T_IMEMO/T_ICLASS/etc) and "hidden" objects (rb_class_of(obj) == 0)

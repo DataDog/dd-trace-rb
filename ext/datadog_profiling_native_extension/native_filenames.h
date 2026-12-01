@@ -4,13 +4,13 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "private_vm_api_access.h"
+
 #define NAME native_filenames_cache
 #define KEY_TY uintptr_t
 #define VAL_TY const char *
 #define HEADER_MODE
 #include "miteruby/hashtable/verstable.h"
-
-typedef void (*native_function_pointer)(void);
 
 typedef struct {
   const char *path;

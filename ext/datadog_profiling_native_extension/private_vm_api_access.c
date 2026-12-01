@@ -1285,8 +1285,8 @@ size_t sizeof_rb_callable_method_entry_t(void) {
   return sizeof(rb_callable_method_entry_t);
 }
 
-void* ddtrace_cme_cfunc_func(const rb_callable_method_entry_t *cme) {
-  return cme->def->body.cfunc.func;
+native_function_pointer ddtrace_cme_cfunc_func(const rb_callable_method_entry_t *cme) {
+  return (native_function_pointer) cme->def->body.cfunc.func;
 }
 
 const char *ddtrace_cme_original_method_name(const rb_callable_method_entry_t *cme) {
