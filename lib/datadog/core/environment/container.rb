@@ -125,10 +125,9 @@ module Datadog
           #
           # All v2 entries have the `hierarchy` set to zero.
           # v1 entries have a non-zero `hierarchy`.
-          v2_entries, v1_entries = Cgroup.entries.partition { |d| d.hierarchy == "0" }
+          entries = Cgroup.entries.partition { |d| d.hierarchy == "0" }.flatten(1)
           # The marker distinguishes a v2 mount from the tmpfs root used in hybrid layouts.
           unified_v2 = File.exist?("/sys/fs/cgroup/cgroup.controllers")
-          entries = v2_entries + v1_entries
           inode_entry = nil
           entries.each do |entry_obj|
             path = entry_obj.path
