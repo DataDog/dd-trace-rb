@@ -301,6 +301,7 @@ void ddtrace_thread_list(VALUE result_array) {
         case THREAD_STOPPED:
         case THREAD_STOPPED_FOREVER:
           rb_ary_push(result_array, thread->self);
+          break;
         default:
           break;
       }
