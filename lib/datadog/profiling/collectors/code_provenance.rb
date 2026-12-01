@@ -69,7 +69,11 @@ module Datadog
         #: (Library) -> void
         def record_library(library)
           recorded_library_names << library.name
-          unseen_libraries_by_path[library.path] = library
+
+          # Ensure we have a trailing slash so we don't accidentally match `/home/foo.rb` to a `/home/foo` gem
+          path_with_trailing_slash = File.join(library.path, "/")
+
+          unseen_libraries_by_path[path_with_trailing_slash] = library
         end
 
         # Ruby hash maps are guaranteed to keep the insertion order of keys. Here, we sort @unseen_libraries_by_path so

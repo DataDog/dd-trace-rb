@@ -207,6 +207,12 @@ RSpec.describe Datadog::Profiling::Collectors::CodeProvenance do
         expect(generate_result).to contain_exactly(hash_including(name: "byebug"))
       end
 
+      it "matches a sibling file named after the nested gem directory only to the enclosing gem" do
+        code_provenance.refresh(loaded_files: ["#{byebug_root}.rb"], loaded_specs: loaded_specs)
+
+        expect(generate_result).to contain_exactly(hash_including(name: "datadog"))
+      end
+
       it "also records the enclosing gem when another file loads from the nested gem" do
         code_provenance.refresh(
           loaded_files: ["#{byebug_root}/lib/byebug.rb", "#{byebug_root}/lib/byebug/version.rb"],
