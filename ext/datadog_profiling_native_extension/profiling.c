@@ -41,7 +41,7 @@ static void *trigger_grab_gvl_and_raise_syserr(void *trigger_args);
 static VALUE _native_ddtrace_rb_ractor_main_p(DDTRACE_UNUSED VALUE _self);
 static VALUE _native_is_current_thread_in_main_ractor_and_holding_the_gvl(DDTRACE_UNUSED VALUE _self);
 static VALUE _native_release_gvl_and_call_is_current_thread_in_main_ractor_and_holding_the_gvl(DDTRACE_UNUSED VALUE _self);
-static void *testing_is_current_thread_in_main_ractor_and_holding_the_gvl(void *unused);
+static void *testing_is_current_thread_in_main_ractor_and_holding_the_gvl(void *result);
 static VALUE _native_install_holding_the_gvl_signal_handler(DDTRACE_UNUSED VALUE _self);
 static void holding_the_gvl_signal_handler(DDTRACE_UNUSED int _signal, DDTRACE_UNUSED siginfo_t *_info, DDTRACE_UNUSED void *_ucontext);
 static VALUE _native_trigger_holding_the_gvl_signal_handler_on(DDTRACE_UNUSED VALUE _self, VALUE background_thread);
@@ -232,11 +232,15 @@ static VALUE _native_is_current_thread_in_main_ractor_and_holding_the_gvl(DDTRAC
 }
 
 static VALUE _native_release_gvl_and_call_is_current_thread_in_main_ractor_and_holding_the_gvl(DDTRACE_UNUSED VALUE _self) {
-  return ((bool) rb_thread_call_without_gvl(testing_is_current_thread_in_main_ractor_and_holding_the_gvl, NULL, NULL, NULL)) ? Qtrue : Qfalse;
+  bool holding_gvl = false;
+  rb_thread_call_without_gvl(testing_is_current_thread_in_main_ractor_and_holding_the_gvl, &holding_gvl, NULL, NULL);
+  return holding_gvl ? Qtrue : Qfalse;
 }
 
-static void *testing_is_current_thread_in_main_ractor_and_holding_the_gvl(DDTRACE_UNUSED void *unused) {
-  return (void *) is_current_thread_in_main_ractor_and_holding_the_gvl();
+static void *testing_is_current_thread_in_main_ractor_and_holding_the_gvl(void *result) {
+  bool *holding_gvl = result;
+  *holding_gvl = is_current_thread_in_main_ractor_and_holding_the_gvl();
+  return NULL;
 }
 
 static pthread_mutex_t holding_the_gvl_signal_handler_mutex = PTHREAD_MUTEX_INITIALIZER;

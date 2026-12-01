@@ -345,8 +345,8 @@ void miteruby_consumer_consume_loop(miteruby_raw_events_queue_t *raw_events_queu
 static VALUE consume_loop_body(VALUE args_ptr) {
   consumer_consume_loop_args *args = (consumer_consume_loop_args *) args_ptr;
 
-  miteruby_consumer_exit_reason_t reason = (miteruby_consumer_exit_reason_t) (uintptr_t)
-    rb_thread_call_without_gvl(consume_without_gvl, args, consume_unblock, args);
+  void *result = rb_thread_call_without_gvl(consume_without_gvl, args, consume_unblock, args);
+  miteruby_consumer_exit_reason_t reason = (miteruby_consumer_exit_reason_t) (uintptr_t) result;
 
   // TODO: Maybe in the future we want to more gracefully recover, e.g. maybe clear all the state and start accumulating again?
   if (reason == MITERUBY_CONSUMER_RAW_EVENTS_QUEUE_INTERNAL_ERROR) rb_raise(rb_eRuntimeError, "Miteruby raw events queue internal error");
@@ -368,7 +368,8 @@ static void consume_unblock(void *args_ptr) {
 }
 
 static void *consume_without_gvl(void *args_ptr) {
-  return (void *) (uintptr_t) consume_without_gvl_internal(args_ptr);
+  miteruby_consumer_exit_reason_t reason = consume_without_gvl_internal(args_ptr);
+  return (void *) (uintptr_t) reason;
 }
 
 static miteruby_consumer_exit_reason_t consume_without_gvl_internal(consumer_consume_loop_args *args) {

@@ -38,7 +38,8 @@ MITERUBY_INTERNAL __attribute__((noinline)) bool miteruby_can_overflow(size_t st
   if (can_overflow_page_size == 0) return false;
 
   // This needs noinline because inlining would give us the caller's frame pointer.
-  uintptr_t frame = (uintptr_t) __builtin_frame_address(0);
+  void *frame_address = __builtin_frame_address(0);
+  uintptr_t frame = (uintptr_t) frame_address;
   if (stack_bytes > frame) return true;
   uintptr_t start = (frame - stack_bytes) & -can_overflow_page_size;
   return posix_madvise((void *) start, frame - start, STACK_ADVICE) != 0;
