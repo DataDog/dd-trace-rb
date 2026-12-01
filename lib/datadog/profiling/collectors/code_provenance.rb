@@ -124,9 +124,7 @@ module Datadog
           unmatched_directories = Set.new #: Set[String]
 
           loaded_files.each do |file_path|
-            next if seen_files.include?(file_path)
-
-            seen_files << file_path
+            next unless seen_files.add?(file_path)
 
             # Quickly check if the current file is even inside any of the unseen_libraries_by_path
             next unless file_path.start_with?(common_prefix)
