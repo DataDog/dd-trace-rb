@@ -1,0 +1,7 @@
+{
+  "type": "Fixed",
+  "product": "Core",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6766",
+  "message": "Fix container origin lookup for cgroup directory names ending in a carriage return.",
+  "author": "@clucas"
+}
