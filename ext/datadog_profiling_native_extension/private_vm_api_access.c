@@ -1105,7 +1105,7 @@ VALUE ddtrace_alloc_free_rb_mod_name(VALUE mod) {
 // Ruby 3.3+ has a `permanent_classpath` flag on rb_classext_struct.
 // Checking for '#' in the name is equivalent on older Rubies:
 // non-permanent names contain '#' from `#<Module:0x...>` or `#<Class:0x...>` prefixes.
-static bool has_permanent_classpath(DDTRACE_UNUSED VALUE mod, DDTRACE_UNUSED VALUE mod_name) {
+static bool has_permanent_classpath(VALUE mod, VALUE mod_name) {
 #if defined(RCLASS_EXT_PRIME) // 4.0+
   // We can't actually use RCLASS_PERMANENT_CLASSPATH_P(mod) because that uses
   // RCLASS_EXT_READABLE() which uses rb_current_box(), which is a private symbol:
@@ -1114,10 +1114,13 @@ static bool has_permanent_classpath(DDTRACE_UNUSED VALUE mod, DDTRACE_UNUSED VAL
   // the two can only differ for boxable (= core) modules with no permanent name, i.e. metaclasses like
   // String.singleton_class, and is_metaclass() already replaced those with the attached module, so we display
   // `String.foo` and not `#<Class:String>#foo`. Same for the name in ddtrace_alloc_free_rb_mod_name().
+  (void) mod_name;
   return RCLASS_EXT_PRIME(mod)->permanent_classpath;
 #elif defined(HAVE_PERMANENT_CLASSPATH) // 3.3 - 3.4
+  (void) mod_name;
   return RCLASS_EXT(mod)->permanent_classpath;
 #else // 3.2 and older
+  (void) mod;
   return memchr(RSTRING_PTR(mod_name), '#', RSTRING_LEN(mod_name)) == NULL;
 #endif
 }
