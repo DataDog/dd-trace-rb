@@ -12,6 +12,23 @@ int ruby_thread_has_gvl_p(void);
 // usage of ruby helpers.
 void ruby_helpers_init(void);
 
+// Use this for methods registered with arity -1. Ruby accepts VALUE *argv or const VALUE *argv
+// and uses a transparent union to describe both. Clang's strict check warns on either signature.
+static inline void ddtrace_define_singleton_vararg(VALUE receiver, const char *name, VALUE (*method)(int, VALUE *, VALUE), int arity) {
+  if (arity != -1) rb_raise(rb_eArgError, "Expected arity -1 for %s, got %d", name, arity);
+
+  #ifdef __clang__
+    #pragma clang diagnostic push
+    #if __has_warning("-Wincompatible-function-pointer-types-strict")
+      #pragma clang diagnostic ignored "-Wincompatible-function-pointer-types-strict"
+    #endif
+  #endif
+  rb_define_singleton_method(receiver, name, method, -1);
+  #ifdef __clang__
+    #pragma clang diagnostic pop
+  #endif
+}
+
 // Processes any pending interruptions, including exceptions to be raised.
 // If there's an exception to be raised, it raises it. In that case, this function does not return.
 static inline VALUE process_pending_interruptions(DDTRACE_UNUSED VALUE _) {

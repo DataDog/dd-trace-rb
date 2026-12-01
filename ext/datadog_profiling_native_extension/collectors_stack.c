@@ -43,7 +43,7 @@ void collectors_stack_init(VALUE profiling_module) {
   // Hosts methods used for testing the native code using RSpec
   VALUE testing_module = rb_define_module_under(collectors_stack_class, "Testing");
 
-  rb_define_singleton_method(testing_module, "_native_sample", _native_sample, -1);
+  ddtrace_define_singleton_vararg(testing_module, "_native_sample", _native_sample, -1);
   rb_define_singleton_method(testing_module, "_native_resolve_filename", native_filenames_testing_resolve, 1);
 }
 
