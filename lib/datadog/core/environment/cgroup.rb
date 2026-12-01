@@ -62,14 +62,17 @@ module Datadog
         def self.inode_for(controllers, path)
           return if controllers.nil? || path.nil?
 
-          # In cgroup v1, when multiple controllers are co-mounted, their names
-          # become part of the directory name (with commas preserved).
-          # Example entry:
-          #   For the line "10:cpu,cpuacct:/docker/abc123", the path is
-          #   "/sys/fs/cgroup/cpu,cpuacct/docker/abc123"
-          inode_path = File.join("/sys/fs/cgroup", controllers, path)
+          # Paths outside the reader's cgroup namespace root appear with .. components.
+          if path.split("/").none? { |component| component == ".." }
+            # In cgroup v1, when multiple controllers are co-mounted, their names
+            # become part of the directory name (with commas preserved).
+            # Example entry:
+            #   For the line "10:cpu,cpuacct:/docker/abc123", the path is
+            #   "/sys/fs/cgroup/cpu,cpuacct/docker/abc123"
+            inode_path = File.join("/sys/fs/cgroup", controllers, path)
 
-          File.stat(inode_path).ino if File.exist?(inode_path)
+            File.stat(inode_path).ino if File.exist?(inode_path)
+          end
         end
       end
     end
