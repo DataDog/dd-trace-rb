@@ -26,7 +26,7 @@ module Datadog
 
           ret = []
           File.foreach(filepath) do |entry_line|
-            line = entry_line.delete_suffix("\n")
+            line = entry_line.chomp
             ret << parse(line) unless line.empty?
           end
           ret
@@ -62,17 +62,14 @@ module Datadog
         def self.inode_for(controllers, path)
           return if controllers.nil? || path.nil?
 
-          # Paths outside the reader's cgroup namespace root appear with .. components.
-          if path.split("/").none? { |component| component == ".." }
-            # In cgroup v1, when multiple controllers are co-mounted, their names
-            # become part of the directory name (with commas preserved).
-            # Example entry:
-            #   For the line "10:cpu,cpuacct:/docker/abc123", the path is
-            #   "/sys/fs/cgroup/cpu,cpuacct/docker/abc123"
-            inode_path = File.join("/sys/fs/cgroup", controllers, path)
+          # In cgroup v1, when multiple controllers are co-mounted, their names
+          # become part of the directory name (with commas preserved).
+          # Example entry:
+          #   For the line "10:cpu,cpuacct:/docker/abc123", the path is
+          #   "/sys/fs/cgroup/cpu,cpuacct/docker/abc123"
+          inode_path = File.join("/sys/fs/cgroup", controllers, path)
 
-            File.stat(inode_path).ino if File.exist?(inode_path)
-          end
+          File.stat(inode_path).ino if File.exist?(inode_path)
         end
       end
     end
