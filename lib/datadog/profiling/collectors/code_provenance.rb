@@ -29,10 +29,7 @@ module Datadog
           @recorded_library_names = Set.new
           @unseen_libraries_by_path = {}
           @seen_files = Set.new
-          @seen_libraries = []
-          @executable_paths = [Gem.bindir, bundler_bin_path].uniq.compact.freeze
-
-          record_library(
+          @seen_libraries = [
             Library.new(
               kind: "standard library",
               name: "stdlib",
@@ -40,7 +37,8 @@ module Datadog
               path: standard_library_path,
               extra_paths: [ruby_native_filename],
             ),
-          )
+          ]
+          @executable_paths = [Gem.bindir, bundler_bin_path].uniq.compact.freeze
         end
 
         # @rbs loaded_files: ::Array[::String]

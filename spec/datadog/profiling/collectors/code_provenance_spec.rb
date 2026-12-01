@@ -23,6 +23,8 @@ RSpec.describe Datadog::Profiling::Collectors::CodeProvenance do
   describe "#refresh" do
     subject(:refresh) { code_provenance.refresh }
 
+    let(:stdlib_entry) { hash_including(kind: "standard library", name: "stdlib") }
+
     it "records libraries that are currently loaded" do
       refresh
 
@@ -119,12 +121,9 @@ RSpec.describe Datadog::Profiling::Collectors::CodeProvenance do
         ],
       )
 
-      expect(generate_result).to have(1).item
-      expect(generate_result.first).to match(
-        kind: "library",
-        name: "is_loaded",
-        version: "is_loaded_version",
-        paths: contain_exactly("/is_loaded/"),
+      expect(generate_result).to contain_exactly(
+        stdlib_entry,
+        {kind: "library", name: "is_loaded", version: "is_loaded_version", paths: contain_exactly("/is_loaded/")},
       )
     end
 
@@ -204,13 +203,13 @@ RSpec.describe Datadog::Profiling::Collectors::CodeProvenance do
       it "matches the first file to the nested gem" do
         code_provenance.refresh(loaded_files: ["#{byebug_root}/lib/byebug.rb"], loaded_specs: loaded_specs)
 
-        expect(generate_result).to contain_exactly(hash_including(name: "byebug"))
+        expect(generate_result).to contain_exactly(stdlib_entry, hash_including(name: "byebug"))
       end
 
       it "matches a sibling file named after the nested gem directory only to the enclosing gem" do
         code_provenance.refresh(loaded_files: ["#{byebug_root}.rb"], loaded_specs: loaded_specs)
 
-        expect(generate_result).to contain_exactly(hash_including(name: "datadog"))
+        expect(generate_result).to contain_exactly(stdlib_entry, hash_including(name: "datadog"))
       end
 
       it "also records the enclosing gem when another file loads from the nested gem" do
@@ -219,7 +218,11 @@ RSpec.describe Datadog::Profiling::Collectors::CodeProvenance do
           loaded_specs: loaded_specs,
         )
 
-        expect(generate_result).to contain_exactly(hash_including(name: "byebug"), hash_including(name: "datadog"))
+        expect(generate_result).to contain_exactly(
+          stdlib_entry,
+          hash_including(name: "byebug"),
+          hash_including(name: "datadog"),
+        )
       end
     end
   end
