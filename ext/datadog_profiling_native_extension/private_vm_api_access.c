@@ -305,14 +305,9 @@ void ddtrace_thread_list(VALUE result_array) {
     #pragma clang diagnostic pop
   #endif
     {
-      switch (thread->status) {
-        case THREAD_RUNNABLE:
-        case THREAD_STOPPED:
-        case THREAD_STOPPED_FOREVER:
-          rb_ary_push(result_array, thread->self);
-          break;
-        default:
-          break;
+      enum rb_thread_status status = thread->status;
+      if (status == THREAD_RUNNABLE || status == THREAD_STOPPED || status == THREAD_STOPPED_FOREVER) {
+        rb_ary_push(result_array, thread->self);
       }
     }
 }

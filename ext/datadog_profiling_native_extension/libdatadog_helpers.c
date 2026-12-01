@@ -8,6 +8,11 @@ const char *ruby_value_type_to_string(enum ruby_value_type type) {
 }
 
 ddog_CharSlice ruby_value_type_to_char_slice(enum ruby_value_type type) {
+  #ifdef __clang__
+    #pragma clang diagnostic push
+    // Let -Wswitch flag new Ruby types that need a label.
+    #pragma clang diagnostic ignored "-Wswitch-default"
+  #endif
   switch (type) {
     case(RUBY_T_NONE    ): return DDOG_CHARSLICE_C("T_NONE");
     case(RUBY_T_OBJECT  ): return DDOG_CHARSLICE_C("T_OBJECT");
@@ -38,8 +43,12 @@ ddog_CharSlice ruby_value_type_to_char_slice(enum ruby_value_type type) {
     #ifndef NO_T_MOVED
     case(RUBY_T_MOVED   ): return DDOG_CHARSLICE_C("T_MOVED");
     #endif
-                  default: return DDOG_CHARSLICE_C("BUG: Unknown value for ruby_value_type");
+    case(RUBY_T_MASK    ): break;
   }
+  #ifdef __clang__
+    #pragma clang diagnostic pop
+  #endif
+  return DDOG_CHARSLICE_C("BUG: Unknown value for ruby_value_type");
 }
 
 ddog_prof_ManagedStringId intern_or_raise(ddog_prof_ManagedStringStorage string_storage, ddog_CharSlice string) {

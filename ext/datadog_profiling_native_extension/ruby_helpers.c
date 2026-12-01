@@ -122,6 +122,11 @@ size_t rb_obj_memsize_of(VALUE obj);
 // so we'll assume that's the case and will skip over known crashing
 // paths in this wrapper.
 size_t ruby_obj_memsize_of(VALUE obj) {
+  #ifdef __clang__
+    #pragma clang diagnostic push
+    // Only pass types known to be safe to rb_obj_memsize_of.
+    #pragma clang diagnostic ignored "-Wswitch-enum"
+  #endif
   switch (rb_type(obj)) {
     case T_OBJECT:
     case T_MODULE:
@@ -151,6 +156,9 @@ size_t ruby_obj_memsize_of(VALUE obj) {
       // Unsupported, return 0 instead of erroring like rb_obj_memsize_of likes doing
       return 0;
   }
+  #ifdef __clang__
+    #pragma clang diagnostic pop
+  #endif
 }
 
 #ifdef NO_RB_OBJ_INFO

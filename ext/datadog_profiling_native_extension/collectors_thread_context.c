@@ -1829,6 +1829,11 @@ static VALUE _native_new_empty_thread(DDTRACE_UNUSED VALUE self) {
 }
 
 static ddog_CharSlice ruby_value_type_to_class_name(enum ruby_value_type type) {
+  #ifdef __clang__
+    #pragma clang diagnostic push
+    // VM types without a class name share the fallback label.
+    #pragma clang diagnostic ignored "-Wswitch-enum"
+  #endif
   switch (type) {
     case(RUBY_T_OBJECT  ): return DDOG_CHARSLICE_C("Object");
     case(RUBY_T_CLASS   ): return DDOG_CHARSLICE_C("Class");
@@ -1852,6 +1857,9 @@ static ddog_CharSlice ruby_value_type_to_class_name(enum ruby_value_type type) {
     case(RUBY_T_FIXNUM  ): return DDOG_CHARSLICE_C("Integer");
                   default: return DDOG_CHARSLICE_C("(VM Internal, Missing class)");
   }
+  #ifdef __clang__
+    #pragma clang diagnostic pop
+  #endif
 }
 
 // Used to access OpenTelemetry::Trace.const_get(:CURRENT_SPAN_KEY). Will raise exceptions if it fails.
