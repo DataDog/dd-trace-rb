@@ -747,27 +747,32 @@ module Datadog
           o.env_parser do |env_value, env_name|
             pairs = if env_name == Core::Environment::Ext::ENV_OTEL_RESOURCE_ATTRIBUTES
               # OpenTelemetry format: `key1=value1,key2=value2`. Any malformed member discards the whole value.
-              members = env_value.strip.empty? ? [] : env_value.split(",", -1).map(&:strip)
-              malformed_reason = lambda do |member|
-                if member.empty? then "is empty"
+              members = env_value.split(",", -1).map(&:strip)
+
+              pairs = []
+              members.each_with_index do |member, index|
+                reason = if member.empty? then "is empty"
                 elsif !member.include?("=") then "has no '='"
                 elsif member.count("=") > 1 then "has more than one '='"
                 elsif member.start_with?("=") then "has an empty key"
                 end
-              end
 
-              malformed_index = members.index { |member| malformed_reason.call(member) }
-              if malformed_index
-                # The global configuration is still being built here, so Datadog.logger would recurse into this option.
-                Datadog.config_init_logger.warn(
-                  "#{env_name} ignored: member #{malformed_index + 1} #{malformed_reason.call(members[malformed_index])}. " \
-                  "No resource attributes from this variable were applied.",
-                )
-                # nil keeps the option unset, so lower-precedence sources still apply
-                next
-              end
+                if reason
+                  # The global configuration is still being built here, so Datadog.logger would recurse into this option.
+                  Datadog.config_init_logger.warn(
+                    "#{env_name} ignored: member #{index + 1} #{reason}. " \
+                    "No resource attributes from this variable were applied.",
+                  )
+                  pairs = nil
+                  break
+                end
 
-              members.map { |member| member.split("=", 2).map(&:strip) }
+                pairs << member.split("=", 2).map(&:strip)
+              end
+              # nil keeps the option unset, so lower-precedence sources still apply
+              next if pairs.nil?
+
+              pairs
             else
               # Datadog format: key-value pairs are delimited by ':' OR `=`, and pairs are separated by whitespace,
               # comma, OR BOTH.

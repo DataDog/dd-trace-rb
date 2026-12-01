@@ -1586,10 +1586,10 @@ RSpec.describe Datadog::Core::Configuration::Settings do
 
           before { allow(Datadog.config_init_logger).to receive(:warn) }
 
-          it "returns no tags without warning" do
+          it "applies no attributes and logs the empty member warning" do
             is_expected.to eq({})
 
-            expect(Datadog.config_init_logger).not_to have_received(:warn)
+            expect(Datadog.config_init_logger).to have_received(:warn).once.with(/member 1 is empty/)
           end
         end
 
