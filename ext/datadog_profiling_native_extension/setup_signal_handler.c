@@ -107,10 +107,8 @@ void remove_sigprof_signal_handler(void) {
 static inline void toggle_sigprof_signal_handler_for_current_thread(int action) {
   int error = pthread_sigmask(action, sigprof_signal_mask, NULL);
   if (error) {
-    const char *message = (action == SIG_BLOCK) ?
-      "Unexpected failure in pthread_sigmask: action SIG_BLOCK" :
-      "Unexpected failure in pthread_sigmask: action SIG_UNBLOCK";
-    private_raise_syserr(error, message, message);
+    if (action == SIG_BLOCK) raise_syserr(error, "Unexpected failure in pthread_sigmask: action SIG_BLOCK");
+    raise_syserr(error, "Unexpected failure in pthread_sigmask: action SIG_UNBLOCK");
   }
 }
 

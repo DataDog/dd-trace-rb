@@ -129,6 +129,9 @@ typedef struct {
   char *test_message_arg;
 } trigger_grab_gvl_and_raise_arguments;
 
+// These testing entry points exercise forwarding a Ruby-provided format with and without the GVL.
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wformat-nonliteral"
 static VALUE _native_grab_gvl_and_raise_cstr_arg(DDTRACE_UNUSED VALUE _self, VALUE exception_class, VALUE test_message, VALUE test_message_arg, VALUE release_gvl) {
   ENFORCE_TYPE(test_message, T_STRING);
 
@@ -222,6 +225,8 @@ static void *trigger_grab_gvl_and_raise_syserr(void *trigger_args) {
 
   return NULL;
 }
+
+#pragma GCC diagnostic pop
 
 static VALUE _native_ddtrace_rb_ractor_main_p(DDTRACE_UNUSED VALUE _self) {
   return ddtrace_rb_ractor_main_p() ? Qtrue : Qfalse;

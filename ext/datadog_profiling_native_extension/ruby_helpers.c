@@ -38,7 +38,10 @@ typedef struct {
 static void *trigger_raise(void *raise_arguments) {
   raise_args *args = (raise_args *) raise_arguments;
 
+  #pragma GCC diagnostic push
+  #pragma GCC diagnostic ignored "-Wformat-nonliteral" // The GVL callback receives the format and its matching va_list through raise_args.
   VALUE detailed_message = rb_vsprintf(args->format_string, args->va_args);
+  #pragma GCC diagnostic pop
 
   VALUE exception;
   if (args->syserr_errno) {
@@ -101,7 +104,7 @@ void private_raise_enforce_syserr(
   int line,
   const char *function_name
 ) {
-  const char *format = "Failure returned by '%s' at %s:%d:in `%s'";
+  static const char format[] = "Failure returned by '%s' at %s:%d:in `%s'";
   if (have_gvl) {
     private_raise_exception(rb_syserr_new_str(syserr_errno, rb_sprintf(format, expression, file, line, function_name)), format);
   } else {
