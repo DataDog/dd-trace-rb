@@ -91,6 +91,9 @@ module Datadog
         #
         # Returns the registered block so callers can keep a handle to it and
         # later deregister it via {.remove_at_fork}.
+        #
+        # The block captures +self+ and is retained for the process lifetime; consider
+        # {.at_fork_in_child} to avoid leaking the registering instance.
         def self.at_fork(stage, &block)
           raise(ArgumentError, "Missing block argument") unless block
 
@@ -102,6 +105,15 @@ module Datadog
           end
 
           block
+        end
+
+        # This is a Module or Class to avoid the usual sharp edge we have with blocks -- they capture self,
+        # and thus can leak the instance that does the registration if not handled correctly.
+        def self.at_fork_in_child(klass, method_name)
+          raise ArgumentError, "Expected a class or module for a process-lifetime fork hook" unless klass.is_a?(Module)
+
+          block = klass.method(method_name).to_proc #: ^() -> void
+          at_fork(:child, &block)
         end
 
         # Registers one before/parent/child callback triplet atomically relative

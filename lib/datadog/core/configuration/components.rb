@@ -164,6 +164,11 @@ module Datadog
               current.rebuild_profiler if current&.profiler_outdated?
             end
           end
+
+          def after_fork_in_child
+            # Reconfiguration can replace components after registration, so dispatch to the latest instance in the child.
+            Datadog.send(:components, allow_initialization: false)&.after_fork
+          end
         end
 
         attr_reader \
@@ -200,11 +205,7 @@ module Datadog
               env_provider: Core::Environment::Identity.method(:runtime_propagation_envs),
             )
 
-            # Register callback that calls Components.after_fork
-            Utils::AtForkMonkeyPatch.at_fork(:child) do
-              # Access via global to avoid capturing 'self'
-              Datadog.send(:components, allow_initialization: false)&.after_fork
-            end
+            Utils::AtForkMonkeyPatch.at_fork_in_child(Components, :after_fork_in_child)
           end
 
           # This agent_settings is intended for use within Core. If you require
