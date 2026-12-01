@@ -50,7 +50,7 @@ module Datadog
               queue = queue_name(context.params)
               return unless queue
 
-              messages = response.data&.messages || []
+              messages = Array(response.data&.messages)
               caller_processor = Datadog::DataStreams.send(:processor)
               caller_context = Datadog::DataStreams.pathway_context
               messages.each { |message| consume(queue, message) }
