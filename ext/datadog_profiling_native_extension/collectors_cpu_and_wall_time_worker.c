@@ -1032,8 +1032,8 @@ static VALUE release_gvl_and_run_sampling_trigger_loop(VALUE instance) {
       on_newobj_event_as_hook,
       RUBY_INTERNAL_EVENT_NEWOBJ,
       state->self_instance,
-      RUBY_EVENT_HOOK_FLAG_SAFE | RUBY_EVENT_HOOK_FLAG_RAW_ARG)
-    ;
+      (rb_event_hook_flag_t) (RUBY_EVENT_HOOK_FLAG_SAFE | RUBY_EVENT_HOOK_FLAG_RAW_ARG)
+    );
   }
 
   if (state->gvl_profiling_enabled) {
