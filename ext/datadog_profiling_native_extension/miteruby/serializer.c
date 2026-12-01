@@ -508,7 +508,7 @@ static miteruby_serializer_exit_reason_t emit_thread_id(pb_ostream_t *stream, VA
 // In-place equivalent of pb_encode_varint. Returns the next free byte.
 // Writing directly into the caller's pre-sized buffer avoids per-varint stream checks
 // and reduced export CPU in benchmarks with both GCC and Clang.
-static uint8_t *encode_varint_inplace(uint8_t dest[static 10], uint64_t value) {
+static uint8_t *encode_varint_inplace(uint8_t dest[static 10] DDTRACE_LIFETIMEBOUND, uint64_t value) {
   while (RB_UNLIKELY(value >= 0x80)) {
     *dest++ = (uint8_t) (value | 0x80);
     value >>= 7;
@@ -517,7 +517,7 @@ static uint8_t *encode_varint_inplace(uint8_t dest[static 10], uint64_t value) {
   return dest;
 }
 
-static uint8_t *encode_varint_field(uint8_t *dest, uint32_t tag, uint64_t value) {
+static uint8_t *encode_varint_field(uint8_t *dest DDTRACE_LIFETIMEBOUND, uint32_t tag, uint64_t value) {
   if (value == 0) return dest;
   dest = encode_varint_inplace(dest, ((uint64_t) tag << 3) | PB_WT_VARINT);
   return encode_varint_inplace(dest, value);

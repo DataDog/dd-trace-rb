@@ -2,6 +2,16 @@
 
 #include <stdint.h>
 
+// Use this on a parameter when the function returns a pointer into the storage it was given.
+#ifdef __clang__
+  #if __has_warning("-Wlifetime-safety-intra-tu-suggestions")
+    #define DDTRACE_LIFETIMEBOUND __attribute__((lifetimebound))
+  #endif
+#endif
+#ifndef DDTRACE_LIFETIMEBOUND
+  #define DDTRACE_LIFETIMEBOUND
+#endif
+
 #define KiB_AS_BYTES(value) ((value) * 1024ULL)
 #define MiB_AS_BYTES(value) ((value) * 1024ULL * 1024ULL)
 
