@@ -63,4 +63,7 @@ thread_cpu_time thread_cpu_time_for(thread_cpu_time_id time_id) {
   return (thread_cpu_time) {.valid = true, .result_ns = user_ns + system_ns};
 }
 
+#elif defined(__clang__)
+  // This is the macOS implementation of per-thread CPU time. On Linux we build this file empty and use clock_id_from_pthread.c.
+  #pragma clang diagnostic ignored "-Wempty-translation-unit"
 #endif
