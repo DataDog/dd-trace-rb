@@ -26,19 +26,41 @@ static int test_dladdr(const void *function, Dl_info *info) {
   return 1;
 }
 
+static miteruby_allocator_alloc_t live_mappings[2];
+
 static void *test_alloc(size_t size, const char *name) {
   if (fail_allocations) {
     allocation_failures++;
     return NULL;
   }
-  return miteruby_allocator_alloc(size, name);
+  for (size_t i = 0; i < 2; i++) {
+    if (live_mappings[i].ptr == NULL) {
+      live_mappings[i] = miteruby_allocator_alloc(size, name);
+      return live_mappings[i].ptr;
+    }
+  }
+  abort();
 }
 
+static void test_free(void *ptr, size_t size) {
+  for (size_t i = 0; i < 2; i++) {
+    if (live_mappings[i].ptr == ptr) {
+      assert(live_mappings[i].size == size);
+      miteruby_allocator_free_sized(ptr, size);
+      live_mappings[i] = (miteruby_allocator_alloc_t) {0};
+      return;
+    }
+  }
+  abort();
+}
+
+#define miteruby_allocator_free_sized test_free
 #define dladdr test_dladdr
-#define miteruby_allocator_alloc test_alloc
+#define miteruby_allocator_alloc_raw test_alloc
 #include "../../../ext/datadog_profiling_native_extension/native_filenames.c"
-#undef miteruby_allocator_alloc
+#undef miteruby_allocator_alloc_raw
 #undef dladdr
+#undef miteruby_allocator_free_sized
 
 static void test_hits_and_misses(void) {
   native_filenames_cache cache;
@@ -70,7 +92,7 @@ static void test_capacity(void) {
   }
   assert(native_filenames_cache_size(&cache) == 117964);
   assert(native_filenames_cache_bucket_count(&cache) == 131072);
-  assert(miteruby_allocator_alloc_size(cache.buckets) <= NATIVE_FILENAMES_MAX_BYTES);
+  assert(native_filenames_cache_total_alloc_size(&cache) <= NATIVE_FILENAMES_MAX_BYTES);
   void *buckets = cache.buckets;
   size_t before = lookup_count;
   native_filenames_lookup(&cache, (native_function_pointer) 1);

@@ -2,6 +2,7 @@
 
 #include <ruby.h>
 
+#include "allocator.h"
 #include "raw_events_queue.h"
 #include "event.h"
 #include "compressed_deltas.h"
@@ -17,10 +18,13 @@ typedef struct {
 } miteruby_location_id_t;
 
 typedef struct {
-  miteruby_function_t *entries;
+  miteruby_allocator_alloc_t entries;
   size_t count;
-  size_t capacity;
 } miteruby_mark_function_array_t;
+
+static inline miteruby_function_t *function_entries(const miteruby_mark_function_array_t *array) {
+  return array->entries.ptr;
+}
 
 typedef struct {
   miteruby_function_id_t function_id;
@@ -28,10 +32,13 @@ typedef struct {
 } miteruby_location_t;
 
 typedef struct {
-  miteruby_location_t *entries;
+  miteruby_allocator_alloc_t entries;
   size_t count;
-  size_t capacity;
 } miteruby_location_array_t;
+
+static inline miteruby_location_t *location_entries(const miteruby_location_array_t *array) {
+  return array->entries.ptr;
+}
 
 _Static_assert(sizeof(miteruby_function_id_t) == 2, "miteruby_function_id_t must be 2 bytes");
 _Static_assert(sizeof(miteruby_location_id_t) == 4, "miteruby_location_id_t must be 4 bytes");

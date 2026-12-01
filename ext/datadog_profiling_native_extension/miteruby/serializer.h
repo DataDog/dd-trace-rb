@@ -12,7 +12,7 @@
 
 static inline void *mark_threads_calloc(size_t size) {
   if (size > MARK_THREADS_MAX_SIZE) return NULL;
-  return miteruby_allocator_alloc(size, "mark_threads");
+  return miteruby_allocator_alloc_raw(size, "mark_threads");
 }
 
 #define NAME verstable_mark_threads_set
@@ -22,6 +22,7 @@ static inline void *mark_threads_calloc(size_t size) {
 #define MALLOC_FN mark_threads_calloc
 #define FREE_FN miteruby_allocator_free_sized
 #include "hashtable/verstable.h"
+MITERUBY_VERSTABLE_ALLOCATED_BYTES(verstable_mark_threads_set)
 
 typedef enum {
   MITERUBY_SERIALIZER_OK = 0,
@@ -48,7 +49,7 @@ MITERUBY_INTERNAL void miteruby_serializer_check_available(VALUE serializer);
 // Requires the GVL and consumer mutex. On success, takes ownership of the queue and empties the metadata arguments.
 // Does not allocate Ruby objects or invoke Ruby callbacks during the transfer.
 MITERUBY_INTERNAL miteruby_serializer_exit_reason_t serializer_step1_serialize_with_gvl_with_consumer_lock(
-  VALUE serializer, uint8_t *interned_events_queue, size_t interned_events_pos,
+  VALUE serializer, miteruby_allocator_alloc_t interned_events_queue, size_t interned_events_pos,
   miteruby_mark_function_array_t *mark_function_array, miteruby_location_array_t *location_array,
   verstable_mark_threads_set *threads_set
 );

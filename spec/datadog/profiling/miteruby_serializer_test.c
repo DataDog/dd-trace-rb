@@ -58,8 +58,8 @@ static void *test_call_without_gvl(void *(*callback)(void *), void *args, rb_unb
   return rb_thread_call_without_gvl(callback, args, ubf, ubf_args);
 }
 
-static void *test_allocator_alloc(size_t size, const char *name) {
-  if (fail_allocations || (failed_allocation_name != NULL && strcmp(name, failed_allocation_name) == 0)) return NULL;
+static miteruby_allocator_alloc_t test_allocator_alloc(size_t size, const char *name) {
+  if (fail_allocations || (failed_allocation_name != NULL && strcmp(name, failed_allocation_name) == 0)) return (miteruby_allocator_alloc_t) {0};
   return miteruby_allocator_alloc(size, name);
 }
 
@@ -89,6 +89,7 @@ static bool test_pb_encode(pb_ostream_t *stream, const pb_msgdesc_t *fields, con
 
 #define from_ddog_prof_EncodedProfile test_wrap_encoded_profile
 #define miteruby_allocator_alloc test_allocator_alloc
+#define miteruby_allocator_alloc_raw(size, name) test_allocator_alloc((size), (name)).ptr
 #define pb_encode test_pb_encode
 #define pb_encode_tag test_pb_encode_tag
 #define rb_thread_call_without_gvl test_call_without_gvl
@@ -97,21 +98,22 @@ static bool test_pb_encode(pb_ostream_t *stream, const pb_msgdesc_t *fields, con
 #undef pb_encode_tag
 #undef pb_encode
 #undef miteruby_allocator_alloc
+#undef miteruby_allocator_alloc_raw
 #undef from_ddog_prof_EncodedProfile
 
 #define miteruby_allocator_alloc test_allocator_alloc
+#define miteruby_allocator_alloc_raw(size, name) test_allocator_alloc((size), (name)).ptr
 #include "../../../ext/datadog_profiling_native_extension/miteruby/consumer.c"
 #undef miteruby_allocator_alloc
+#undef miteruby_allocator_alloc_raw
 
-static size_t mapped_allocation_size(const void *allocation) {
-  if (allocation == NULL) return 0;
-  size_t size = miteruby_allocator_alloc_size(allocation) + 16;
+static size_t mapped_allocation_size(size_t size) {
   size_t page_size = (size_t)sysconf(_SC_PAGESIZE);
   return ((size + page_size - 1) / page_size) * page_size;
 }
 
 static miteruby_serializer_exit_reason_t prepare_batch(
-  VALUE serializer, uint8_t *queue, size_t size,
+  VALUE serializer, miteruby_allocator_alloc_t queue, size_t size,
   miteruby_mark_function_array_t *functions, miteruby_location_array_t *locations, verstable_mark_threads_set *threads
 ) {
   miteruby_serializer_exit_reason_t reason = serializer_step1_serialize_with_gvl_with_consumer_lock(serializer, queue, size, functions, locations, threads);
@@ -247,8 +249,8 @@ static VALUE prepare_with_exception(VALUE state_value) {
 
 static void test_retained_preparation_state(void) {
   enum { SUCCESS, BUFFER_FULL, RUBY_EXCEPTION, REUSE_AFTER_EXCEPTION };
-  uint8_t *input = miteruby_allocator_alloc(1024, "test_input");
-  assert(input != NULL);
+  miteruby_allocator_alloc_t input = miteruby_allocator_alloc(1024, "test_input");
+  assert(input.ptr != NULL);
   size_t persistent_bytes = miteruby_allocator_currently_allocated_bytes_stat();
   size_t persistent_size = 0;
   miteruby_serializer_persistent_state_t *state = ruby_xcalloc(1, sizeof(*state));
@@ -256,21 +258,21 @@ static void test_retained_preparation_state(void) {
   verstable_serializer_thread_contexts_map_init(&state->thread_contexts);
   verstable_mark_threads_set_init(&state->threads_set);
   state->compression_workspace = miteruby_allocator_alloc(ZSTD_estimateCStreamSize(COMPRESSION_LEVEL), "serializer_zstd");
-  void *workspace = state->compression_workspace;
+  void *workspace = state->compression_workspace.ptr;
   assert(workspace != NULL);
 
   for (int scenario = SUCCESS; scenario <= REUSE_AFTER_EXCEPTION; scenario++) {
     miteruby_allocator_free(state->compressed_serialization_buffer);
     state->compressed_serialization_buffer = miteruby_allocator_alloc(1024, "test_output");
-    assert(state->compressed_serialization_buffer != NULL);
+    assert(state->compressed_serialization_buffer.ptr != NULL);
     miteruby_allocator_free(state->interned_events_queue);
     state->interned_events_queue = miteruby_allocator_alloc(1024, "test_queue");
-    assert(state->interned_events_queue != NULL);
+    assert(state->interned_events_queue.ptr != NULL);
     assert(serializer_size(state) == sizeof(*state) + 3 * 1024 + ZSTD_estimateCStreamSize(COMPRESSION_LEVEL) +
-      miteruby_allocator_alloc_size(state->thread_contexts.buckets));
+      verstable_serializer_thread_contexts_map_allocated_bytes(state->thread_contexts));
     state->status = SERIALIZER_PREPARE;
     state->compressed_serialization_size = scenario == BUFFER_FULL ? 1023 : 0;
-    state->stream = pb_ostream_from_buffer(input, 1024);
+    state->stream = pb_ostream_from_buffer(input.ptr, input.size);
     verstable_serializer_thread_contexts_map_clear(&state->thread_contexts);
     if (scenario == RUBY_EXCEPTION) {
       int error = 0;
@@ -295,15 +297,15 @@ static void test_retained_preparation_state(void) {
       persistent_bytes = miteruby_allocator_currently_allocated_bytes_stat();
       persistent_size = serializer_size(state);
     }
-    assert(state->compression_workspace == workspace);
+    assert(state->compression_workspace.ptr == workspace);
     assert(miteruby_allocator_currently_allocated_bytes_stat() == persistent_bytes);
     assert(serializer_size(state) == persistent_size);
     assert(state->status == SERIALIZER_PREPARE);
-    assert(state->interned_events_queue != NULL);
-    assert(miteruby_allocator_alloc_size(input) == 1024);
-    assert(miteruby_allocator_alloc_size(state->compressed_serialization_buffer) == 1024);
+    assert(state->interned_events_queue.ptr != NULL);
+    assert(input.size == 1024);
+    assert(state->compressed_serialization_buffer.size == 1024);
   }
-  assert(state->interned_events_queue != NULL);
+  assert(state->interned_events_queue.ptr != NULL);
   serializer_free(state);
   assert(miteruby_allocator_currently_allocated_bytes_stat() == 0);
 }
@@ -320,20 +322,20 @@ static VALUE check_available(VALUE serializer) {
 static void test_working_status(void) {
   VALUE serializer = serializer_new(rb_cObject);
   miteruby_serializer_persistent_state_t *state = get_state(serializer);
-  assert(state->compression_workspace != NULL);
-  assert(miteruby_allocator_alloc_size(state->compression_workspace) == ZSTD_estimateCStreamSize(COMPRESSION_LEVEL));
+  assert(state->compression_workspace.ptr != NULL);
+  assert(state->compression_workspace.size == ZSTD_estimateCStreamSize(COMPRESSION_LEVEL));
   assert(state->status == SERIALIZER_EMPTY);
-  assert(state->compressed_serialization_buffer != NULL);
+  assert(state->compressed_serialization_buffer.ptr != NULL);
   miteruby_serializer_check_available(serializer);
   const serializer_status unfinished_statuses[] = {SERIALIZER_PREPARE, SERIALIZER_NO_GVL};
   size_t idle_bytes = miteruby_allocator_currently_allocated_bytes_stat();
   for (size_t i = 0; i < sizeof(unfinished_statuses) / sizeof(unfinished_statuses[0]); i++) {
     state->status = unfinished_statuses[i];
-    uint8_t *queue = miteruby_allocator_alloc(1024, "test_queue");
-    assert(queue != NULL);
+    miteruby_allocator_alloc_t queue = miteruby_allocator_alloc(1024, "test_queue");
+    assert(queue.ptr != NULL);
     int error = 0;
     assert(prepare_batch(serializer, queue, 0, NULL, NULL, NULL) == MITERUBY_SERIALIZER_ALREADY_WORKING);
-    assert(state->interned_events_queue == NULL);
+    assert(state->interned_events_queue.ptr == NULL);
     rb_protect(check_available, serializer, &error);
     assert(error != 0 && RTEST(rb_obj_is_kind_of(rb_errinfo(), rb_eRuntimeError)));
     assert(state->status == unfinished_statuses[i]);
@@ -347,12 +349,12 @@ static void test_working_status(void) {
     state->start_time_ns = 0;
     state->finish_time_ns = 0;
     state->interned_events_queue = queue;
-    assert(state->compressed_serialization_buffer != NULL);
+    assert(state->compressed_serialization_buffer.ptr != NULL);
     size_t allocated_bytes = miteruby_allocator_currently_allocated_bytes_stat();
-    size_t queue_bytes = mapped_allocation_size(queue);
+    size_t queue_bytes = mapped_allocation_size(queue.size);
     assert(native_reset_after_fork(Qnil, serializer) == Qtrue);
-    assert(state->interned_events_queue == NULL);
-    assert(state->compressed_serialization_buffer != NULL);
+    assert(state->interned_events_queue.ptr == NULL);
+    assert(state->compressed_serialization_buffer.ptr != NULL);
     assert(miteruby_allocator_currently_allocated_bytes_stat() == allocated_bytes - queue_bytes);
     assert(state->status == SERIALIZER_EMPTY);
     miteruby_serializer_check_available(serializer);
@@ -365,18 +367,18 @@ static void test_working_status(void) {
   miteruby_location_array_t locations = {0};
   verstable_mark_threads_set threads;
   verstable_mark_threads_set_init(&threads);
-  uint8_t *queue = miteruby_allocator_alloc(1024, "test_queue");
-  assert(queue != NULL);
+  miteruby_allocator_alloc_t queue = miteruby_allocator_alloc(1024, "test_queue");
+  assert(queue.ptr != NULL);
   assert(prepare_batch(serializer, queue, 0, &functions, &locations, &threads) == MITERUBY_SERIALIZER_OK);
-  assert(state->interned_events_queue == queue);
+  assert(state->interned_events_queue.ptr == queue.ptr);
   assert(state->status == SERIALIZER_NO_GVL);
   assert(serializer_step3_serialize_no_gvl_no_consumer_lock(serializer) == MITERUBY_SERIALIZER_OK);
-  assert(state->interned_events_queue == NULL);
+  assert(state->interned_events_queue.ptr == NULL);
   assert(state->status == SERIALIZER_FINISHED);
-  assert(miteruby_allocator_alloc_size(state->compressed_serialization_buffer) == MAX_COMPRESSED_BUFFER_BYTES);
+  assert(state->compressed_serialization_buffer.size == MAX_COMPRESSED_BUFFER_BYTES);
   assert(miteruby_allocator_currently_allocated_bytes_stat() == idle_bytes);
   assert(native_reset_after_fork(Qnil, serializer) == Qtrue);
-  assert(state->compressed_serialization_buffer != NULL);
+  assert(state->compressed_serialization_buffer.ptr != NULL);
   assert(state->status == SERIALIZER_EMPTY);
   assert(miteruby_allocator_currently_allocated_bytes_stat() == idle_bytes);
   verstable_mark_threads_set_cleanup(&threads);
@@ -391,20 +393,21 @@ static void test_missing_thread_context(void) {
   miteruby_location_array_t locations = {0};
   verstable_mark_threads_set threads;
   verstable_mark_threads_set_init(&threads);
-  miteruby_event_deduped_sample_t *event = miteruby_allocator_alloc(sizeof(*event), "test_queue");
+  miteruby_allocator_alloc_t queue = miteruby_allocator_alloc(sizeof(miteruby_event_deduped_sample_t), "test_queue");
+  miteruby_event_deduped_sample_t *event = queue.ptr;
   assert(event != NULL);
   *event = (miteruby_event_deduped_sample_t) {
     .header = {.size_bytes = sizeof(*event)},
     .thread = {.value = rb_thread_current()},
   };
   assert(prepare_batch(
-    serializer, (uint8_t *)event, sizeof(*event), &functions, &locations, &threads
+    serializer, queue, sizeof(*event), &functions, &locations, &threads
   ) == MITERUBY_SERIALIZER_OK);
   assert(serializer_step3_serialize_no_gvl_no_consumer_lock(serializer) == MITERUBY_SERIALIZER_THREAD_CONTEXT_MISSING);
   assert(verstable_serializer_thread_contexts_map_size(&state->thread_contexts) == 0);
   assert(state->thread_contexts.buckets == NULL);
   assert(state->status == SERIALIZER_EMPTY);
-  assert(state->interned_events_queue == NULL);
+  assert(state->interned_events_queue.ptr == NULL);
   assert(miteruby_allocator_currently_allocated_bytes_stat() == idle_bytes);
   verstable_mark_threads_set_cleanup(&threads);
   RB_GC_GUARD(serializer);
@@ -415,8 +418,8 @@ static VALUE prepare_empty_profile_with_gvl(VALUE serializer) {
   miteruby_location_array_t locations = {0};
   verstable_mark_threads_set threads;
   verstable_mark_threads_set_init(&threads);
-  uint8_t *queue = miteruby_allocator_alloc(1024, "test_queue");
-  assert(queue != NULL);
+  miteruby_allocator_alloc_t queue = miteruby_allocator_alloc(1024, "test_queue");
+  assert(queue.ptr != NULL);
   assert(prepare_batch(serializer, queue, 0, &functions, &locations, &threads) == MITERUBY_SERIALIZER_OK);
   verstable_mark_threads_set_cleanup(&threads);
   return Qnil;
@@ -437,9 +440,8 @@ static VALUE thread_value(VALUE thread) {
   return rb_funcall(thread, rb_intern("value"), 0);
 }
 
-static miteruby_raw_events_queue_t *test_no_gvl_completion(void) {
+static void test_no_gvl_completion(void) {
   enum { SUCCESS, RAISE_DURING, KILL_DURING, RAISE_BEFORE, KILL_BEFORE };
-  miteruby_raw_events_queue_t *raw_events_queue = consumer_state.raw_events_queue;
   miteruby_consumer_reset();
   VALUE serializer = serializer_new(rb_cObject);
   miteruby_serializer_persistent_state_t *state = get_state(serializer);
@@ -452,7 +454,7 @@ static miteruby_raw_events_queue_t *test_no_gvl_completion(void) {
     rb_funcall(worker, rb_intern("report_on_exception="), 1, Qfalse);
     rb_thread_call_without_gvl(wait_for_no_gvl, NULL, NULL, NULL);
     assert(state->status == SERIALIZER_NO_GVL);
-    assert(state->interned_events_queue != NULL);
+    assert(state->interned_events_queue.ptr != NULL);
     miteruby_consumer_reset();
     VALUE stats = rb_hash_new();
     miteruby_consumer_stats(stats);
@@ -501,14 +503,14 @@ static miteruby_raw_events_queue_t *test_no_gvl_completion(void) {
       assert(result == (scenario == SUCCESS ? INT2FIX(MITERUBY_SERIALIZER_OK) : Qnil));
     }
     assert(state->status == (scenario < RAISE_BEFORE ? SERIALIZER_FINISHED : SERIALIZER_EMPTY));
-    assert((state->interned_events_queue == NULL) == (scenario == SUCCESS));
+    assert((state->interned_events_queue.ptr == NULL) == (scenario == SUCCESS));
     miteruby_serializer_check_available(serializer);
     // GC above can reclaim serializers from earlier tests, so compare allocation counts after it.
     if (scenario == SUCCESS) idle_bytes = miteruby_allocator_currently_allocated_bytes_stat();
-    assert(miteruby_allocator_currently_allocated_bytes_stat() == idle_bytes + mapped_allocation_size(state->interned_events_queue));
+    assert(miteruby_allocator_currently_allocated_bytes_stat() == idle_bytes + mapped_allocation_size(state->interned_events_queue.size));
     if (scenario < RAISE_BEFORE) native_serialize(Qnil, serializer);
     prepare_empty_profile(serializer);
-    assert(state->interned_events_queue == NULL);
+    assert(state->interned_events_queue.ptr == NULL);
     assert(miteruby_allocator_currently_allocated_bytes_stat() == idle_bytes);
     native_serialize(Qnil, serializer);
     RB_GC_GUARD(worker);
@@ -516,35 +518,34 @@ static miteruby_raw_events_queue_t *test_no_gvl_completion(void) {
   assert(pthread_cond_destroy(&gate_condition) == 0);
   assert(pthread_mutex_destroy(&gate_mutex) == 0);
   RB_GC_GUARD(serializer);
-  return raw_events_queue;
 }
 
 static void test_compressed_buffer_lifecycle(void) {
   VALUE serializer = serializer_new(rb_cObject);
   miteruby_serializer_persistent_state_t *state = get_state(serializer);
   size_t idle_bytes = miteruby_allocator_currently_allocated_bytes_stat();
-  assert(state->compressed_serialization_buffer != NULL);
+  assert(state->compressed_serialization_buffer.ptr != NULL);
 
   for (int cycle = 0; cycle < 2; cycle++) {
     prepare_empty_profile(serializer);
     assert(miteruby_allocator_currently_allocated_bytes_stat() == idle_bytes);
     prepare_empty_profile(serializer);
     assert(miteruby_allocator_currently_allocated_bytes_stat() == idle_bytes);
-    uint8_t *previous_buffer = state->compressed_serialization_buffer;
+    uint8_t *previous_buffer = state->compressed_serialization_buffer.ptr;
     VALUE expected_bytes = rb_str_new((const char *) previous_buffer, state->compressed_serialization_size);
     VALUE result = native_serialize(Qnil, serializer);
-    assert(state->compressed_serialization_buffer != previous_buffer);
-    assert(state->compressed_serialization_buffer[0] == 0);
+    assert(state->compressed_serialization_buffer.ptr != previous_buffer);
+    assert(((uint8_t *)state->compressed_serialization_buffer.ptr)[0] == 0);
     VALUE actual_bytes = rb_funcall(rb_ary_entry(result, 2), rb_intern("_native_bytes"), 0);
     assert(rb_str_equal(actual_bytes, expected_bytes) == Qtrue);
     assert(state->status == SERIALIZER_EMPTY);
-    assert(state->compressed_serialization_buffer != NULL);
+    assert(state->compressed_serialization_buffer.ptr != NULL);
     assert(state->compressed_serialization_size == 0);
     assert(miteruby_allocator_currently_allocated_bytes_stat() == idle_bytes);
   }
 
   prepare_empty_profile(serializer);
-  uint8_t *previous_buffer = state->compressed_serialization_buffer;
+  uint8_t *previous_buffer = state->compressed_serialization_buffer.ptr;
   size_t previous_size = state->compressed_serialization_size;
   int64_t lost_finish = state->finish_time_ns;
   fail_profile_wrapping = true;
@@ -554,23 +555,23 @@ static void test_compressed_buffer_lifecycle(void) {
   assert(error != 0);
   rb_set_errinfo(Qnil);
   assert(state->status == SERIALIZER_EMPTY);
-  assert(state->compressed_serialization_buffer == previous_buffer);
+  assert(state->compressed_serialization_buffer.ptr == previous_buffer);
   assert(state->compressed_serialization_size == previous_size);
   assert(state->start_time_ns == lost_finish);
   assert(miteruby_allocator_currently_allocated_bytes_stat() == idle_bytes);
 
   prepare_empty_profile(serializer);
-  previous_buffer = state->compressed_serialization_buffer;
+  previous_buffer = state->compressed_serialization_buffer.ptr;
   fail_allocations = true;
   rb_protect(serialize_working_profile, serializer, &error);
   fail_allocations = false;
-  assert(state->compressed_serialization_buffer == previous_buffer);
+  assert(state->compressed_serialization_buffer.ptr == previous_buffer);
   assert(state->compressed_serialization_size == 0);
   assert(error != 0);
   rb_set_errinfo(Qnil);
   assert(state->status == SERIALIZER_EMPTY);
-  assert(state->interned_events_queue == NULL);
-  assert(state->compressed_serialization_buffer != NULL);
+  assert(state->interned_events_queue.ptr == NULL);
+  assert(state->compressed_serialization_buffer.ptr != NULL);
   assert(miteruby_allocator_currently_allocated_bytes_stat() == idle_bytes);
   prepare_empty_profile(serializer);
   native_serialize(Qnil, serializer);
@@ -582,7 +583,7 @@ static void test_compressed_buffer_lifecycle(void) {
   assert(error != 0);
   rb_set_errinfo(Qnil);
   assert(state->status == SERIALIZER_EMPTY);
-  assert(state->interned_events_queue == NULL);
+  assert(state->interned_events_queue.ptr == NULL);
   assert(miteruby_allocator_currently_allocated_bytes_stat() == idle_bytes);
   miteruby_serializer_check_available(serializer);
   rb_protect(serialize_working_profile, serializer, &error);
@@ -591,7 +592,7 @@ static void test_compressed_buffer_lifecycle(void) {
   assert(state->status == SERIALIZER_EMPTY);
   prepare_empty_profile(serializer);
   assert(state->status == SERIALIZER_FINISHED);
-  assert(state->interned_events_queue == NULL);
+  assert(state->interned_events_queue.ptr == NULL);
   assert(miteruby_allocator_currently_allocated_bytes_stat() == idle_bytes);
   native_serialize(Qnil, serializer);
   RB_GC_GUARD(serializer);
@@ -601,16 +602,16 @@ static VALUE snapshot_serializer;
 static enum { HANDOFF_OK, HANDOFF_EXCEPTION, HANDOFF_ENCODING_ERROR } handoff_outcome;
 
 static VALUE publish_snapshot_sample(DDTRACE_UNUSED VALUE self) {
-  assert(miteruby_sample_event_publish_mask(consumer_state.raw_events_queue, sigprof_signal_mask));
+  assert(miteruby_sample_event_publish_mask(consumer_state.raw_events_queue.ptr, sigprof_signal_mask));
   return Qnil;
 }
 
 static void *consume_snapshot_sample(DDTRACE_UNUSED void *unused) {
   assert(pthread_mutex_trylock(&consumer_state.mutex) == 0);
-  miteruby_raw_events_queue_record_t record = miteruby_raw_events_queue_read(consumer_state.raw_events_queue, NULL);
+  miteruby_raw_events_queue_record_t record = miteruby_raw_events_queue_read(consumer_state.raw_events_queue.ptr, NULL);
   assert(record.data != NULL);
   assert(buffer_event((const miteruby_event_header_t *)record.data) == MITERUBY_CONSUMER_OK);
-  assert(miteruby_raw_events_queue_read(consumer_state.raw_events_queue, NULL).data == NULL);
+  assert(miteruby_raw_events_queue_read(consumer_state.raw_events_queue.ptr, NULL).data == NULL);
   assert(pthread_mutex_unlock(&consumer_state.mutex) == 0);
   return NULL;
 }
@@ -620,9 +621,9 @@ static void check_detached_batch(void) {
   assert(state->status == SERIALIZER_PREPARE);
   assert(state->interned_events_pos > 0 && state->mark_function_array.count > 0 && state->location_array.count > 0);
   assert(verstable_mark_threads_set_size(&state->threads_set) == 1);
-  assert(state->mark_function_array.entries != consumer_state.mark_function_array.entries);
-  assert(state->location_array.entries != consumer_state.location_array.entries);
-  assert(state->interned_events_queue != consumer_state.interned_events_queue);
+  assert(state->mark_function_array.entries.ptr != consumer_state.mark_function_array.entries.ptr);
+  assert(state->location_array.entries.ptr != consumer_state.location_array.entries.ptr);
+  assert(state->interned_events_queue.ptr != consumer_state.interned_events_queue.ptr);
   assert(consumer_state.interned_events_pos == 0 && consumer_state.mark_function_array.count == 0);
   assert(consumer_state.mark_function_set.ctx == &consumer_state.mark_function_array);
   assert(consumer_state.location_set.ctx == &consumer_state.location_array);
@@ -647,15 +648,15 @@ static void check_detached_batch(void) {
     return;
   }
 
-  size_t detached_bytes = mapped_allocation_size(state->interned_events_queue) +
-    mapped_allocation_size(state->mark_function_array.entries) + mapped_allocation_size(state->location_array.entries) +
-    mapped_allocation_size(state->threads_set.buckets);
+  size_t detached_bytes = mapped_allocation_size(state->interned_events_queue.size) +
+    mapped_allocation_size(state->mark_function_array.entries.size) + mapped_allocation_size(state->location_array.entries.size) +
+    mapped_allocation_size(verstable_mark_threads_set_allocated_bytes(state->threads_set));
   size_t bytes = miteruby_allocator_currently_allocated_bytes_stat();
   VALUE child = rb_funcall(rb_mProcess, rb_intern("fork"), 0);
   if (NIL_P(child)) {
     native_reset_after_fork(Qnil, snapshot_serializer);
-    assert(state->status == SERIALIZER_EMPTY && state->mark_function_array.entries == NULL);
-    assert(state->location_array.entries == NULL && state->threads_set.buckets == NULL);
+    assert(state->status == SERIALIZER_EMPTY && state->mark_function_array.entries.ptr == NULL);
+    assert(state->location_array.entries.ptr == NULL && state->threads_set.buckets == NULL);
     assert(miteruby_allocator_currently_allocated_bytes_stat() == bytes - detached_bytes);
     _exit(0);
   }
@@ -692,7 +693,7 @@ static void test_batch_handoff(VALUE profiling) {
     assert(miteruby_allocator_currently_allocated_bytes_stat() == bytes);
     assert(consumer_state.interned_events_pos == 0 && consumer_state.mark_function_array.count == 0);
     assert(consumer_state.location_array.count == 0 && verstable_mark_threads_set_size(&consumer_state.mark_threads_set) == 0);
-    assert(state->status == SERIALIZER_EMPTY && state->interned_events_queue == NULL);
+    assert(state->status == SERIALIZER_EMPTY && state->interned_events_queue.ptr == NULL);
     rb_eval_string("Datadog::Profiling.capture_snapshot_sample");
     pthread_t consumer;
     assert(pthread_create(&consumer, NULL, consume_snapshot_sample, NULL) == 0);
@@ -713,9 +714,9 @@ static void test_batch_handoff(VALUE profiling) {
     if (error != 0) rb_set_errinfo(Qnil);
     assert(during_preparation == NULL);
     assert(state->status == (failure ? SERIALIZER_EMPTY : SERIALIZER_FINISHED));
-    assert(state->mark_function_array.entries == NULL && state->mark_function_array.count == 0);
-    assert(state->location_array.entries == NULL && state->location_array.count == 0);
-    assert(state->threads_set.buckets == NULL && state->interned_events_queue == NULL);
+    assert(state->mark_function_array.entries.ptr == NULL && state->mark_function_array.count == 0);
+    assert(state->location_array.entries.ptr == NULL && state->location_array.count == 0);
+    assert(state->threads_set.buckets == NULL && state->interned_events_queue.ptr == NULL);
     assert(consumer_state.interned_events_pos > 0 && consumer_state.mark_function_array.count > 0);
     if (!failure) native_serialize(Qnil, snapshot_serializer);
     assert(check_available(snapshot_serializer) == Qnil);
@@ -749,10 +750,10 @@ int main(int argc, char **argv) {
   test_missing_thread_context();
   test_compressed_buffer_lifecycle();
   test_batch_handoff(profiling);
-  miteruby_raw_events_queue_t *raw_events_queue = test_no_gvl_completion();
+  test_no_gvl_completion();
   puts("Miteruby serializer tests passed");
   int result = ruby_cleanup(0);
-  miteruby_raw_events_queue_destroy(raw_events_queue);
-  miteruby_allocator_free(raw_events_queue);
+  miteruby_raw_events_queue_destroy(consumer_state.raw_events_queue.ptr);
+  miteruby_allocator_free(consumer_state.raw_events_queue);
   return result;
 }

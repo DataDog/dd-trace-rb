@@ -24,6 +24,7 @@ static void *unique_stacks_calloc(size_t size);
 #define MALLOC_FN unique_stacks_calloc
 #define FREE_FN miteruby_allocator_free_sized
 #include "hashtable/verstable.h"
+MITERUBY_VERSTABLE_ALLOCATED_BYTES(verstable_unique_stacks_map)
 
 _Static_assert(sizeof(verstable_unique_stacks_map_bucket) == 12, "Stack map buckets must fit a 64-bit hash and 32-bit offset without padding");
 
@@ -77,7 +78,7 @@ static bool stack_hash_equal(miteruby_stack_hash_t left, miteruby_stack_hash_t r
 static void *unique_stacks_calloc(size_t size) {
   if (size > UNIQUE_STACKS_MAP_MAX_SIZE) return NULL;
 
-  return miteruby_allocator_alloc(size, "unique_stacks_map");
+  return miteruby_allocator_alloc_raw(size, "unique_stacks_map");
 }
 
 MITERUBY_INTERNAL void miteruby_stack_dedup_init(void) {
@@ -89,7 +90,7 @@ MITERUBY_INTERNAL void miteruby_stack_dedup_reset(void) {
 }
 
 MITERUBY_INTERNAL size_t miteruby_stack_dedup_size(void) {
-  return sizeof(stack_dedup_state.unique_stacks) + miteruby_allocator_alloc_size(stack_dedup_state.unique_stacks.buckets);
+  return sizeof(stack_dedup_state.unique_stacks) + verstable_unique_stacks_map_allocated_bytes(stack_dedup_state.unique_stacks);
 }
 
 MITERUBY_INTERNAL miteruby_stack_dedup_stats_t miteruby_stack_dedup_stats(void) {

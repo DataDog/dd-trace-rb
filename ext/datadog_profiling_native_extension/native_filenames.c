@@ -12,7 +12,7 @@
 
 static void *native_filenames_alloc(size_t size) {
   if (size > NATIVE_FILENAMES_MAX_BYTES) return NULL;
-  return miteruby_allocator_alloc(size, "native_filenames_cache");
+  return miteruby_allocator_alloc_raw(size, "native_filenames_cache");
 }
 
 #define NAME native_filenames_cache

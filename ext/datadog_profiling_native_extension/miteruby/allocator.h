@@ -15,18 +15,29 @@
 // Finally, we get accurate accounting of the memory we use: they show up independently in /proc/pid/maps and
 // even get tagged with the name of the allocation on most Linux setups.
 
+typedef struct {
+  void *ptr;
+  size_t size;
+} miteruby_allocator_alloc_t;
+
 // Returns zero-initialized memory, directly backed by mmap (does not rely on libc malloc).
-// Guarantees 16-byte alignment (mmap guarantees it). types requiring stricter alignment are unsupported.
+// The returned pointer is page-aligned.
 //
 // Allocating memory in this way is slower than malloc, so this is intended for big chunks that
 // will back arenas/pools/large buffers and happen **rarely**, not small linked list nodes that
 // get allocated/deallocated all the time.
-//
-// Note: The allocator adds a header to every allocation, which means the size requested to the OS is bigger than
-// the `size` argument (e.g. alloc(4096) will allocate 2 pages not 1 if that's the system page size).
-void *miteruby_allocator_alloc(size_t size, const char *name);
+void *miteruby_allocator_alloc_raw(size_t size, const char *name);
+// Pass the original allocation base and requested byte count.
+void miteruby_allocator_free_sized(void *ptr, size_t size);
 
-size_t miteruby_allocator_alloc_size(const void *allocation);
+static inline miteruby_allocator_alloc_t miteruby_allocator_alloc(size_t size, const char *name) {
+  void *ptr = miteruby_allocator_alloc_raw(size, name);
+  return (miteruby_allocator_alloc_t) {.ptr = ptr, .size = ptr ? size : 0};
+}
+
+static inline void miteruby_allocator_free(miteruby_allocator_alloc_t allocation) {
+  miteruby_allocator_free_sized(allocation.ptr, allocation.size);
+}
 
 // Returns the total bytes that were allocated from the OS and not yet released with free, for statistics.
 //
@@ -34,15 +45,13 @@ size_t miteruby_allocator_alloc_size(const void *allocation);
 //         are only page paged-in lazily by the OS when accessed.
 //         Thus for instance on our arrays, as long as we read/write sequentially from the beginning, if we don't
 //         fill them, we may never need resident memory backing the whole range.
-// Note 2: This is rounded up to page size, and includes the header added by the allocator.
+// Note 2: This is rounded up to page size.
 //
 // => Thus in practice this value is an upper bound on the resident memory backing the allocator.
 size_t miteruby_allocator_currently_allocated_bytes_stat(void);
 
-void miteruby_allocator_free(void *allocation);
-
-// Matches Verstable's sized free callback; the allocation header supplies the actual size.
-static inline void miteruby_allocator_free_sized(void *allocation, size_t _size) {
-  (void) _size;
-  miteruby_allocator_free(allocation);
-}
+// Verstable's size helper requires a non-empty bucket array and takes a mutable table pointer.
+#define MITERUBY_VERSTABLE_ALLOCATED_BYTES(name) \
+  static inline size_t name##_allocated_bytes(name table) { \
+    return name##_bucket_count(&table) ? name##_total_alloc_size(&table) : 0; \
+  }

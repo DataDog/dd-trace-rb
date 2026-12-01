@@ -47,13 +47,6 @@
   }
 #endif
 
-typedef struct {
-  char magic[8];
-  uint64_t size;
-} allocation_header;
-
-__extension__ _Static_assert(sizeof(allocation_header) == 16, "Miteruby allocation header must be exactly 16 bytes");
-
 static size_t system_page_size = 4096;
 static atomic_size_t currently_allocated_bytes_stat = 0;
 
@@ -65,10 +58,6 @@ __attribute__((constructor)) static void initialize_system_page_size(void) {
   }
 }
 
-static size_t allocation_mapping_size(size_t size) {
-  return size + sizeof(allocation_header);
-}
-
 static size_t rounded_to_page_size(size_t mapping_size) {
   return ((mapping_size + system_page_size - 1) / system_page_size) * system_page_size;
 }
@@ -77,50 +66,27 @@ size_t miteruby_allocator_currently_allocated_bytes_stat(void) {
   return atomic_load_explicit(&currently_allocated_bytes_stat, memory_order_relaxed);
 }
 
-// Allocates space for `size` bytes.
-//
-// We allocate a bit of extra space at the beginning of the allocation to place the `allocation_header` so we can identify our own
-// allocations.
-void *miteruby_allocator_alloc(size_t size, const char *name) {
+void *miteruby_allocator_alloc_raw(size_t size, const char *name) {
   if (size == 0 || name == NULL || size > ALLOC_MAXIMUM_BYTES) {
     errno = EINVAL;
     return NULL;
   }
 
-  size_t mapping_size = allocation_mapping_size(size);
+  void *ptr = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  if (ptr == MAP_FAILED) return NULL;
 
-  allocation_header *header = mmap(NULL, mapping_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-  if (header == MAP_FAILED) return NULL;
-
-  memcpy(header->magic, "MITERUBY", sizeof(header->magic));
-  header->size = size;
-
-  atomic_fetch_add_explicit(&currently_allocated_bytes_stat, rounded_to_page_size(mapping_size), memory_order_relaxed);
+  atomic_fetch_add_explicit(&currently_allocated_bytes_stat, rounded_to_page_size(size), memory_order_relaxed);
 
   #ifdef __linux__
-    try_naming_allocation(header, mapping_size, name);
+    try_naming_allocation(ptr, size, name);
   #endif
 
-  return header + 1; // Return pointer to memory just after the header
+  return ptr;
 }
 
-size_t miteruby_allocator_alloc_size(const void *allocation) {
-  if (allocation == NULL) return 0;
-
-  const allocation_header *header = ((const allocation_header *)allocation) - 1;
-  if (memcmp(header->magic, "MITERUBY", sizeof(header->magic)) != 0)
-    rb_bug("Invalid miteruby allocation header at %p", (void *) header);
-
-  return header->size;
-}
-
-void miteruby_allocator_free(void *allocation) {
-  if (allocation == NULL) return;
-
-  size_t size = miteruby_allocator_alloc_size(allocation);
-  allocation_header *header = (allocation_header *)allocation - 1;
-  size_t mapping_size = allocation_mapping_size(size);
-  if (munmap(header, mapping_size) != 0) {
+void miteruby_allocator_free_sized(void *ptr, size_t size) {
+  if (ptr == NULL) return;
+  if (munmap(ptr, size) != 0) {
     // Linux can merge adjacent allocations into one virtual memory area (VMA). Unmapping the middle
     // leaves two VMAs, so munmap can fail with ENOMEM if that would exceed the process's VMA limit
     // or if the kernel can't allocate the metadata for the split.
@@ -128,8 +94,8 @@ void miteruby_allocator_free(void *allocation) {
     // https://github.com/gregkh/linux/blob/v7.3.5/mm/vma.c#L567-L586
     // Accept the leak and keep the bytes counted so a profiler free can't abort the application on ENOMEM.
     if (errno == ENOMEM) return;
-    rb_bug("Failed to unmap miteruby mapping at %p (mapping_size=%zu, errno=%d)", (void *) header, mapping_size, errno);
+    rb_bug("Failed to unmap miteruby mapping at %p (mapping_size=%zu, errno=%d)", ptr, size, errno);
   }
 
-  atomic_fetch_sub_explicit(&currently_allocated_bytes_stat, rounded_to_page_size(mapping_size), memory_order_relaxed);
+  atomic_fetch_sub_explicit(&currently_allocated_bytes_stat, rounded_to_page_size(size), memory_order_relaxed);
 }

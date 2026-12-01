@@ -48,7 +48,7 @@ typedef struct {
 
 static void *thread_contexts_alloc(size_t size) {
   if (size > MiB_AS_BYTES(16)) return NULL;
-  return miteruby_allocator_alloc(size, "serializer_thread_contexts");
+  return miteruby_allocator_alloc_raw(size, "serializer_thread_contexts");
 }
 
 #define NAME verstable_serializer_thread_contexts_map
@@ -59,6 +59,7 @@ static void *thread_contexts_alloc(size_t size) {
 #define MALLOC_FN thread_contexts_alloc
 #define FREE_FN miteruby_allocator_free_sized
 #include "hashtable/verstable.h"
+MITERUBY_VERSTABLE_ALLOCATED_BYTES(verstable_serializer_thread_contexts_map)
 
 enum fixed_strings {
   PPROF_STRING_EMPTY = 0,
@@ -151,9 +152,9 @@ typedef enum {
 
 typedef struct {
   // Storage and bookkeeping retained across serialization cycles.
-  uint8_t *uncompressed_serialization_buffer; // Up to 256 KiB
-  uint8_t *compressed_serialization_buffer; // Up to 10 MiB; replaced with an empty buffer after serialization
-  void *compression_workspace; // From zstd setup, ~1.3 MiB
+  miteruby_allocator_alloc_t uncompressed_serialization_buffer; // Up to 256 KiB
+  miteruby_allocator_alloc_t compressed_serialization_buffer; // Up to 10 MiB; replaced with an empty buffer after serialization
+  miteruby_allocator_alloc_t compression_workspace; // From zstd setup, ~1.3 MiB
   verstable_serializer_thread_contexts_map thread_contexts;
   native_filenames_cache native_filenames_cache;
 
@@ -161,7 +162,7 @@ typedef struct {
   long start_time_ns;
 
   // Per-profile state; function/location arrays and threads_set are released after preparation.
-  uint8_t *interned_events_queue;
+  miteruby_allocator_alloc_t interned_events_queue;
   size_t interned_events_pos;
   miteruby_mark_function_array_t mark_function_array;
   miteruby_location_array_t location_array;
@@ -202,7 +203,7 @@ static miteruby_serializer_exit_reason_t prepare_serialize_with_gvl(
 static void serializer_mark(void *data) {
   miteruby_serializer_persistent_state_t *state = data;
   const miteruby_mark_function_array_t *functions = &state->mark_function_array;
-  if (functions->count > 0) rb_gc_mark_locations((const VALUE *)functions->entries, (const VALUE *)&functions->entries[functions->count]);
+  if (functions->count > 0) rb_gc_mark_locations((const VALUE *)function_entries(functions), (const VALUE *)&function_entries(functions)[functions->count]);
   for (
     verstable_mark_threads_set_itr entry = verstable_mark_threads_set_first(&state->threads_set);
     !verstable_mark_threads_set_is_end(entry);
@@ -244,14 +245,14 @@ static void serializer_free(void *data) {
 
 static size_t serializer_size(const void *data) {
   const miteruby_serializer_persistent_state_t *state = data;
-  return state ? sizeof(miteruby_serializer_persistent_state_t) + miteruby_allocator_alloc_size(state->uncompressed_serialization_buffer) +
-    miteruby_allocator_alloc_size(state->compressed_serialization_buffer) +
-    miteruby_allocator_alloc_size(state->interned_events_queue) +
-    miteruby_allocator_alloc_size(state->mark_function_array.entries) +
-    miteruby_allocator_alloc_size(state->location_array.entries) +
-    miteruby_allocator_alloc_size(state->threads_set.buckets) +
-    miteruby_allocator_alloc_size(state->compression_workspace) +
-    miteruby_allocator_alloc_size(state->thread_contexts.buckets) : 0;
+  return state ? sizeof(miteruby_serializer_persistent_state_t) + state->uncompressed_serialization_buffer.size +
+    state->compressed_serialization_buffer.size +
+    state->interned_events_queue.size +
+    state->mark_function_array.entries.size +
+    state->location_array.entries.size +
+    verstable_mark_threads_set_allocated_bytes(state->threads_set) +
+    state->compression_workspace.size +
+    verstable_serializer_thread_contexts_map_allocated_bytes(state->thread_contexts) : 0;
 }
 
 static const rb_data_type_t serializer_type = {
@@ -297,7 +298,7 @@ MITERUBY_INTERNAL void miteruby_serializer_raise_if_failed(miteruby_serializer_e
 
 static miteruby_serializer_exit_reason_t initialize_compression(miteruby_serializer_persistent_state_t *state) {
   state->compression_context = ZSTD_initStaticCCtx(
-    state->compression_workspace, miteruby_allocator_alloc_size(state->compression_workspace)
+    state->compression_workspace.ptr, state->compression_workspace.size
   );
   if (state->compression_context == NULL) return MITERUBY_SERIALIZER_COMPRESSION_CONTEXT_INIT_ERROR;
   size_t result = ZSTD_initCStream(state->compression_context, COMPRESSION_LEVEL);
@@ -306,10 +307,10 @@ static miteruby_serializer_exit_reason_t initialize_compression(miteruby_seriali
 }
 
 static miteruby_serializer_exit_reason_t compress_buffer(miteruby_serializer_persistent_state_t *state, ZSTD_EndDirective end_op) {
-  ZSTD_inBuffer input = {.src = state->uncompressed_serialization_buffer, .size = state->stream.bytes_written};
+  ZSTD_inBuffer input = {.src = state->uncompressed_serialization_buffer.ptr, .size = state->stream.bytes_written};
   ZSTD_outBuffer output = {
-    .dst = state->compressed_serialization_buffer,
-    .size = miteruby_allocator_alloc_size(state->compressed_serialization_buffer),
+    .dst = state->compressed_serialization_buffer.ptr,
+    .size = state->compressed_serialization_buffer.size,
     .pos = state->compressed_serialization_size,
   };
   size_t result;
@@ -324,8 +325,8 @@ static miteruby_serializer_exit_reason_t compress_buffer(miteruby_serializer_per
 
 static miteruby_serializer_exit_reason_t flush_buffer(miteruby_serializer_persistent_state_t *state) {
   RETURN_IF_ERROR(compress_buffer(state, ZSTD_e_continue));
-  uint8_t *buffer = state->uncompressed_serialization_buffer;
-  state->stream = pb_ostream_from_buffer(buffer, miteruby_allocator_alloc_size(buffer));
+  miteruby_allocator_alloc_t buffer = state->uncompressed_serialization_buffer;
+  state->stream = pb_ostream_from_buffer(buffer.ptr, buffer.size);
   return MITERUBY_SERIALIZER_OK;
 }
 
@@ -336,8 +337,8 @@ static miteruby_serializer_exit_reason_t flush_if_needed(miteruby_serializer_per
 
 static void reset_compressed_buffer(miteruby_serializer_persistent_state_t *state) {
   state->compressed_serialization_size = 0;
-  uint8_t *buffer = miteruby_allocator_alloc(MAX_COMPRESSED_BUFFER_BYTES, "compressed_serialization_buffer");
-  if (buffer == NULL) rb_raise(rb_eRuntimeError, "Failed to allocate miteruby.compressed_serialization_buffer");
+  miteruby_allocator_alloc_t buffer = miteruby_allocator_alloc(MAX_COMPRESSED_BUFFER_BYTES, "compressed_serialization_buffer");
+  if (buffer.ptr == NULL) rb_raise(rb_eRuntimeError, "Failed to allocate miteruby.compressed_serialization_buffer");
   miteruby_allocator_free(state->compressed_serialization_buffer);
   state->compressed_serialization_buffer = buffer;
 }
@@ -350,7 +351,7 @@ static VALUE serializer_new(VALUE klass) {
   verstable_mark_threads_set_init(&state->threads_set);
 
   state->uncompressed_serialization_buffer = miteruby_allocator_alloc(MAX_UNCOMPRESSED_BUFFER_BYTES, "uncompressed_serialization_buffer");
-  if (state->uncompressed_serialization_buffer == NULL) {
+  if (state->uncompressed_serialization_buffer.ptr == NULL) {
     rb_raise(rb_eRuntimeError, "Failed to allocate miteruby.uncompressed_serialization_buffer");
   }
 
@@ -359,7 +360,7 @@ static VALUE serializer_new(VALUE klass) {
   size_t workspace_size = ZSTD_estimateCStreamSize(COMPRESSION_LEVEL);
   if (ZSTD_isError(workspace_size)) rb_raise(rb_eRuntimeError, "Failed to size zstd workspace");
   state->compression_workspace = miteruby_allocator_alloc(workspace_size, "serializer_zstd");
-  if (state->compression_workspace == NULL) rb_memerror();
+  if (state->compression_workspace.ptr == NULL) rb_memerror();
 
   state->start_time_ns = system_epoch_time_now_ns();
   state->finish_time_ns = state->start_time_ns;
@@ -569,7 +570,7 @@ static miteruby_serializer_exit_reason_t emit_sample_fragment(
 }
 
 MITERUBY_INTERNAL miteruby_serializer_exit_reason_t serializer_step1_serialize_with_gvl_with_consumer_lock(
-  VALUE serializer, uint8_t *interned_events_queue, size_t interned_events_pos,
+  VALUE serializer, miteruby_allocator_alloc_t interned_events_queue, size_t interned_events_pos,
   miteruby_mark_function_array_t *mark_function_array, miteruby_location_array_t *location_array,
   verstable_mark_threads_set *threads_set
 ) {
@@ -600,7 +601,7 @@ static VALUE prepare_serialize_body(VALUE args_pointer) {
   miteruby_serializer_persistent_state_t *state = args->state;
   state->compressed_serialization_size = 0;
   state->stream = pb_ostream_from_buffer(
-    state->uncompressed_serialization_buffer, miteruby_allocator_alloc_size(state->uncompressed_serialization_buffer)
+    state->uncompressed_serialization_buffer.ptr, state->uncompressed_serialization_buffer.size
   );
   args->exit_reason = prepare_serialize_with_gvl(state, &state->mark_function_array, &state->location_array, &state->threads_set);
   return Qnil;
@@ -613,7 +614,7 @@ static VALUE prepare_serialize_ensure(VALUE args_pointer) {
   state->status = args->exit_reason == MITERUBY_SERIALIZER_OK ? SERIALIZER_NO_GVL : SERIALIZER_EMPTY;
   if (state->status == SERIALIZER_EMPTY) {
     miteruby_allocator_free(state->interned_events_queue);
-    state->interned_events_queue = NULL;
+    state->interned_events_queue = (miteruby_allocator_alloc_t) {0};
   }
   return Qnil;
 }
@@ -686,7 +687,7 @@ static miteruby_serializer_exit_reason_t prepare_serialize_with_gvl(
   // TODO: Trim method name suffixes like stack collector
   char qualified_name[4096];
   for (size_t i = 0; i < mark_function_array->count; i++) {
-    miteruby_function_t function = mark_function_array->entries[i];
+    miteruby_function_t function = function_entries(mark_function_array)[i];
     // Upcall into Ruby: Class names, method names, method metadata
     ssize_t written = ddtrace_location_label(function.cme, function.iseq, qualified_name, sizeof(qualified_name));
     if (written > 0) {
@@ -719,8 +720,8 @@ static miteruby_serializer_exit_reason_t prepare_serialize_with_gvl(
 
   // 5. Emit FragmentLocation: From profile data (Requires GVL)
   for (size_t i = 0; i < location_array->count; i++) {
-    miteruby_location_t location = location_array->entries[i];
-    const rb_iseq_t *iseq = mark_function_array->entries[location.function_id.value].iseq;
+    miteruby_location_t location = location_entries(location_array)[i];
+    const rb_iseq_t *iseq = function_entries(mark_function_array)[location.function_id.value].iseq;
     // Upcall into Ruby: safe_rb_iseq_line_no -> Calculate line number
     int64_t line = location.bytecode_pos.value != UINT16_MAX ? safe_rb_iseq_line_no(iseq, location.bytecode_pos.value) : 0;
     RETURN_IF_ERROR(emit_location_fragment(stream, location_id_for(i), function_id_for(location.function_id.value), line));
@@ -740,7 +741,7 @@ MITERUBY_INTERNAL miteruby_serializer_exit_reason_t serializer_step3_serialize_n
 
   // Free and clear under the GVL so the size callback and fork cannot observe a dangling queue pointer.
   miteruby_allocator_free(state->interned_events_queue);
-  state->interned_events_queue = NULL;
+  state->interned_events_queue = (miteruby_allocator_alloc_t) {0};
 
   return args.exit_reason;
 }
@@ -768,7 +769,7 @@ static void *call_serialize_no_gvl(void *args_pointer) {
 
 static miteruby_serializer_exit_reason_t serialize_no_gvl(miteruby_serializer_persistent_state_t *state) {
   pb_ostream_t *stream = &state->stream;
-  uint8_t *interned_events_queue = state->interned_events_queue;
+  uint8_t *interned_events_queue = state->interned_events_queue.ptr;
   size_t interned_events_pos = state->interned_events_pos;
   size_t function_count = state->function_count;
   size_t thread_count = state->thread_count;
@@ -847,7 +848,7 @@ static VALUE native_serialize(DDTRACE_UNUSED VALUE klass, VALUE serializer) {
   ddog_Timespec profile_start = {.seconds = start_time_ns / SECONDS_AS_NS(1), .nanoseconds = start_time_ns % SECONDS_AS_NS(1)};
   ddog_Timespec profile_end = {.seconds = finish_time_ns / SECONDS_AS_NS(1), .nanoseconds = finish_time_ns % SECONDS_AS_NS(1)};
 
-  ddog_ByteSlice bytes = {.ptr = state->compressed_serialization_buffer, .len = state->compressed_serialization_size};
+  ddog_ByteSlice bytes = {.ptr = state->compressed_serialization_buffer.ptr, .len = state->compressed_serialization_size};
   ddog_prof_EncodedProfile_Result encoded = ddog_prof_EncodedProfile_from_bytes(bytes, profile_start, profile_end);
   if (encoded.tag == DDOG_PROF_ENCODED_PROFILE_RESULT_ERR_HANDLE_ENCODED_PROFILE) {
     raise_error(rb_eRuntimeError, "Failed to create encoded profile: %"PRIsVALUE, get_error_details_and_drop(&encoded.err));
@@ -867,7 +868,7 @@ static VALUE native_reset_after_fork(DDTRACE_UNUSED VALUE klass, VALUE serialize
   release_preparation_metadata(state);
   verstable_serializer_thread_contexts_map_clear(&state->thread_contexts);
   miteruby_allocator_free(state->interned_events_queue);
-  state->interned_events_queue = NULL;
+  state->interned_events_queue = (miteruby_allocator_alloc_t) {0};
   reset_compressed_buffer(state);
   state->start_time_ns = system_epoch_time_now_ns();
   state->finish_time_ns = state->start_time_ns;
