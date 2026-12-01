@@ -111,6 +111,8 @@ module Datadog
 
         def resolve_core_values: (String name, Array[StartupConfig::layer] layers) -> Hash[String, StartupConfig::resolved_source]?
 
+        def resolve_core_source: (String name, String | StartupConfig::wire_value value, String origin, ?config_id: String?) -> StartupConfig::resolved_source?
+
         def core_programmatic_string: (untyped value) -> String?
 
         def wire_compatible_string?: (String value) -> bool

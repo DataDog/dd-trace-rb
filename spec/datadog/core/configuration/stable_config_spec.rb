@@ -89,6 +89,109 @@ RSpec.describe Datadog::Core::Configuration::StableConfig do
     startup_config&.instance_variable_set(:@resolver, previous_resolver)
   end
 
+  it "resolves sampler numbers in source order after Ruby parses them" do
+    skip_if_libdatadog_not_supported
+    unless defined?(Datadog::Core::Configuration::CoreConfigResolver)
+      skip "requires a libdatadog build with the config-core feature"
+    end
+
+    config = Datadog::Core::Configuration
+    allow(described_class).to receive(:configuration).and_return({
+      local: {id: "sampler-local", config: {"DD_TRACE_SAMPLE_RATE" => "0.25tail"}},
+      fleet: {id: "sampler-fleet", config: {"OTEL_TRACES_SAMPLER" => "traceidratio"}},
+    })
+    events = []
+    logger = Datadog.logger
+    allow(logger).to receive(:warn).and_call_original
+    warning = "The value 'traceidratio' is not yet supported. 'parentbased_traceidratio' will be used instead."
+    allow(logger).to receive(:warn).with(warning).and_wrap_original do |log, message|
+      events << :sampler_warning
+      log.call(message)
+    end
+
+    allow_any_instance_of(config::CoreConfigResolver).to receive(:request).and_wrap_original do |request, payload|
+      response = request.call(payload)
+      value = JSON.parse(payload).dig("inputs", "layers", 0, "entries", 0)
+      if value && ["DD_TRACE_SAMPLE_RATE", "sampleRate"].include?(value["name"])
+        snapshot = JSON.parse(response)
+        expect(snapshot.fetch("status")).to eq("complete")
+        source = snapshot.fetch("sources").fetch(0)
+        expect(source.fetch("value")).to eq(value.fetch("value"))
+        events << [source.fetch("origin"), source.dig("value", "value"), source["config_id"]]
+      end
+      response
+    end
+
+    ClimateControl.modify("DD_TRACE_SAMPLE_RATE" => "0.5tail", "OTEL_TRACES_SAMPLER_ARG" => "0.75tail") do
+      sampling = config::Settings.new.tracing.sampling
+      expect(sampling.default_rate).to eq(0.75)
+      sampling.default_rate = 0.125
+      expect(sampling.default_rate).to eq(0.125)
+      sampling.default_rate = 1
+      expect(sampling.default_rate).to equal(1)
+      ratio = Rational(1, 3)
+      sampling.default_rate = ratio
+      expect(sampling.default_rate).to equal(ratio)
+      sampling.default_rate = Float::INFINITY
+      expect(sampling.default_rate).to eq(Float::INFINITY)
+      sampling.unset_option(:default_rate, precedence: config::Option::Precedence::PROGRAMMATIC)
+      expect(sampling.default_rate).to eq(0.75)
+    end
+
+    allow(described_class).to receive(:configuration).and_return({})
+    ClimateControl.modify("DD_TRACE_SAMPLE_RATE" => "1e1000") do
+      expect(config::Settings.new.tracing.sampling.default_rate).to eq(Float::INFINITY)
+    end
+
+    expect(events).to eq([
+      ["local_stable_config", 0.25, "sampler-local"],
+      ["env_var", 0.5, nil],
+      :sampler_warning,
+      ["fleet_stable_config", 0.75, "sampler-fleet"],
+      ["code", 0.125, nil],
+      ["code", 1, nil],
+    ])
+  end
+
+  it "keeps the Ruby sampler result and policy ID after a native rejection" do
+    skip_if_libdatadog_not_supported
+    unless defined?(Datadog::Core::Configuration::CoreConfigResolver)
+      skip "requires a libdatadog build with the config-core feature"
+    end
+
+    config = Datadog::Core::Configuration
+    allow(described_class).to receive(:configuration).and_return({
+      fleet: {id: "sampler-fleet", config: {"OTEL_TRACES_SAMPLER" => "traceidratio"}},
+    })
+    attempts = []
+    allow_any_instance_of(config::CoreConfigResolver).to receive(:request).and_wrap_original do |request, payload|
+      input = JSON.parse(payload).dig("inputs", "layers", 0, "entries", 0)
+      if input && input["name"] == "DD_TRACE_SAMPLE_RATE"
+        attempts << input
+        JSON.generate({"status" => "error"})
+      else
+        request.call(payload)
+      end
+    end
+    logger = Datadog.logger
+    allow(logger).to receive(:warn).and_call_original
+    warning = "The value 'traceidratio' is not yet supported. 'parentbased_traceidratio' will be used instead."
+
+    ClimateControl.modify("DD_TRACE_SAMPLE_RATE" => nil, "OTEL_TRACES_SAMPLER" => nil, "OTEL_TRACES_SAMPLER_ARG" => "0.625tail") do
+      sampling = config::Settings.new.tracing.sampling
+      expect(sampling.default_rate).to eq(0.625)
+      option = sampling.send(:resolve_option, :default_rate)
+      sources = []
+      option.each_value_by_precedence { |precedence, value, id| sources << [precedence, value, id] }
+      expect(sources).to include([config::Option::Precedence::FLEET_STABLE, 0.625, "sampler-fleet"])
+    end
+
+    expect(attempts).to eq([
+      {"name" => "DD_TRACE_SAMPLE_RATE", "value" => {"kind" => "number", "value" => 0.625}, "config_id" => "sampler-fleet"},
+    ])
+    expect(logger).to have_received(:warn).with(warning).once
+  end
+
   it "resolves real environment strings in the C locale without changing their encoding" do
     skip_if_libdatadog_not_supported
     unless defined?(Datadog::Core::Configuration::CoreConfigResolver)

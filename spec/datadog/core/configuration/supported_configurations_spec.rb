@@ -46,6 +46,7 @@ RSpec.describe "Supported configurations" do
       startup_options = LocalConfigMap.startup_options(json_data.fetch(:supportedConfigurations))
       expect(Datadog::Core::Configuration::STARTUP_BOOLEAN_OPTIONS).to eq(startup_options.fetch(:bool)), error_message
       expect(Datadog::Core::Configuration::STARTUP_INTEGER_OPTIONS).to eq(startup_options.fetch(:int)), error_message
+      expect(Datadog::Core::Configuration::STARTUP_FLOAT_OPTIONS).to eq(startup_options.fetch(:float)), error_message
       expect(Datadog::Core::Configuration::STARTUP_ARRAY_OPTIONS).to eq(startup_options.fetch(:array)), error_message
       expect(Datadog::Core::Configuration::STARTUP_MAP_OPTIONS).to eq(startup_options.fetch(:hash)), error_message
     end

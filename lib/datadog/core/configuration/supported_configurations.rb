@@ -661,6 +661,9 @@ module Datadog
          "OTEL_METRIC_EXPORT_INTERVAL" => nil,
          "OTEL_METRIC_EXPORT_TIMEOUT" => nil}.freeze
 
+      STARTUP_FLOAT_OPTIONS =
+        {"DD_TRACE_SAMPLE_RATE" => "sampleRate"}.freeze
+
       STARTUP_ARRAY_OPTIONS =
         {"DD_DYNAMIC_INSTRUMENTATION_REDACTED_IDENTIFIERS" => "dynamicInstrumentation.redactedIdentifiers",
          "DD_DYNAMIC_INSTRUMENTATION_REDACTED_TYPES" => nil,

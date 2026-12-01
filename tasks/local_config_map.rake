@@ -95,6 +95,9 @@ namespace :local_config_map do
               STARTUP_INTEGER_OPTIONS =
                 #{ConfigPrinter.pp(startup_option_names.fetch(:int))}.freeze
 
+              STARTUP_FLOAT_OPTIONS =
+                #{ConfigPrinter.pp(startup_option_names.fetch(:float))}.freeze
+
               STARTUP_ARRAY_OPTIONS =
                 #{ConfigPrinter.pp(startup_option_names.fetch(:array))}.freeze
 

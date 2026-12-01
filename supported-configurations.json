@@ -2399,6 +2399,7 @@
       {
         "version": "B",
         "type": "decimal",
+        "configurationNames": ["sampleRate", "ingestion.sampleRate"],
         "aliases": ["OTEL_TRACES_SAMPLER"],
         "default": null
       }

@@ -344,7 +344,7 @@ module Datadog
           validated = validate_type(value)
           if precedence.equal?(Precedence::PROGRAMMATIC)
             case validated
-            when String, TrueClass, FalseClass, Integer, Array, Hash
+            when String, TrueClass, FalseClass, Integer, Float, Array, Hash
               validated = resolve_core_programmatic_value(validated)
             end
           end
@@ -380,18 +380,21 @@ module Datadog
           env = definition.env
           return unless env
 
+          type = definition.type
           parser = definition.env_parser
-          if parser
+          if parser && type != :float
             return unless env == "DD_TAGS" && defined?(TAGS_ENVIRONMENT_PARSER) && parser.equal?(TAGS_ENVIRONMENT_PARSER)
           end
 
-          case definition.type
+          case type
           when :string
             env if CORE_SETTING_NAMES.key?(env) && definition.setter.equal?(OptionDefinition::IDENTITY)
           when :bool
             env if STARTUP_BOOLEAN_OPTIONS.key?(env)
           when :int
             env if STARTUP_INTEGER_OPTIONS.key?(env)
+          when :float
+            env if STARTUP_FLOAT_OPTIONS.key?(env)
           when :array
             env if STARTUP_ARRAY_OPTIONS.key?(env)
           when :hash
@@ -456,8 +459,13 @@ module Datadog
             name = definition.name.to_s
             encoded = {kind: "string", value: string} #: StartupConfig::wire_value
           when Integer
-            name = STARTUP_INTEGER_OPTIONS[env]
+            name = STARTUP_INTEGER_OPTIONS[env] || STARTUP_FLOAT_OPTIONS[env]
             return value unless name && value.bit_length <= 63
+
+            encoded = {kind: "number", value: value} #: StartupConfig::wire_value
+          when Float
+            name = STARTUP_FLOAT_OPTIONS[env]
+            return value unless name && value.finite?
 
             encoded = {kind: "number", value: value} #: StartupConfig::wire_value
           when Array
@@ -496,8 +504,7 @@ module Datadog
 
             encoded = {kind: "boolean", value: value} #: StartupConfig::wire_value
           end
-          layer = core_layer(Precedence::PROGRAMMATIC.origin, name, encoded)
-          resolved = resolve_core_values(name, [layer])&.[](layer[:origin])&.first
+          resolved = resolve_core_source(name, encoded, Precedence::PROGRAMMATIC.origin)&.first
           (resolved.nil? || resolved == comparable) ? value : resolved
         end
 
@@ -513,6 +520,11 @@ module Datadog
           sources = StartupConfig.resolve(layers)
           Datadog.config_init_logger.debug { "Unable to resolve #{name} with libdatadog startup config" } unless sources
           sources
+        end
+
+        def resolve_core_source(name, value, origin, config_id: nil)
+          layer = core_layer(origin, name, value, config_id: config_id)
+          resolve_core_values(name, [layer])&.[](origin)
         end
 
         def core_programmatic_string(value)
@@ -548,10 +560,18 @@ module Datadog
 
         def coerce_source_value(value, env, core_origin:, config_id: nil)
           type = definition.type
+          if core_origin && type == :float
+            parsed = coerce_env_variable(value)
+            return if parsed.nil?
+            return [parsed, config_id] unless parsed.is_a?(Float) && parsed.finite?
+
+            input = {kind: "number", value: parsed} #: StartupConfig::wire_value
+            return resolve_core_source(env, input, core_origin, config_id: config_id) || [parsed, config_id]
+          end
+
           collection = type == :array || type == :hash
           if core_origin && (!collection || value.encoding == ::Encoding::UTF_8) && wire_compatible_string?(value)
-            layer = core_layer(core_origin, env, value, config_id: config_id)
-            resolved = resolve_core_values(env, [layer])&.[](core_origin)
+            resolved = resolve_core_source(env, value, core_origin, config_id: config_id)
             return resolved if resolved
           end
 
