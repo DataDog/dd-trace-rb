@@ -184,6 +184,11 @@ void miteruby_raw_events_queue_close(miteruby_raw_events_queue_t *raw_events_que
 }
 */
 
+// The worker needs an exported reader; the consumer inlines the same body in the unity build.
+#ifdef __clang__
+  #pragma clang diagnostic push
+  #pragma clang diagnostic ignored "-Wstatic-in-inline"
+#endif
 extern inline __attribute__((always_inline)) miteruby_raw_events_queue_record_t miteruby_raw_events_queue_read(
   miteruby_raw_events_queue_t *raw_events_queue, atomic_bool *interrupted) {
   uint32_t read_position = raw_events_queue->next_read_position;
@@ -262,6 +267,10 @@ extern inline __attribute__((always_inline)) miteruby_raw_events_queue_record_t 
 #endif
   }
 }
+
+#ifdef __clang__
+  #pragma clang diagnostic pop
+#endif
 
 MITERUBY_INTERNAL void miteruby_raw_events_queue_visit(miteruby_raw_events_queue_t *raw_events_queue, miteruby_raw_events_queue_visitor_t visit, const sigset_t *signal_mask) {
   miteruby_raw_events_queue_producer_lock_mask(raw_events_queue, signal_mask);
