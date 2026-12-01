@@ -33,6 +33,7 @@ __extension__ typedef struct {
 _Static_assert(sizeof(miteruby_stack_dedup_id_t) == 4, "miteruby_stack_dedup_id_t must be 4 bytes");
 _Static_assert(offsetof(miteruby_stored_stack_t, ids) == 4, "miteruby_stored_stack_t IDs must start after a 4-byte prefix");
 _Static_assert(offsetof(miteruby_event_deduped_sample_t, stack.ids) == 40, "miteruby_event_deduped_sample_t IDs must start after a 40-byte prefix");
+_Static_assert(8 % _Alignof(miteruby_event_deduped_sample_t) == 0, "Queue offsets must preserve event alignment");
 _Static_assert(sizeof(miteruby_event_deduped_sample_t) == 40, "miteruby_event_deduped_sample_t must be 40 bytes");
 
 // When deduplicating stacks, we treat stacks with the same hash as identical.

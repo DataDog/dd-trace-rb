@@ -559,7 +559,7 @@ static miteruby_consumer_exit_reason_t buffer_event(const miteruby_event_header_
     if (!miteruby_stack_dedup_commit(consumer_state.interned_events_queue, result.ok.id, stack_hash, cursor)) return MITERUBY_CONSUMER_DEDUP_STORAGE_FULL;
   }
 
-  miteruby_event_deduped_sample_t *deduped = (miteruby_event_deduped_sample_t *)(consumer_state.interned_events_queue + consumer_state.interned_events_pos);
+  miteruby_event_deduped_sample_t *deduped = __builtin_assume_aligned(consumer_state.interned_events_queue + consumer_state.interned_events_pos, _Alignof(miteruby_event_deduped_sample_t));
   uint16_t size_bytes = deduped->header.size_bytes;
   deduped->header = *header;
   deduped->thread = event->thread;
