@@ -1,10 +1,16 @@
 # Building a memory-efficient streaming pprof encoder
 
 A basic exporter constructs one complete pprof `Profile`, encodes it into a
-large byte buffer, and compresses that buffer. The design in this guide instead
+large byte buffer, and compresses that buffer.
+This uses up a lot of memory, and can be quite inefficient cpu-wise.
+
+The design in this guide instead
 constructs small generated messages containing individual profile entries,
 encodes them consecutively into one compression stream, and releases each entry
-afterward. The result is an ordinary pprof that existing readers can decode.
+afterward.
+This results in an ordinary pprof that existing readers can decode, but
+at a dramatically lower cost for encoding: we do on-the-fly compression and
+avoid duplicating repeated stacks in memory.
 
 **Encoding one large Profile is equivalent to concatenating encodings of
 appropriately declared fragments of that same Profile.** The fragment fields
@@ -29,14 +35,14 @@ export(collection):
     return compress(uncompressed)
 ```
 
-The collection may already be compact. For example, many observations can share
-one stored stack trace or label set. The pprof representation shares individual locations and
-strings, but every sample still has its own sequence of location IDs and labels.
+This is a problem because if the same stack shows up with different labels,
+it needs to be repeated in the pprof output. This is one thing that other formats,
+notably the OpenTelemetry profiles format, improve on. So a "dumb" encoder will
+take this very same stack and have to create many copies of if it in memory prior to encoding.
+
 For `N` observations sharing a stack of depth `D`, materializing all generated
 samples expands that stack into `N × D` location IDs.
-(Or in less robotic AI terms: if the same stack shows up with different labels,
-it needs to be repeated in the pprof output. This is one thing that other formats,
-notably the OpenTelemetry profiles format, improve on.)
+
 The uncompressed output buffer adds another large allocation.
 
 Use this pipeline instead:
@@ -84,25 +90,28 @@ encode(Profile {
     string_table: ["", "cpu"]
 })
 
-encode(FragmentSample { sample: A })
-  || encode(FragmentSample { sample: B })
-  || encode(FragmentStringTable { string_table: [""] })
-  || encode(FragmentStringTable { string_table: ["cpu"] })
+encode(FragmentSample { sample: A }) +
+  encode(FragmentSample { sample: B }) +
+  encode(FragmentStringTable { string_table: [""] }) +
+  encode(FragmentStringTable { string_table: ["cpu"] })
 ```
 
 Here `FragmentSample.sample` has field number **2**, matching `Profile.sample`, and
 `FragmentStringTable.string_table` has field number **6**, matching `Profile.string_table`.
-Their payload types also match. `||` means concatenate the ordinary protobuf
-serialization of those helper messages. The decoder sees sample entries and
+Their payload types also match. `+` means concatenate the ordinary protobuf
+serialization of those fragment messages. The decoder sees sample entries and
 string-table entries belonging to a single `Profile`.
 
-The helpers are essential: serializing a bare `Sample` would leave out the
+The fragments are essential: serializing a bare `Sample` would leave out the
 surrounding `Profile.sample` field. Asking the existing encoder to serialize a
 `FragmentSample` supplies that surrounding field automatically.
 
 Use ordinary **raw message serialization**, not a "delimited message" API that
 prepends a whole-message length before each fragment. Nested message framing is
 still needed and is handled by the generated encoder.
+
+See https://protobuf.dev/programming-guides/encoding/#repeated for details of how
+protobuf encodes repeated elements.
 
 Different profile fields can appear out of numerical order. Samples can precede
 sample types, locations, and strings; the reader resolves references after
@@ -174,10 +183,10 @@ message FragmentProfile {
 ```
 
 Compile this file with the same protobuf toolchain as the standard schema.
-These helpers are internal to the producer: the receiver still uses the normal
+These fragments are internal to the producer: the receiver still uses the normal
 `Profile` declaration. Keep their field numbers and payload types in sync with
 that declaration. For additional metadata, copy the original field number,
-type, and appropriate presence/repetition behavior into a helper.
+type, and appropriate presence/repetition behavior into a fragment.
 
 The singular message field in each entry fragment represents one occurrence of
 a repeated `Profile` field. Proto3 message fields have presence: populate that
@@ -198,28 +207,17 @@ fields is appropriate only when the exporter does not need to emit them.
 empty value must be present in the serialized output. It must be the first
 *string-table entry*; other kinds of profile fields can be serialized before it.
 
+This is a pprof format rule (not a protobuf generic requirement). In pprof, the
+first string in the string table is always the empty string.
+
 A plain proto3 scalar string with implicit presence is unsuitable for this
-helper: an encoder normally omits its default empty value. This would silently
+fragment: an encoder normally omits its default empty value. This would silently
 remove index zero and shift every other string reference.
 
 The repeated string field preserves every element, including `""`. A fragment
 can contain one string or several consecutive strings; either way, preserve
 their index order. Verify the empty entry in serialized output rather than
 relying on the in-memory value alone.
-
-### An alternative without companion declarations
-
-You can also reuse the existing generated `Profile` with just one repeated
-entry populated. For example, serialize `Profile { sample: [A] }`, clear it,
-then serialize `Profile { sample: [B] }`. A one-element `string_table` containing
-`""` preserves the empty entry naturally.
-
-Both approaches reuse the existing encoder. Companion declarations make each
-fragment's purpose explicit and prevent unrelated fields from being populated.
-When reusing `Profile`, clear every previously populated field before the next
-fragment, especially metadata that must not be emitted repeatedly. Ensure the
-runtime does not retain previously added entries or grow an arena across the
-whole export. Never accumulate the entire profile in the helper.
 
 ## 4. Stream generated fragments and consume their inputs
 
@@ -250,7 +248,7 @@ Streaming also works when source storage is released in chunks or retained
 until the interval finishes; avoiding the complete generated `Profile` and
 uncompressed buffer does not depend on incremental source reclamation.
 
-```text
+```python
 export_owned(collection, sink):
     compressor = none
     scratch = none
