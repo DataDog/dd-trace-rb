@@ -1226,6 +1226,7 @@ void heap_recorder_testonly_reset_last_update(heap_recorder_t *heap_recorder) {
 
 void heap_recorder_testonly_benchmark_intern(heap_recorder_t *heap_recorder, ddog_CharSlice string, int times, bool use_all) {
   if (heap_recorder == NULL) raise_error(rb_eArgError, "heap profiling must be enabled");
+  if (times < 0) raise_error(rb_eArgError, "times must be non-negative");
   if (times > REUSABLE_FRAME_DETAILS_SIZE) raise_error(rb_eArgError, "times cannot be > than REUSABLE_FRAME_DETAILS_SIZE");
 
   if (use_all) {
