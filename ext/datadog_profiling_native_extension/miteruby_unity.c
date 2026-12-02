@@ -1,3 +1,6 @@
+#undef PB_ENABLE_MALLOC  // For pb.h, before any header can include it
+#define PB_BUFFER_ONLY 1 // For pb.h, before any header can include it
+
 // Ruby headers repeat some declarations. On Ruby 4.0, both headers below declare ruby_thread_has_gvl_p.
 // Include them here so the warning is active again when we compile the miteruby .c files.
 #pragma GCC diagnostic push
@@ -25,9 +28,6 @@
 #include "miteruby/stack_dedup.c"
 #include "miteruby/consumer.c"
 
-// nanopb settings tweaks need to come before the first nanopb include, including serializer.c otherwise they wouldn't be applied correctly
-#undef PB_ENABLE_MALLOC  // The profiler owns all allocations and only writes to memory buffers.
-#define PB_BUFFER_ONLY 1 // The profiler only writes to memory buffers.
 #include "miteruby/pprof/pb_common.c"
 #include "miteruby/pprof/pb_encode.c"
 #include "miteruby/pprof/pprof_fragments.pb.c"
@@ -35,3 +35,8 @@
 #include "miteruby/pprof/zstd.c" // Needs to come before serializer.c (serializer uses definitions from this file)
 
 #include "miteruby/serializer.c"
+
+_Static_assert(
+  _Generic(((pb_ostream_t *) 0)->callback, const int *: 1, default: 0),
+  "nanopb did not correctly pickup PB_BUFFER_ONLY=1"
+);
