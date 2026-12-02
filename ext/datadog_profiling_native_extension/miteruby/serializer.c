@@ -522,13 +522,17 @@ static uint8_t *encode_varint_field(uint8_t *dest DDTRACE_LIFETIMEBOUND, uint32_
   return encode_varint_inplace(dest, value);
 }
 
+static uint8_t *encode_int64_field(uint8_t *dest DDTRACE_LIFETIMEBOUND, uint32_t tag, int64_t value) {
+  return encode_varint_field(dest, tag, (uint64_t) value);
+}
+
 static miteruby_serializer_exit_reason_t emit_function_fragment(
   pb_ostream_t *stream, miteruby_pprof_fragment_function_function_t function
 ) {
   uint8_t bytes[MITERUBY_PPROF_FRAGMENT_FUNCTION_FUNCTION_SIZE];
   uint8_t *end = encode_varint_field(bytes, MITERUBY_PPROF_FRAGMENT_FUNCTION_FUNCTION_ID_TAG, function.id);
-  end = encode_varint_field(end, MITERUBY_PPROF_FRAGMENT_FUNCTION_FUNCTION_NAME_TAG, (uint64_t) function.name);
-  end = encode_varint_field(end, MITERUBY_PPROF_FRAGMENT_FUNCTION_FUNCTION_FILENAME_TAG, (uint64_t) function.filename);
+  end = encode_int64_field(end, MITERUBY_PPROF_FRAGMENT_FUNCTION_FUNCTION_NAME_TAG, function.name);
+  end = encode_int64_field(end, MITERUBY_PPROF_FRAGMENT_FUNCTION_FUNCTION_FILENAME_TAG, function.filename);
   if (!pb_encode_tag(stream, PB_WT_STRING, MITERUBY_PPROF_FRAGMENT_FUNCTION_FUNCTION_TAG) ||
       !pb_encode_string(stream, bytes, (size_t) (end - bytes))) return MITERUBY_SERIALIZER_FUNCTION_ENCODING_ERROR;
   return MITERUBY_SERIALIZER_OK;
@@ -539,7 +543,7 @@ static miteruby_serializer_exit_reason_t emit_location_fragment(
 ) {
   uint8_t line_bytes[MITERUBY_PPROF_FRAGMENT_LOCATION_LOCATION_LINE_SIZE];
   uint8_t *line_end = encode_varint_field(line_bytes, MITERUBY_PPROF_FRAGMENT_LOCATION_LOCATION_LINE_FUNCTION_ID_TAG, function_id);
-  line_end = encode_varint_field(line_end, MITERUBY_PPROF_FRAGMENT_LOCATION_LOCATION_LINE_LINE_TAG, (uint64_t) line);
+  line_end = encode_int64_field(line_end, MITERUBY_PPROF_FRAGMENT_LOCATION_LOCATION_LINE_LINE_TAG, line);
 
   uint8_t location_bytes[MITERUBY_PPROF_FRAGMENT_LOCATION_LOCATION_SIZE];
   uint8_t *after_id = encode_varint_field(location_bytes, MITERUBY_PPROF_FRAGMENT_LOCATION_LOCATION_ID_TAG, location_id);
@@ -570,9 +574,9 @@ static bool encode_sample(
   for (size_t i = 0; i < label_count; i++) {
     const miteruby_pprof_fragment_sample_sample_label_t *label = &labels[i];
     uint8_t bytes[MITERUBY_PPROF_FRAGMENT_SAMPLE_SAMPLE_LABEL_SIZE];
-    uint8_t *end = encode_varint_field(bytes, MITERUBY_PPROF_FRAGMENT_SAMPLE_SAMPLE_LABEL_KEY_TAG, label->key);
-    end = encode_varint_field(end, MITERUBY_PPROF_FRAGMENT_SAMPLE_SAMPLE_LABEL_STR_TAG, label->str);
-    end = encode_varint_field(end, MITERUBY_PPROF_FRAGMENT_SAMPLE_SAMPLE_LABEL_NUM_TAG, label->num);
+    uint8_t *end = encode_int64_field(bytes, MITERUBY_PPROF_FRAGMENT_SAMPLE_SAMPLE_LABEL_KEY_TAG, label->key);
+    end = encode_int64_field(end, MITERUBY_PPROF_FRAGMENT_SAMPLE_SAMPLE_LABEL_STR_TAG, label->str);
+    end = encode_int64_field(end, MITERUBY_PPROF_FRAGMENT_SAMPLE_SAMPLE_LABEL_NUM_TAG, label->num);
     if (!pb_encode_tag(stream, PB_WT_STRING, MITERUBY_PPROF_FRAGMENT_SAMPLE_SAMPLE_LABEL_TAG) ||
         !pb_encode_string(stream, bytes, (size_t) (end - bytes))) return false;
   }
