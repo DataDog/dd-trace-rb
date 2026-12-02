@@ -38,7 +38,7 @@ RSpec.describe Datadog::Core::Configuration::StableConfig do
     end
   end
 
-  it "reuses one native schema and restores earlier startup sources" do
+  it "reuses one native schema when startup sources need to be resolved again" do
     skip_if_libdatadog_not_supported
     unless defined?(Datadog::Core::Configuration::CoreConfigResolver)
       skip "requires a libdatadog build with the config-core feature"
@@ -49,22 +49,29 @@ RSpec.describe Datadog::Core::Configuration::StableConfig do
     startup_config = config::StartupConfig
     previous_resolver = startup_config.instance_variable_get(:@resolver)
     startup_config.instance_variable_set(:@resolver, nil)
+    allow(startup_config).to receive(:startup_sources).and_return(nil)
 
     allow(described_class).to receive(:configuration).and_return({
-      local: {id: "local-environment", config: {"DD_ENV" => "local"}},
-      fleet: {id: "fleet-environment", config: {"DD_ENV" => "fleet"}},
+      local: {id: "local-site", config: {"DD_SITE" => "local"}},
+      fleet: {id: "fleet-site", config: {"DD_SITE" => "fleet"}},
     })
     allow(Datadog::DATADOG_ENV).to receive(:[]).and_call_original
     process_value = "process".encode(Encoding::US_ASCII).freeze
-    allow(Datadog::DATADOG_ENV).to receive(:[]).with("DD_ENV").and_return(process_value)
+    allow(Datadog::DATADOG_ENV).to receive(:[]).with("DD_SITE").and_return(process_value)
     allow(Datadog::DATADOG_ENV).to receive(:[]).with("DD_VERSION").and_return("version")
 
     resolver = config::CoreConfigResolver.new
     allow(config::CoreConfigResolver).to receive(:new).and_return(resolver)
     operations = []
+    input_names = []
     source_policies = []
     allow(resolver).to receive(:request).and_wrap_original do |request, value|
-      operations << JSON.parse(value).fetch("operation")
+      payload = JSON.parse(value)
+      operations << payload.fetch("operation")
+      names = payload.fetch("inputs").fetch("layers").flat_map do |layer|
+        layer.fetch("entries").map { |entry| entry.fetch("name") }
+      end
+      input_names << names
       result = request.call(value)
       snapshot = JSON.parse(result)
       expect(snapshot.fetch("status")).to eq("complete")
@@ -73,18 +80,27 @@ RSpec.describe Datadog::Core::Configuration::StableConfig do
     end
 
     settings = config::Settings.new
-    expect(settings.env).to eq("fleet")
+    expect(settings.site).to eq("fleet")
     expect(settings.version).to eq("version")
+    settings.site = "code-site"
+    settings.tracing.client_ip.header_name = "x-client-ip"
+    expect(settings.site).to eq("code-site")
+    expect(settings.tracing.client_ip.header_name).to eq("x-client-ip")
     expect(config::CoreConfigResolver).to have_received(:new).once
-    expect(operations).to eq(["initialize", "resolve"])
+    expect(operations).to eq(["initialize", "resolve", "resolve", "resolve"])
+    expect(input_names).to contain_exactly(["DD_SITE", "DD_SITE", "DD_SITE"], ["DD_VERSION"], ["site"], ["clientIpHeader"])
     expect(source_policies).to contain_exactly(
-      [["local_stable_config", "local-environment"], ["env_var", nil], ["fleet_stable_config", "fleet-environment"]],
+      [["local_stable_config", "local-site"], ["env_var", nil], ["fleet_stable_config", "fleet-site"]],
       [["env_var", nil]],
+      [["code", nil]],
+      [["code", nil]],
     )
-    settings.unset_option(:env, precedence: config::Option::Precedence::FLEET_STABLE)
-    expect(settings.env).to equal(process_value)
-    settings.unset_option(:env, precedence: config::Option::Precedence::ENVIRONMENT)
-    expect(settings.env).to eq("local")
+    settings.unset_option(:site, precedence: config::Option::Precedence::PROGRAMMATIC)
+    expect(settings.site).to eq("fleet")
+    settings.unset_option(:site, precedence: config::Option::Precedence::FLEET_STABLE)
+    expect(settings.site).to equal(process_value)
+    settings.unset_option(:site, precedence: config::Option::Precedence::ENVIRONMENT)
+    expect(settings.site).to eq("local")
   ensure
     startup_config&.instance_variable_set(:@resolver, previous_resolver)
   end
@@ -282,6 +298,25 @@ RSpec.describe Datadog::Core::Configuration::StableConfig do
 
     _, stderr, status = Open3.capture3(
       {"LC_ALL" => "C", "DD_ENV" => "native-env", "DD_VERSION" => "native-release"},
+      RbConfig.ruby, "-Ilib", "-e", script,
+    )
+    expect(status).to be_success, stderr
+  end
+
+  it "recomputes environment tags after resetting settings" do
+    script = <<~RUBY
+      require "datadog"
+      settings = Datadog.configuration
+      abort "initial tags differ" unless settings.tags == {"team" => "apm", "env" => "first"}
+
+      ENV.delete("DD_ENV")
+      settings.reset!
+      abort "previous environment persisted" unless settings.env.nil?
+      abort "previous tags persisted" unless settings.tags == {"team" => "apm"}
+    RUBY
+
+    _, stderr, status = Open3.capture3(
+      {"DD_TAGS" => "team:apm", "DD_ENV" => "first", "DD_VERSION" => nil},
       RbConfig.ruby, "-Ilib", "-e", script,
     )
     expect(status).to be_success, stderr

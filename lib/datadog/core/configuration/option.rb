@@ -371,9 +371,6 @@ module Datadog
           set(default_value, precedence: Precedence::DEFAULT)
         end
 
-        CORE_SETTING_NAMES = {"DD_ENV" => :env, "DD_SERVICE" => :service, "DD_VERSION" => :version}.freeze
-        private_constant :CORE_SETTING_NAMES
-
         def core_environment_name
           return unless defined?(CoreConfigResolver)
 
@@ -388,7 +385,7 @@ module Datadog
 
           case type
           when :string
-            env if CORE_SETTING_NAMES.key?(env) && definition.setter.equal?(OptionDefinition::IDENTITY)
+            env if STARTUP_STRING_OPTIONS.key?(env) && definition.setter.equal?(OptionDefinition::IDENTITY)
           when :bool
             env if STARTUP_BOOLEAN_OPTIONS.key?(env)
           when :int
@@ -450,13 +447,13 @@ module Datadog
           comparable = value
           case value
           when String
-            return value unless CORE_SETTING_NAMES[env] == definition.name
+            name = STARTUP_STRING_OPTIONS[env]
+            return value unless name
 
             string = core_programmatic_string(value)
             return value unless string
 
             comparable = string
-            name = definition.name.to_s
             encoded = {kind: "string", value: string} #: StartupConfig::wire_value
           when Integer
             name = STARTUP_INTEGER_OPTIONS[env] || STARTUP_FLOAT_OPTIONS[env]

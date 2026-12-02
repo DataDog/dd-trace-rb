@@ -884,6 +884,7 @@
       {
         "version": "B",
         "type": "string",
+        "configurationNames": ["site"],
         "default": null
       }
     ],
@@ -1237,6 +1238,7 @@
       {
         "version": "B",
         "type": "string",
+        "configurationNames": ["clientIpHeader"],
         "default": null
       }
     ],

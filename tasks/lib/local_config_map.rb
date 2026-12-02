@@ -2,8 +2,8 @@
 
 module LocalConfigMap
   def self.startup_options(configurations)
-    options = {bool: {}, int: {}, float: {}, array: {}, hash: {}}
-    types = {"boolean" => :bool, "int" => :int, "decimal" => :float, "array" => :array}
+    options = {string: {}, bool: {}, int: {}, float: {}, array: {}, hash: {}}
+    types = {"string" => :string, "boolean" => :bool, "int" => :int, "decimal" => :float, "array" => :array}
 
     configurations.each do |name, definitions|
       next unless definitions.size == 1

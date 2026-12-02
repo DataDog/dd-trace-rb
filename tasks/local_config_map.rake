@@ -89,6 +89,9 @@ namespace :local_config_map do
               ALIAS_TO_CANONICAL =
                 #{ConfigPrinter.pp(alias_to_canonical)}.freeze
 
+              STARTUP_STRING_OPTIONS =
+                #{ConfigPrinter.pp(startup_option_names.fetch(:string))}.freeze
+
               STARTUP_BOOLEAN_OPTIONS =
                 #{ConfigPrinter.pp(startup_option_names.fetch(:bool))}.freeze
 
