@@ -45,10 +45,7 @@
     if (naming == NAMING_DISABLED) return;
 
     char mapping_name[80] = "miteruby.";
-    size_t prefix_size = sizeof("miteruby.") - 1;
-    size_t name_size = strnlen(name, sizeof(mapping_name) - prefix_size - 1);
-    memcpy(mapping_name + prefix_size, name, name_size);
-    mapping_name[prefix_size + name_size] = '\0';
+    strlcat(mapping_name, name, sizeof(mapping_name));
 
     int result = prctl(PR_SET_VMA, (unsigned long) PR_SET_VMA_ANON_NAME, allocation, mapping_size, mapping_name);
 
@@ -62,6 +59,7 @@
 typedef struct {
   char magic[8];
   uint64_t size;
+  uint8_t payload[];
 } allocation_header;
 
 __extension__ _Static_assert(sizeof(allocation_header) == 16, "Miteruby allocation header must be exactly 16 bytes");
@@ -113,7 +111,7 @@ void *miteruby_allocator_alloc(size_t size, const char *name) {
     try_naming_allocation(header, mapping_size, name);
   #endif
 
-  return header + 1; // Return pointer to memory just after the header
+  return header->payload;
 }
 
 size_t miteruby_allocator_alloc_size(const void *allocation) {
