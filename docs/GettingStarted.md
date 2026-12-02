@@ -2085,6 +2085,38 @@ end
 | `tag_body` | | `Bool` | Enable tagging of job message. `true` for on, `false` for off.                                                                                                              | `false`                                                           |
 | `on_error` | | `Proc` | Custom error handler invoked when a job raises an error. Provided `span` and `error` as arguments. Sets error on the span by default. Useful for ignoring transient errors. | `proc { \|span, error\| span.set_error(error) unless span.nil? }` |
 
+### StoreModel
+
+The StoreModel integration traces JSON decoding, JSON encoding, and dirty checking of `store_model` attributes. Each operation creates one span per attribute value, named after its `StoreModel::Model` class. Nested models and collection elements are included in the span of the outermost attribute.
+
+Spans are only created inside an existing trace, such as a Rails request or a background job.
+
+This integration is not enabled by [auto instrumentation](#rails-or-hanami-applications), because loading many records with StoreModel attributes can create a large number of spans. Enable it explicitly through `Datadog.configure`:
+
+```ruby
+require 'store_model'
+require 'datadog'
+
+Datadog.configure do |c|
+  c.tracing.instrument :store_model, **options
+end
+```
+
+`options` are the following keyword arguments:
+
+| Key       | Env Var                        | Type   | Description                                  | Default |
+| --------- | ------------------------------ | ------ | -------------------------------------------- | ------- |
+| `enabled` | `DD_TRACE_STORE_MODEL_ENABLED` | `Bool` | Whether the integration should create spans. | `true`  |
+
+The integration creates the following spans:
+
+| Span name                      | Created when                                                                         |
+| ------------------------------ | ------------------------------------------------------------------------------------ |
+| `store_model.deserialize`      | A value read from the database is converted into a model.                            |
+| `store_model.cast`             | A JSON string is assigned to an attribute.                                           |
+| `store_model.serialize`        | A model is converted to JSON to be written to the database.                          |
+| `store_model.changed_in_place` | Active Record checks whether an attribute changed, which decodes the original value. |
+
 ### Stripe
 
 The Stripe integration traces Stripe API requests.
