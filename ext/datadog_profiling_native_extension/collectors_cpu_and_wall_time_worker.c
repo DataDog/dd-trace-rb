@@ -968,6 +968,13 @@ static void sample_from_postponed_job(DDTRACE_UNUSED void *_unused) {
   }
 }
 
+static uint64_t sampling_elapsed_ns(long start_ns, long finish_ns) {
+  if (finish_ns < start_ns) {
+    raise_error(rb_eRuntimeError, "BUG: Unexpected wall time going backwards when tracking overhead");
+  }
+  return (uint64_t) (finish_ns - start_ns);
+}
+
 static VALUE rescued_sample_from_postponed_job(VALUE self_instance) {
   cpu_and_wall_time_worker_state *state;
   TypedData_Get_Struct(self_instance, cpu_and_wall_time_worker_state, &cpu_and_wall_time_worker_typed_data, state);
@@ -986,11 +993,7 @@ static VALUE rescued_sample_from_postponed_job(VALUE self_instance) {
 
   long wall_time_ns_after_sample = monotonic_wall_time_now_ns();
 
-  if (wall_time_ns_after_sample < wall_time_ns_before_sample) {
-    raise_error(rb_eRuntimeError, "BUG: Unexpected wall time going backwards when tracking overhead");
-  }
-
-  uint64_t sampling_time_ns = wall_time_ns_after_sample - wall_time_ns_before_sample;
+  uint64_t sampling_time_ns = sampling_elapsed_ns(wall_time_ns_before_sample, wall_time_ns_after_sample);
 
   state->stats.cpu_sampling_time_ns_min = uint64_min_of(sampling_time_ns, state->stats.cpu_sampling_time_ns_min);
   state->stats.cpu_sampling_time_ns_max = uint64_max_of(sampling_time_ns, state->stats.cpu_sampling_time_ns_max);
@@ -1816,11 +1819,7 @@ static VALUE _native_resume_signals(DDTRACE_UNUSED VALUE self) {
     thread_context_collector_sample_after_gvl_running(state->thread_context_collector_instance, rb_thread_current(), wall_time_ns_before_sample);
     long wall_time_ns_after_sample = monotonic_wall_time_now_ns();
 
-    if (wall_time_ns_after_sample < wall_time_ns_before_sample) {
-      raise_error(rb_eRuntimeError, "BUG: Unexpected wall time going backwards when tracking overhead");
-    }
-
-    uint64_t sampling_time_ns = wall_time_ns_after_sample - wall_time_ns_before_sample;
+    uint64_t sampling_time_ns = sampling_elapsed_ns(wall_time_ns_before_sample, wall_time_ns_after_sample);
 
     state->stats.gvl_sampling_time_ns_min = uint64_min_of(sampling_time_ns, state->stats.gvl_sampling_time_ns_min);
     state->stats.gvl_sampling_time_ns_max = uint64_max_of(sampling_time_ns, state->stats.gvl_sampling_time_ns_max);
