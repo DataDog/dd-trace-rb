@@ -720,7 +720,7 @@ int ddtrace_rb_profile_frames(VALUE thread, int start, int limit, frame_info *st
       }
 
       stack_buffer[i].as.ruby_frame.iseq = iseq;
-      stack_buffer[i].as.ruby_frame.caching_pc = (void *) pc;
+      stack_buffer[i].as.ruby_frame.caching_pc = pc;
       stack_buffer[i].cme = cme;
       stack_buffer[i].cached_name_len = 0;
 

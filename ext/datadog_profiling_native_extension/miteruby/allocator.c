@@ -121,7 +121,7 @@ size_t miteruby_allocator_alloc_size(const void *allocation) {
 
   const allocation_header *header = ((const allocation_header *)allocation) - 1;
   if (memcmp(header->magic, "MITERUBY", sizeof(header->magic)) != 0)
-    rb_bug("Invalid miteruby allocation header at %p", (void *) header);
+    rb_bug("Invalid miteruby allocation header at %p", (const void *) header);
 
   return header->size;
 }

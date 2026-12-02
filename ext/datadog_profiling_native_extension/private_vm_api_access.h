@@ -26,7 +26,7 @@ typedef struct {
   struct {
     struct {
       const rb_iseq_t* iseq; // Needs marking, kept alive by sampling_buffer
-      void *caching_pc; // For caching validation/invalidation only (does not need marking)
+      const void *caching_pc; // For caching validation/invalidation only (does not need marking)
       int line; // In miteruby mode: bytecode position, or -1 if unknown or unrepresentable.
     } ruby_frame;
   } as;
