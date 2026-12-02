@@ -69,7 +69,7 @@ __extension__ _Static_assert(sizeof(allocation_header) == 16, "Miteruby allocati
 static size_t system_page_size = 4096;
 static atomic_size_t currently_allocated_bytes_stat = 0;
 
-__attribute__((constructor)) static void initialize_system_page_size(void) {
+void miteruby_allocator_init(void) {
   // Use sysconf because getpagesize is a legacy API removed from POSIX.
   long page_size = sysconf(_SC_PAGESIZE);
   if (page_size > (long)system_page_size) {

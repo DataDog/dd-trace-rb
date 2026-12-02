@@ -223,6 +223,7 @@ int main(int argc, char **argv) {
   ruby_sysinit(&argc, &argv);
   RUBY_INIT_STACK;
   ruby_init();
+  miteruby_allocator_init();
   assert(miteruby_allocator_currently_allocated_bytes_stat() == 0);
   struct rlimit core_limit = {0, 0};
   assert(setrlimit(RLIMIT_CORE, &core_limit) == 0);
@@ -239,24 +240,24 @@ int main(int argc, char **argv) {
 
   sysconf_override = -1;
   system_page_size = 4096;
-  initialize_system_page_size();
+  miteruby_allocator_init();
   assert(system_page_size == 4096);
   test_allocation(1, 1);
   sysconf_override = 1024;
   system_page_size = 4096;
-  initialize_system_page_size();
+  miteruby_allocator_init();
   assert(system_page_size == 4096);
   test_allocation(4080, 1);
   test_allocation(4081, 2);
   sysconf_override = 16384;
   system_page_size = 4096;
-  initialize_system_page_size();
+  miteruby_allocator_init();
   assert(system_page_size == 16384);
   test_allocation(16368, 1);
   test_allocation(16369, 2);
   sysconf_override = 0;
   system_page_size = 4096;
-  initialize_system_page_size();
+  miteruby_allocator_init();
   assert(system_page_size == (size_t)page_size);
 
   errno = 0;

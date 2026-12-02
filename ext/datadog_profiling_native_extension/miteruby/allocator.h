@@ -15,6 +15,8 @@
 // Finally, we get accurate accounting of the memory we use: they show up independently in /proc/pid/maps and
 // even get tagged with the name of the allocation on most Linux setups.
 
+void miteruby_allocator_init(void);
+
 // Returns zero-initialized memory, directly backed by mmap (does not rely on libc malloc).
 // Guarantees 16-byte alignment (mmap guarantees it). types requiring stricter alignment are unsupported.
 //

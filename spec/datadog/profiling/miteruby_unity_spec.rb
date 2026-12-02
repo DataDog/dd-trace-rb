@@ -21,6 +21,7 @@ RSpec.describe "miteruby_unity.o" do
       miteruby_allocator_alloc_size
       miteruby_allocator_currently_allocated_bytes_stat
       miteruby_allocator_free
+      miteruby_allocator_init
       miteruby_consumer_consume_loop
       miteruby_consumer_init
       miteruby_consumer_prepare_serialize

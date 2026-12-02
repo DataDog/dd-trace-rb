@@ -175,6 +175,7 @@ int main(int argc, char **argv) {
   ruby_sysinit(&argc, &argv);
   RUBY_INIT_STACK;
   ruby_init();
+  miteruby_allocator_init();
 
   test_hits_and_misses();
   test_capacity();

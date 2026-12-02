@@ -776,6 +776,7 @@ int main(int argc, char **argv) {
   ruby_sysinit(&argc, &argv);
   RUBY_INIT_STACK;
   ruby_init();
+  miteruby_allocator_init();
   char program[] = "miteruby-serializer", disable[] = "--disable=gems,rubyopt", eval[] = "-e", script[] = "";
   char *ruby_args[] = {program, disable, eval, script};
   assert(ruby_exec_node(ruby_options(4, ruby_args)) == 0);

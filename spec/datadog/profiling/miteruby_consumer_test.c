@@ -1191,6 +1191,7 @@ int main(int argc, char **argv) {
   ruby_sysinit(&argc, &argv);
   RUBY_INIT_STACK;
   ruby_init();
+  miteruby_allocator_init();
   setup_signal_handler_init(rb_module_new());
   test_raw_events_queue_internal_error();
   initialize_consumer(Qnil);

@@ -7,6 +7,7 @@
 
 #include "clock_id.h"
 #include "helpers.h"
+#include "miteruby/allocator.h"
 #include "private_vm_api_access.h"
 #include "datadog_ruby_common.h"
 #include "ruby_helpers.h"
@@ -63,6 +64,7 @@ void DDTRACE_EXPORT Init_datadog_profiling_native_extension(void) {
   VALUE datadog_module = rb_define_module("Datadog");
 
   // MUST be called before all other initialization
+  miteruby_allocator_init();
   datadog_ruby_common_init();
 
   VALUE profiling_module = rb_define_module_under(datadog_module, "Profiling");
