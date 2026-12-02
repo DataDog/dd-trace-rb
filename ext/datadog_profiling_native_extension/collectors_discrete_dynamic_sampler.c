@@ -165,12 +165,13 @@ void discrete_dynamic_sampler_readjust(discrete_dynamic_sampler *sampler, long n
       avg_sampling_time_in_window_ns = sampler->max_sampling_time_ns;
       sampler->sampling_time_clamps++;
     }
-    sampler->sampling_time_ns = ewma_adj_window(
+    double smoothed_sampling_time_ns = ewma_adj_window(
       avg_sampling_time_in_window_ns,
       sampler->sampling_time_ns,
       this_window_time_ns,
       first_readjustment
     );
+    sampler->sampling_time_ns = (long) smoothed_sampling_time_ns;
   }
 
   // Are we meeting our target in practice? If we're consistently overshooting our estimate due to non-uniform allocation patterns lets
@@ -178,7 +179,7 @@ void discrete_dynamic_sampler_readjust(discrete_dynamic_sampler *sampler, long n
   // NOTE: Updating this even when no samples occur is a conscious choice which enables us to cooldown extreme adjustments over time.
   //       If we didn't do this, whenever a big spike caused target_overhead_adjustment to equal target_overhead, we'd get stuck
   //       in a "probability = 0" state.
-  long this_window_sampling_target_time_ns = this_window_time_ns * (sampler->target_overhead / 100.);
+  long this_window_sampling_target_time_ns = (long) (this_window_time_ns * (sampler->target_overhead / 100.));
   // Overshoot by definition is always >= 0. < 0 would be undershooting!
   long this_window_sampling_overshoot_time_ns = long_max_of(0, sampler->sampling_time_since_last_readjustment_ns - this_window_sampling_target_time_ns);
   // Our overhead adjustment should always be between [-target_overhead, 0]. Higher adjustments would lead to negative overhead targets
@@ -261,7 +262,7 @@ void discrete_dynamic_sampler_readjust(discrete_dynamic_sampler *sampler, long n
   double sampling_interval = sampler->sampling_probability == 0 ? 0 : ceil(1.0 / sampler->sampling_probability);
   // NOTE: We use UINT32_MAX instead of ULONG_MAX here to avoid clang warnings; in practice, we shouldn't ever hit
   // such high sampling intervals.
-  sampler->sampling_interval = sampling_interval > UINT32_MAX ? 0 : sampling_interval;
+  sampler->sampling_interval = sampling_interval > UINT32_MAX ? 0 : (unsigned long) sampling_interval;
 
   #ifdef DD_DEBUG
     double allocs_in_60s = sampler->events_per_ns * 1e9 * 60;
