@@ -2138,7 +2138,8 @@ static otel_span otel_span_from(VALUE otel_context, VALUE otel_current_span_key)
 static uint64_t otel_span_id_to_uint(VALUE otel_span_id) {
   if (!RB_TYPE_P(otel_span_id, T_STRING) || RSTRING_LEN(otel_span_id) != 8) { return 0; }
 
-  unsigned char *span_bytes = (unsigned char*) StringValuePtr(otel_span_id);
+  unsigned char span_bytes[8];
+  memcpy(span_bytes, StringValuePtr(otel_span_id), sizeof(span_bytes));
 
   return \
     ((uint64_t)span_bytes[0] << 56) |
