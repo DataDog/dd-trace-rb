@@ -16,7 +16,7 @@
 // NOTE: This is our main strategy to deal with timing hiccups such as those that can be caused by
 //       suspensions, system overloads and other things that could lead to arbitrarily big sampling
 //       time measurements.
-#define MAX_ALLOWED_SAMPLING_NS(target_overhead) (long) (ADJUSTMENT_WINDOW_NS * target_overhead / 100.)
+#define MAX_ALLOWED_SAMPLING_NS(target_overhead) (unsigned long) (ADJUSTMENT_WINDOW_NS * target_overhead / 100.)
 
 #define EMA_SMOOTHING_FACTOR 0.6
 
@@ -157,7 +157,7 @@ void discrete_dynamic_sampler_readjust(discrete_dynamic_sampler *sampler, long n
     // We can only update sampling-related stats if we actually sampled on the last window...
 
     // Lets update our average sampling time per event
-    long avg_sampling_time_in_window_ns = sampler->samples_since_last_readjustment == 0 ? 0 : sampler->sampling_time_since_last_readjustment_ns / sampler->samples_since_last_readjustment;
+    unsigned long avg_sampling_time_in_window_ns = sampler->sampling_time_since_last_readjustment_ns / sampler->samples_since_last_readjustment;
     if (avg_sampling_time_in_window_ns > sampler->max_sampling_time_ns) {
       // If the average sampling time in the previous window was deemed unacceptable, clamp it to the
       // maximum acceptable value and register this operation in our counter.
@@ -318,7 +318,7 @@ VALUE discrete_dynamic_sampler_state_snapshot(discrete_dynamic_sampler *sampler)
     ID2SYM(rb_intern("sampling_probability")),            /* => */ DBL2NUM(sampler->sampling_probability * 100),
     ID2SYM(rb_intern("events_since_last_readjustment")),  /* => */ ULONG2NUM(sampler->events_since_last_readjustment),
     ID2SYM(rb_intern("samples_since_last_readjustment")), /* => */ ULONG2NUM(sampler->samples_since_last_readjustment),
-    ID2SYM(rb_intern("max_sampling_time_ns")),            /* => */ LONG2NUM(sampler->max_sampling_time_ns),
+    ID2SYM(rb_intern("max_sampling_time_ns")),            /* => */ ULONG2NUM(sampler->max_sampling_time_ns),
     ID2SYM(rb_intern("sampling_time_clamps")),            /* => */ ULONG2NUM(sampler->sampling_time_clamps),
   };
   VALUE hash = rb_hash_new();

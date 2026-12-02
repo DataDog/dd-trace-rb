@@ -36,7 +36,7 @@ typedef struct {
   // NOTE: A value of 0 works as +inf, effectively disabling sampling (to align with probability=0)
   unsigned long sampling_interval;
   // Max allowed value for an individual sampling time measurement.
-  long max_sampling_time_ns;
+  unsigned long max_sampling_time_ns;
 
   // -- Sampling State --
   // How many events have we seen since we last decided to sample.
