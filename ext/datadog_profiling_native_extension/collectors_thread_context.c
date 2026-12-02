@@ -1235,27 +1235,6 @@ static void on_thread_begin_event(VALUE tracepoint_data, DDTRACE_UNUSED void *un
   get_or_create_context_for(thread, monotonic_wall_time_now_ns());
 }
 
-#define LOGGING_GEM_PATH "/lib/logging/diagnostic_context.rb"
-
-// The `logging` gem monkey patches thread creation, which makes the `invoke_location_for` useless, since every thread
-// will point to the `logging` gem. When that happens, we avoid using the invoke location.
-//
-// TODO: This approach is a bit brittle, since it matches on the specific gem path, and only works for the `logging`
-// gem.
-// In the future we should probably explore a more generic fix (e.g. using Thread.method(:new).source_location or
-// something like that to detect redefinition of the `Thread` methods). One difficulty of doing it is that we need
-// to either run Ruby code during sampling (not great), or otherwise use some of the VM private APIs to detect this.
-//
-static bool is_logging_gem_monkey_patch(VALUE invoke_file_location) {
-  unsigned long logging_gem_path_len = strlen(LOGGING_GEM_PATH);
-  char *invoke_file = StringValueCStr(invoke_file_location);
-  unsigned long invoke_file_len = strlen(invoke_file);
-
-  if (invoke_file_len < logging_gem_path_len) return false;
-
-  return strncmp(invoke_file + invoke_file_len - logging_gem_path_len, LOGGING_GEM_PATH, logging_gem_path_len) == 0;
-}
-
 static void initialize_context(VALUE thread, per_thread_context *thread_context, long current_monotonic_wall_time_ns) {
   // We always create per_thread_context's with latest_max_frames; that value is kept in sync with the
   // active profiler's max_frames by the global reset that runs when profiling starts
@@ -1268,12 +1247,13 @@ static void initialize_context(VALUE thread, per_thread_context *thread_context,
   int invoke_line_location;
   VALUE invoke_file_location = invoke_location_for(thread, &invoke_line_location);
   if (invoke_file_location != Qnil) {
-    if (!is_logging_gem_monkey_patch(invoke_file_location)) {
+    const char *path = StringValueCStr(invoke_file_location);
+    if (!is_logging_gem_monkey_patch(path)) {
       snprintf(
         thread_context->thread_invoke_location,
         THREAD_INVOKE_LOCATION_LIMIT_CHARS,
         "%s:%d",
-        StringValueCStr(invoke_file_location),
+        path,
         invoke_line_location
       );
     } else {

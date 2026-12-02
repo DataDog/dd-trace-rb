@@ -2,6 +2,7 @@
 #include <ruby/thread.h>
 
 #include "ruby_helpers.h"
+#include "helpers.h"
 #include "private_vm_api_access.h"
 #include "extconf.h"
 
@@ -184,4 +185,17 @@ VALUE ruby_safe_inspect(VALUE obj) {
   if (rb_respond_to(obj, to_s_id))    return rb_sprintf("%"PRIsVALUE, obj);
 
   return rb_str_new_cstr("(Not inspectable)");
+}
+
+// The `logging` gem monkey patches thread creation, which makes the `invoke_location_for` useless, since every thread
+// will point to the `logging` gem. When that happens, we avoid using the invoke location.
+//
+// TODO: This approach is a bit brittle, since it matches on the specific gem path, and only works for the `logging`
+// gem.
+// In the future we should probably explore a more generic fix (e.g. using Thread.method(:new).source_location or
+// something like that to detect redefinition of the `Thread` methods). One difficulty of doing it is that we need
+// to either run Ruby code during sampling (not great), or otherwise use some of the VM private APIs to detect this.
+//
+bool is_logging_gem_monkey_patch(const char *path) {
+  return string_ends_with(path, strlen(path), "/lib/logging/diagnostic_context.rb");
 }

@@ -9,6 +9,7 @@
 #include "../helpers.h"
 #include "../private_vm_api_access.h"
 #include "../native_filenames.h"
+#include "../ruby_helpers.h"
 #include "../time_helpers.h"
 
 #include <ruby/thread.h>
@@ -485,9 +486,7 @@ static miteruby_serializer_exit_reason_t emit_thread_name(pb_ostream_t *stream, 
       fallback = fixed_string_values[PPROF_STRING_UNNAMED_NATIVE_THREAD];
     } else {
       const char *path = StringValueCStr(filename);
-      const char *logging_path = "/lib/logging/diagnostic_context.rb";
-      size_t path_length = strlen(path), logging_path_length = strlen(logging_path);
-      if (path_length >= logging_path_length && strcmp(path + path_length - logging_path_length, logging_path) == 0) {
+      if (is_logging_gem_monkey_patch(path)) {
         fallback = fixed_string_values[PPROF_STRING_UNNAMED_THREAD];
       } else {
         snprintf(invoke_location, sizeof(invoke_location), "%s:%d", path, line);

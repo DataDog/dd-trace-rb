@@ -138,3 +138,5 @@ VALUE ruby_safe_inspect(VALUE obj);
 // You probably want ruby_safe_inspect instead; this is a lower-level dependency
 // of it, that's being exposed here just to facilitate testing.
 const char* safe_object_info(VALUE obj);
+
+bool is_logging_gem_monkey_patch(const char *path);

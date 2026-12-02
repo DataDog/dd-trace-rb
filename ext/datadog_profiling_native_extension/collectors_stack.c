@@ -7,6 +7,7 @@
 #include "ruby_helpers.h"
 #include "stack_recorder.h"
 #include "collectors_stack.h"
+#include "helpers.h"
 
 // An estimation of how much bytes we need on average for qualified method names.
 // This is an "average" and not a "max" because frames can use more than that,
@@ -527,7 +528,7 @@ static void maybe_trim_template_random_ids(
   char *scratch_name
 ) {
   // Check filename doesn't end with ".rb"; templates are usually along the lines of .html.erb/.html.haml/...
-  if (filename.len < 3 || memcmp(filename.ptr + filename.len - 3, ".rb", 3) == 0) return;
+  if (filename.len < 3 || string_ends_with(filename.ptr, filename.len, ".rb")) return;
 
   if (frame_name->len > 1024) return;
   if (frame_name->len == 0) return;
@@ -539,19 +540,20 @@ static void maybe_trim_template_random_ids(
   bool has_block_suffix =
     scratch_name != NULL &&
     len > block_suffix_len &&
-    memcmp(frame_name->ptr + len - block_suffix_len, block_suffix, block_suffix_len) == 0;
+    string_ends_with(frame_name->ptr, len, block_suffix);
   if (has_block_suffix) len -= block_suffix_len;
 
   int pos = ((int) len) - 1;
 
   // Let's match on something__number_number:
   // Find start of id suffix from the end...
-  if (frame_name->ptr[pos] < '0' || frame_name->ptr[pos] > '9') return;
+  if (!ISDIGIT(frame_name->ptr[pos])) return;
 
   // ...now match a bunch of numbers and interspersed underscores
   for (int underscores = 0; pos >= 0 && underscores < 2; pos--) {
-    if (frame_name->ptr[pos] == '_') underscores++;
-    else if (frame_name->ptr[pos] < '0' || frame_name->ptr[pos] > '9') return;
+    char c = frame_name->ptr[pos];
+    if (c == '_') underscores++;
+    else if (!ISDIGIT(c)) return;
   }
 
   // Make sure there's something left before the underscores (hence the <= instead of <) + match the last underscore

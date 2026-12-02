@@ -1,6 +1,8 @@
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
+#include <string.h>
 
 // Use this on a parameter when the function returns a pointer into the storage it was given.
 #ifdef __clang__
@@ -23,3 +25,9 @@ static inline long long_max_of(long a, long b) { return a > b ? a : b; }
 static inline long long_min_of(long a, long b) { return a > b ? b : a; }
 static inline double double_max_of(double a, double b) { return a > b ? a : b; }
 static inline double double_min_of(double a, double b) { return a > b ? b : a; }
+
+static inline bool string_ends_with(const char *string, size_t length, const char *suffix) {
+  size_t suffix_length = strlen(suffix);
+  if (suffix_length == 0) return true;
+  return length >= suffix_length && memcmp(string + (length - suffix_length), suffix, suffix_length) == 0;
+}
