@@ -1158,14 +1158,14 @@ static ssize_t rb_gen_method_name(VALUE owner, VALUE method_name, char *buf, siz
     return ONLY_METHOD_NAME;
   }
 
-  size_t mod_name_len = RSTRING_LEN(mod_name);
-  size_t method_name_len = RSTRING_LEN(method_name);
+  size_t mod_name_len = (size_t) RSTRING_LEN(mod_name);
+  size_t method_name_len = (size_t) RSTRING_LEN(method_name);
   size_t total = mod_name_len + 1 + method_name_len;
   if (total <= buf_size) {
     memcpy(buf, RSTRING_PTR(mod_name), mod_name_len);
     buf[mod_name_len] = separator;
     memcpy(buf + mod_name_len + 1, RSTRING_PTR(method_name), method_name_len);
-    return total;
+    return (ssize_t) total;
   } else {
     return BUFFER_OUT_OF_SPACE;
   }

@@ -54,7 +54,7 @@ void http_transport_init(VALUE profiling_module) {
 
 static inline ddog_ByteSlice byte_slice_from_ruby_string(VALUE string) {
   ENFORCE_TYPE(string, T_STRING);
-  ddog_ByteSlice byte_slice = {.ptr = (uint8_t *) StringValuePtr(string), .len = RSTRING_LEN(string)};
+  ddog_ByteSlice byte_slice = {.ptr = (uint8_t *) StringValuePtr(string), .len = (size_t) RSTRING_LEN(string)};
   return byte_slice;
 }
 

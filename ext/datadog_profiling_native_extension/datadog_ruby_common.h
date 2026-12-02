@@ -74,7 +74,7 @@ VALUE datadog_gem_version(void);
 
 static inline ddog_CharSlice char_slice_from_ruby_string(VALUE string) {
   ENFORCE_TYPE(string, T_STRING);
-  ddog_CharSlice char_slice = {.ptr = RSTRING_PTR(string), .len = RSTRING_LEN(string)};
+  ddog_CharSlice char_slice = {.ptr = RSTRING_PTR(string), .len = (size_t) RSTRING_LEN(string)};
   return char_slice;
 }
 
@@ -90,7 +90,7 @@ ddog_Vec_Tag convert_tags(VALUE tags_as_array);
 
 static inline VALUE ruby_string_from_error(const ddog_Error *error) {
   ddog_CharSlice char_slice = ddog_Error_message(error);
-  return rb_str_new(char_slice.ptr, char_slice.len);
+  return rb_str_new(char_slice.ptr, (long) char_slice.len);
 }
 
 static inline VALUE get_error_details_and_drop(ddog_Error *error) {

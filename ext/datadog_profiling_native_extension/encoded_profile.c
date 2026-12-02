@@ -83,7 +83,7 @@ static void encoded_profile_typed_data_free(void *state_ptr) {
 
 static VALUE _native_bytes(VALUE self) {
   ddog_ByteSlice bytes = get_bytes(internal_to_ddog_prof_EncodedProfile(self));
-  return rb_str_new((const char *) bytes.ptr, bytes.len);
+  return rb_str_new((const char *) bytes.ptr, (long) bytes.len);
 }
 
 VALUE enforce_encoded_profile_instance(VALUE object) {

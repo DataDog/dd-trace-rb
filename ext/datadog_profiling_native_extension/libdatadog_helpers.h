@@ -6,7 +6,7 @@
 ddog_Timespec ddog_timespec_from_epoch_ns(int64_t ns);
 
 static inline VALUE ruby_string_from_vec_u8(ddog_Vec_U8 string) {
-  return rb_str_new((const char *) string.ptr, string.len);
+  return rb_str_new((const char *) string.ptr, (long) string.len);
 }
 
 // Used for pretty printing this Ruby enum. Returns "T_UNKNOWN_OR_MISSING_RUBY_VALUE_TYPE_ENTRY" for unknown elements.

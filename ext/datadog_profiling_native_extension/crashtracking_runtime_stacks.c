@@ -107,7 +107,7 @@ static ddog_CharSlice safe_string_value(VALUE str) {
   const char *ptr = RSTRING_PTR(str);
   if (!ptr) return DDOG_CHARSLICE_C("<null>");
 
-  if (!is_pointer_readable(ptr, len > 0 ? len : 1)) return DDOG_CHARSLICE_C("<unreadable>");
+  if (!is_pointer_readable(ptr, len > 0 ? (size_t)len : 1)) return DDOG_CHARSLICE_C("<unreadable>");
 
   return (ddog_CharSlice){.ptr = ptr, .len = (size_t)len};
 }
