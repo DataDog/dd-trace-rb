@@ -76,8 +76,9 @@ void discrete_dynamic_sampler_before_sample(discrete_dynamic_sampler *sampler, l
 }
 
 // NOTE: See header for an explanation of when this should get used
-long discrete_dynamic_sampler_after_sample(discrete_dynamic_sampler *sampler, long now_ns) {
-  long last_sampling_time_ns = sampler->sample_start_time_ns == 0 ? 0 : long_max_of(0, now_ns - sampler->sample_start_time_ns);
+unsigned long discrete_dynamic_sampler_after_sample(discrete_dynamic_sampler *sampler, long now_ns) {
+  unsigned long last_sampling_time_ns = sampler->sample_start_time_ns == 0 ? 0 :
+    (unsigned long) long_max_of(0, now_ns - sampler->sample_start_time_ns);
   sampler->samples_since_last_readjustment++;
   sampler->sampling_time_since_last_readjustment_ns += last_sampling_time_ns;
   sampler->events_since_last_sample = 0;
@@ -436,7 +437,7 @@ VALUE _native_after_sample(VALUE self, VALUE now_ns) {
   sampler_state *state;
   TypedData_Get_Struct(self, sampler_state, &sampler_typed_data, state);
 
-  return LONG2NUM(discrete_dynamic_sampler_after_sample(&state->sampler, NUM2LONG(now_ns)));
+  return ULONG2NUM(discrete_dynamic_sampler_after_sample(&state->sampler, NUM2LONG(now_ns)));
 }
 
 VALUE _native_state_snapshot(VALUE self) {

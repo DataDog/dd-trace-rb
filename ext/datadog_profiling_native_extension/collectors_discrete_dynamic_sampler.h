@@ -117,7 +117,7 @@ void discrete_dynamic_sampler_readjust(discrete_dynamic_sampler *sampler, long n
 // Signal the end of a sampling operation.
 //
 // @return Sampling time in nanoseconds for the sample operation we just finished.
-long discrete_dynamic_sampler_after_sample(discrete_dynamic_sampler *sampler, long now_ns);
+unsigned long discrete_dynamic_sampler_after_sample(discrete_dynamic_sampler *sampler, long now_ns);
 
 // Retrieve the current sampling probability ([0.0, 100.0]) being applied by this sampler.
 double discrete_dynamic_sampler_probability(discrete_dynamic_sampler *sampler);
