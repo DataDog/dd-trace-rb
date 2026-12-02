@@ -132,6 +132,11 @@ if have_macro("__clang__")
   # We use PRIsVALUE to print Ruby objects. Clang reads it as a signed integer format
   # and warns whenever we pass the unsigned VALUE that Ruby expects.
   append_cflags "-Wno-format-signedness"
+
+  # Clang warns about ordinary C array indexing, even in loops bounded by the array length.
+  # We fixed the cases where the warning helped simplify the code. For many of the remaining
+  # cases, wrapping a simple array access would make the bounds harder to see.
+  append_cflags "-Wno-unsafe-buffer-usage"
 end
 
 # If we forget to include a Ruby header, the function call may still appear to work, but then
