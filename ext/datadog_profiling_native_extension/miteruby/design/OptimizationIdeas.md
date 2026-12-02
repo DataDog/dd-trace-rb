@@ -63,6 +63,21 @@ to get whatever's new/missing).
 The trade-off of enabling such "no-GVL" serialization is increased memory usage: we'd be copying a lot of
 strings that already live inside the Ruby heap. So it's a bit unclear how worth it is the trade-off.
 
+## Encode repeated sample labels once per thread per export
+
+When a thread appears in many samples, we repeatedly encode the same pprof labels. We tried encoding the thread ID,
+thread name, state and miteruby marker once per thread, then copying those bytes into each sample and encoding its
+timestamp separately. The bytes are only reusable within one export because the next profile can assign different
+string table IDs.
+
+This saved about 12–14% of export CPU on Ruby timeline and GC profile replays. With one sample per thread there
+was nothing to reuse, and the extra preparation under the GVL made export about 4% slower with GCC.
+
+Worth revisiting once miteruby supports the same sample labels as the existing profiler. For example, the prototype
+could cache state because every sample said “had cpu”. Once we distinguish CPU time from time spent waiting, the
+same thread can have different states in consecutive samples. At that point we can check which labels are still
+stable per thread and measure how much caching those buys us.
+
 ## Keep interned events queue even closer to pprof output
 
 In https://github.com/DataDog/libdd-c/pull/18 we explored something like this -- if we already know the id assigment for
