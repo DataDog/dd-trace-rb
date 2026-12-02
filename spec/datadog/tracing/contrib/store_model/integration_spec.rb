@@ -55,6 +55,12 @@ RSpec.describe Datadog::Tracing::Contrib::StoreModel::Integration do
     end
   end
 
+  describe "#auto_instrument?" do
+    subject(:auto_instrument?) { integration.auto_instrument? }
+
+    it { is_expected.to be false }
+  end
+
   describe "#default_configuration" do
     subject(:default_configuration) { integration.default_configuration }
 
