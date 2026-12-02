@@ -293,22 +293,6 @@ RSpec.describe "Sidekiq Data Streams" do
         expect(Datadog::DataStreams).not_to have_received(:set_produce_checkpoint)
         expect(Datadog::DataStreams).not_to have_received(:set_consume_checkpoint)
       end
-
-      it "hands a pathway pushed by a producer without ActiveJob support to the ActiveJob payload" do
-        job = wrapped_job.merge("args" => [{}], pathway_key => "outer-context")
-
-        Datadog::Tracing::Contrib::Sidekiq::DataStreams.consume(job, "audit") {}
-
-        expect(job["args"].first).to include(pathway_key => "outer-context")
-      end
-
-      it "keeps the ActiveJob payload's own pathway" do
-        job = wrapped_job.merge("args" => [{pathway_key => "inner-context"}], pathway_key => "outer-context")
-
-        Datadog::Tracing::Contrib::Sidekiq::DataStreams.consume(job, "audit") {}
-
-        expect(job["args"].first).to include(pathway_key => "inner-context")
-      end
     end
 
     context "when ActiveJob Data Streams support is not active" do
@@ -322,32 +306,6 @@ RSpec.describe "Sidekiq Data Streams" do
         expect(job).to have_key(pathway_key)
         expect(Datadog::DataStreams).to have_received(:set_consume_checkpoint)
           .with(type: "sidekiq", source: "audit", auto_instrumentation: true)
-      end
-
-      it "keeps the ActiveJob payload's pathway when a stored wrapped job is pushed again" do
-        job = wrapped_job.merge("args" => [{pathway_key => "inner-context"}])
-
-        in_fresh_thread { Datadog::Tracing::Contrib::Sidekiq::DataStreams.produce(job) }
-
-        expect(job).not_to have_key(pathway_key)
-        expect(Datadog::DataStreams).not_to have_received(:set_produce_checkpoint)
-      end
-
-      it "consumes the pathway an ActiveJob-instrumented producer put in the ActiveJob payload" do
-        producer_context = nil
-        in_fresh_thread do
-          Datadog::DataStreams.set_produce_checkpoint(type: "active_job", destination: "audit") { |_key, value| producer_context = value }
-        end
-        job = wrapped_job.merge("args" => [{pathway_key => producer_context}])
-        parent_hash = nil
-
-        in_fresh_thread do
-          Datadog::Tracing::Contrib::Sidekiq::DataStreams.consume(job, "audit") do
-            parent_hash = Datadog::DataStreams.pathway_context.parent_hash
-          end
-        end
-
-        expect(parent_hash).to eq(Datadog::DataStreams::PathwayContext.decode_b64(producer_context).hash)
       end
     end
   end

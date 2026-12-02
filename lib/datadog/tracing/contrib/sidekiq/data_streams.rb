@@ -34,20 +34,16 @@ module Datadog
 
           def self.consume(job, queue)
             return yield unless Datadog::DataStreams.enabled?
+            return yield if active_job_handles?(job)
 
-            if active_job_handles?(job)
-              hand_over_to_active_job(job)
-              return yield
-            end
-
-            saved = save_state(job)
+            saved = enter_job(job)
             begin
               Datadog::DataStreams.set_consume_checkpoint(
                 type: Ext::TAG_COMPONENT,
                 source: queue,
                 auto_instrumentation: true,
               ) do |key|
-                job[key] || wrapped_payload(job)&.[](key)
+                job[key]
               end
             rescue => e
               Datadog.logger.debug { "Error setting Sidekiq DSM consume checkpoint: #{e.class}: #{e.message}" }
@@ -56,32 +52,15 @@ module Datadog
             begin
               yield
             ensure
-              restore_state(saved)
+              leave_job(saved)
             end
           end
 
           def self.repush?(job)
-            key = Datadog::DataStreams::Processor::PROPAGATION_KEY
-            return false unless job.key?(key) || wrapped_payload(job)&.key?(key)
+            return false unless job.key?(Datadog::DataStreams::Processor::PROPAGATION_KEY)
 
             running_jid = Thread.current[RUNNING_JID_KEY]
             running_jid.nil? || running_jid == job["jid"]
-          end
-
-          def self.hand_over_to_active_job(job)
-            key = Datadog::DataStreams::Processor::PROPAGATION_KEY
-            context = job[key]
-            payload = wrapped_payload(job)
-            payload[key] = context if context && payload && !payload.key?(key)
-          rescue => e
-            Datadog.logger.debug { "Error handing Sidekiq DSM pathway context to ActiveJob: #{e.class}: #{e.message}" }
-          end
-
-          def self.wrapped_payload(job)
-            return unless job["wrapped"]
-
-            payload = job["args"]&.first
-            payload if payload.is_a?(Hash)
           end
 
           def self.active_job_handles?(job)
@@ -91,7 +70,7 @@ module Datadog
             (::ActiveJob::Base <= Contrib::ActiveJob::DataStreams) == true
           end
 
-          def self.save_state(job)
+          def self.enter_job(job)
             context = Datadog::DataStreams.pathway_context
             processor = Datadog::DataStreams.send(:processor)
             jid = Thread.current[RUNNING_JID_KEY]
@@ -103,7 +82,7 @@ module Datadog
             nil
           end
 
-          def self.restore_state(saved)
+          def self.leave_job(saved)
             return unless saved
 
             Thread.current[RUNNING_JID_KEY] = saved[:jid]
