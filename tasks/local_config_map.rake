@@ -4,6 +4,8 @@ require "json"
 require "pp" # rubocop:disable Lint/RedundantRequireStatement
 require "set"
 
+require_relative "lib/local_config_map"
+
 # Pretty print setup
 class Array
   def pretty_print(q)
@@ -55,6 +57,7 @@ namespace :local_config_map do
   aliases = aliases.transform_values!(&:to_a).sort.to_h
   deprecations = deprecations.to_a.sort
   alias_to_canonical = alias_to_canonical.sort.to_h
+  startup_option_names = LocalConfigMap.startup_options(data.fetch(:supportedConfigurations))
 
   # Read the data from the JSON file and generate ahead-of-time map for supported configurations, aliases and deprecations
   desc "Generate the supported configurations, aliases and deprecations map"
@@ -85,6 +88,24 @@ namespace :local_config_map do
 
               ALIAS_TO_CANONICAL =
                 #{ConfigPrinter.pp(alias_to_canonical)}.freeze
+
+              STARTUP_STRING_OPTIONS =
+                #{ConfigPrinter.pp(startup_option_names.fetch(:string))}.freeze
+
+              STARTUP_BOOLEAN_OPTIONS =
+                #{ConfigPrinter.pp(startup_option_names.fetch(:bool))}.freeze
+
+              STARTUP_INTEGER_OPTIONS =
+                #{ConfigPrinter.pp(startup_option_names.fetch(:int))}.freeze
+
+              STARTUP_FLOAT_OPTIONS =
+                #{ConfigPrinter.pp(startup_option_names.fetch(:float))}.freeze
+
+              STARTUP_ARRAY_OPTIONS =
+                #{ConfigPrinter.pp(startup_option_names.fetch(:array))}.freeze
+
+              STARTUP_MAP_OPTIONS =
+                #{ConfigPrinter.pp(startup_option_names.fetch(:hash))}.freeze
             end
           end
         end

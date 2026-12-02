@@ -13,6 +13,7 @@
       {
         "version": "A",
         "type": "boolean",
+        "configurationNames": ["experimental.aiguard.enabled"],
         "default": "false"
       }
     ],
@@ -27,20 +28,27 @@
       {
         "version": "A",
         "type": "int",
-        "default": "524288"
+        "default": "524288",
+        "configurationNames": [
+          "experimental.aiguard.maxContentSize"
+        ]
       }
     ],
     "DD_AI_GUARD_MAX_MESSAGES_LENGTH": [
       {
         "version": "A",
         "type": "int",
-        "default": "16"
+        "default": "16",
+        "configurationNames": [
+          "experimental.aiguard.maxMessagesLength"
+        ]
       }
     ],
     "DD_AI_GUARD_REDACTION_ENABLED": [
       {
         "version": "A",
         "type": "boolean",
+        "configurationNames": ["experimental.aiguard.redactionEnabled"],
         "default": "true"
       }
     ],
@@ -48,7 +56,10 @@
       {
         "version": "A",
         "type": "int",
-        "default": "10000"
+        "default": "10000",
+        "configurationNames": [
+          "experimental.aiguard.timeout"
+        ]
       }
     ],
     "DD_API_KEY": [
@@ -70,6 +81,7 @@
       {
         "version": "A",
         "type": "boolean",
+        "configurationNames": ["appsec.apiSecurity.enabled", "experimental.appsec.apiSecurity.enabled"],
         "default": "true"
       }
     ],
@@ -77,6 +89,7 @@
       {
         "version": "A",
         "type": "boolean",
+        "configurationNames": ["appsec.apiSecurity.endpointCollectionEnabled", "experimental.appsec.apiSecurity.endpointCollectionEnabled"],
         "default": "true"
       }
     ],
@@ -112,6 +125,7 @@
       {
         "version": "A",
         "type": "boolean",
+        "configurationNames": ["apmTracingEnabled"],
         "default": "true"
       }
     ],
@@ -155,6 +169,7 @@
       {
         "version": "A",
         "type": "boolean",
+        "configurationNames": ["appsec.enabled", "appsec", "experimental.appsec.enabled", "experimental.appsec"],
         "default": "false"
       }
     ],
@@ -183,14 +198,22 @@
       {
         "version": "A",
         "type": "int",
-        "default": "2"
+        "default": "2",
+        "configurationNames": [
+          "appsec.stackTrace.maxStackTraces",
+          "experimental.appsec.stackTrace.maxStackTraces"
+        ]
       }
     ],
     "DD_APPSEC_MAX_STACK_TRACE_DEPTH": [
       {
         "version": "A",
         "type": "int",
-        "default": "32"
+        "default": "32",
+        "configurationNames": [
+          "appsec.stackTrace.maxDepth",
+          "experimental.appsec.stackTrace.maxDepth"
+        ]
       }
     ],
     "DD_APPSEC_MAX_STACK_TRACE_DEPTH_TOP_PERCENT": [
@@ -218,6 +241,7 @@
       {
         "version": "A",
         "type": "boolean",
+        "configurationNames": ["appsec.rasp.enabled", "experimental.appsec.rasp.enabled"],
         "default": "true"
       }
     ],
@@ -240,6 +264,7 @@
       {
         "version": "A",
         "type": "boolean",
+        "configurationNames": ["appsec.stackTrace.enabled", "experimental.appsec.stackTrace.enabled"],
         "default": "true"
       }
     ],
@@ -247,7 +272,11 @@
       {
         "version": "A",
         "type": "int",
-        "default": "100"
+        "default": "100",
+        "configurationNames": [
+          "appsec.rateLimit",
+          "experimental.appsec.rateLimit"
+        ]
       }
     ],
     "DD_APPSEC_WAF_DEBUG": [
@@ -276,6 +305,7 @@
       {
         "version": "A",
         "type": "boolean",
+        "configurationNames": ["dsmEnabled"],
         "default": "false"
       }
     ],
@@ -283,6 +313,7 @@
       {
         "version": "A",
         "type": "boolean",
+        "configurationNames": ["dbm.injectSqlBaseHash"],
         "default": "false"
       }
     ],
@@ -306,13 +337,17 @@
         "version": "C",
         "type": "int",
         "default": "150",
-        "aliases": ["DD_DYNAMIC_INSTRUMENTATION_CAPTURE_TIMEOUT"]
+        "aliases": ["DD_DYNAMIC_INSTRUMENTATION_CAPTURE_TIMEOUT"],
+        "configurationNames": [
+          "dynamicInstrumentation.captureTimeoutMs"
+        ]
       }
     ],
     "DD_DYNAMIC_INSTRUMENTATION_ENABLED": [
       {
         "version": "A",
         "type": "boolean",
+        "configurationNames": ["dynamicInstrumentation.enabled"],
         "default": "false"
       }
     ],
@@ -320,7 +355,10 @@
       {
         "version": "A",
         "type": "int",
-        "default": "50"
+        "default": "50",
+        "configurationNames": [
+          "dynamicInstrumentation.evaluationTimeoutMs"
+        ]
       }
     ],
     "DD_DYNAMIC_INSTRUMENTATION_MAX_TIME_TO_SERIALIZE": [
@@ -341,6 +379,7 @@
       {
         "version": "A",
         "type": "array",
+        "configurationNames": ["dynamicInstrumentation.redactedIdentifiers"],
         "default": ""
       }
     ],
@@ -355,6 +394,7 @@
       {
         "version": "A",
         "type": "array",
+        "configurationNames": ["dynamicInstrumentation.redactionExcludedIdentifiers"],
         "default": "[]"
       }
     ],
@@ -362,6 +402,7 @@
       {
         "version": "B",
         "type": "string",
+        "configurationNames": ["env"],
         "default": null
       }
     ],
@@ -427,6 +468,7 @@
       {
         "version": "A",
         "type": "boolean",
+        "configurationNames": ["featureFlags.enableEvaluationTelemetryOptOutParameter"],
         "propertyKeys": ["feature_flags.evaluation_telemetry_per_subject_opt_out_enabled"],
         "default": "false"
       }
@@ -457,6 +499,7 @@
       {
         "version": "A",
         "type": "boolean",
+        "configurationNames": ["experimental.flaggingProvider.enabled"],
         "default": "false"
       }
     ],
@@ -464,13 +507,17 @@
       {
         "version": "A",
         "type": "int",
-        "default": "30000"
+        "default": "30000",
+        "configurationNames": [
+          "experimental.flaggingProvider.initializationTimeoutMs"
+        ]
       }
     ],
     "DD_EXPERIMENTAL_FLAGGING_PROVIDER_SPAN_ENRICHMENT_ENABLED": [
       {
         "version": "A",
         "type": "boolean",
+        "configurationNames": ["experimental.flaggingProvider.spanEnrichment.enabled"],
         "default": "false"
       }
     ],
@@ -571,6 +618,7 @@
       {
         "version": "B",
         "type": "boolean",
+        "configurationNames": ["logInjection"],
         "default": "true"
       }
     ],
@@ -786,6 +834,9 @@
       {
         "version": "A",
         "type": "decimal",
+        "configurationNames": [
+          "remoteConfig.pollInterval"
+        ],
         "default": "5.0"
       }
     ],
@@ -807,6 +858,7 @@
       {
         "version": "A",
         "type": "boolean",
+        "configurationNames": ["runtimeMetrics.enabled", "runtimeMetrics"],
         "default": "false"
       }
     ],
@@ -814,6 +866,7 @@
       {
         "version": "A",
         "type": "boolean",
+        "configurationNames": ["runtimeMetricsRuntimeId"],
         "default": "false",
         "aliases": ["DD_TRACE_EXPERIMENTAL_RUNTIME_ID_ENABLED"]
       }
@@ -822,6 +875,7 @@
       {
         "version": "B",
         "type": "string",
+        "configurationNames": ["service"],
         "default": "ruby",
         "aliases": ["OTEL_SERVICE_NAME"]
       }
@@ -830,6 +884,7 @@
       {
         "version": "B",
         "type": "string",
+        "configurationNames": ["site"],
         "default": null
       }
     ],
@@ -859,6 +914,8 @@
         "version": "B",
         "type": "map",
         "aliases": ["OTEL_RESOURCE_ATTRIBUTES"],
+        "configurationNames": ["tags"],
+        "parse": {"mapSyntax": "ruby_tags"},
         "default": ""
       }
     ],
@@ -915,6 +972,7 @@
       {
         "version": "A",
         "type": "boolean",
+        "configurationNames": ["traceId128BitGenerationEnabled"],
         "default": "true"
       }
     ],
@@ -922,6 +980,7 @@
       {
         "version": "A",
         "type": "boolean",
+        "configurationNames": ["traceId128BitLoggingEnabled"],
         "default": "true"
       }
     ],
@@ -1097,7 +1156,10 @@
       {
         "version": "A",
         "type": "int",
-        "default": "8126"
+        "default": "8126",
+        "configurationNames": [
+          "port"
+        ]
       }
     ],
     "DD_TRACE_AGENT_TIMEOUT_SECONDS": [
@@ -1160,6 +1222,7 @@
       {
         "version": "A",
         "type": "array",
+        "configurationNames": ["baggageTagKeys"],
         "default": "user.id, session.id, account.id"
       }
     ],
@@ -1167,6 +1230,7 @@
       {
         "version": "A",
         "type": "boolean",
+        "configurationNames": ["clientIpEnabled"],
         "default": "false"
       }
     ],
@@ -1174,6 +1238,7 @@
       {
         "version": "B",
         "type": "string",
+        "configurationNames": ["clientIpHeader"],
         "default": null
       }
     ],
@@ -1561,6 +1626,7 @@
       {
         "version": "A",
         "type": "array",
+        "configurationNames": ["headerTags"],
         "default": ""
       }
     ],
@@ -1723,6 +1789,7 @@
       {
         "version": "A",
         "type": "boolean",
+        "configurationNames": ["inferredProxyServicesEnabled"],
         "default": "false"
       }
     ],
@@ -1926,6 +1993,7 @@
       {
         "version": "A",
         "type": "boolean",
+        "configurationNames": ["spanComputePeerService"],
         "default": "false"
       }
     ],
@@ -1933,6 +2001,8 @@
       {
         "version": "A",
         "type": "map",
+        "configurationNames": ["peerServiceMapping"],
+        "parse": {"mapSyntax": "ruby"},
         "default": ""
       }
     ],
@@ -2032,6 +2102,7 @@
       {
         "version": "B",
         "type": "array",
+        "configurationNames": ["tracePropagationStyle.extract"],
         "default": "datadog, tracecontext, baggage"
       }
     ],
@@ -2039,6 +2110,7 @@
       {
         "version": "B",
         "type": "array",
+        "configurationNames": ["tracePropagationStyle.inject"],
         "default": "datadog, tracecontext, baggage"
       }
     ],
@@ -2186,7 +2258,11 @@
       {
         "version": "A",
         "type": "int",
-        "default": "100"
+        "default": "100",
+        "configurationNames": [
+          "rateLimit",
+          "ingestion.rateLimit"
+        ]
       }
     ],
     "DD_TRACE_REDIS_ANALYTICS_ENABLED": [
@@ -2228,6 +2304,7 @@
       {
         "version": "A",
         "type": "boolean",
+        "configurationNames": ["spanRemoveIntegrationFromService"],
         "default": "false"
       }
     ],
@@ -2235,6 +2312,7 @@
       {
         "version": "A",
         "type": "boolean",
+        "configurationNames": ["reportHostname"],
         "default": "false"
       }
     ],
@@ -2326,6 +2404,7 @@
       {
         "version": "B",
         "type": "decimal",
+        "configurationNames": ["sampleRate", "ingestion.sampleRate"],
         "aliases": ["OTEL_TRACES_SAMPLER"],
         "default": null
       }
@@ -2467,6 +2546,7 @@
       {
         "version": "B",
         "type": "boolean",
+        "configurationNames": ["startupLogs"],
         "default": null
       }
     ],
@@ -2579,6 +2659,7 @@
       {
         "version": "B",
         "type": "string",
+        "configurationNames": ["version"],
         "default": null
       }
     ],

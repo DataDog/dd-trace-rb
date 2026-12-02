@@ -3,6 +3,7 @@ module Datadog
     module Configuration
       class Option
         type env_value = Hash[String, String] | Array[String] | String | Integer | Float | bool | nil
+        type parsed_source = [env_value, String?]
         type env_vars = Hash[String, String] | RBS::Unnamed::ENVClass
         type option_value = OptionDefinition::option_type | OptionDefinition::generic_proc
 
@@ -60,9 +61,22 @@ module Datadog
 
         def values_per_precedence: () -> Hash[Precedence::Value, option_value]
 
+        def each_value_by_precedence: () { (Precedence::Value precedence, option_value value, String? config_id) -> void } -> nil
+
         def unset: (Precedence::Value precedence) -> void
 
         private
+
+        class StableConfigValue
+          attr_reader value: option_value
+          attr_reader config_id: String
+
+          def initialize: (option_value value, String config_id) -> void
+        end
+
+        def set_at_precedence: (option_value value, Precedence::Value precedence, String? config_id) -> Object?
+
+        def store_at_precedence: (option_value value, Precedence::Value precedence, String? config_id) -> option_value
 
         def coerce_env_variable: (String value) -> env_value
 
@@ -73,7 +87,7 @@ module Datadog
 
         def validate: (Symbol? type, option_value value) -> bool
 
-        def internal_set: (option_value value, Precedence::Value precedence) -> Object?
+        def internal_set: (option_value value, Precedence::Value precedence, ?String? config_id) -> Object?
 
         def context_exec: [U] (*option_value args) { (?) [self: OptionDefinition::settings_execution_context] -> U } -> U
 
@@ -81,15 +95,37 @@ module Datadog
 
         def set_default_value: () -> void
 
-        def set_env_value: () -> void
+        CORE_SETTING_NAMES: Hash[String, Symbol]
 
-        def set_customer_stable_config_value: () -> void
+        def core_environment_name: () -> String?
 
-        def set_fleet_stable_config_value: () -> void
+        def set_environment_values: () -> void
 
-        def get_value_from_env: () -> env_value
+        type startup_string_source = [String, String?]
 
-        def get_value_from: (env_vars env_vars, String source_name) -> env_value
+        def apply_core_environment_values: (String env, Hash[Precedence::Value, startup_string_source] values) -> void
+
+        def resolve_core_programmatic_value: (StartupConfig::value value) -> StartupConfig::value
+
+        def core_layer: (String origin, String name, String | StartupConfig::wire_value value, ?config_id: String?) -> StartupConfig::layer
+
+        def resolve_core_values: (String name, Array[StartupConfig::layer] layers) -> Hash[String, StartupConfig::resolved_source]?
+
+        def resolve_core_source: (String name, String | StartupConfig::wire_value value, String origin, ?config_id: String?) -> StartupConfig::resolved_source?
+
+        def encode_core_float: (Float value) -> StartupConfig::wire_number?
+
+        def core_programmatic_string: (untyped value) -> String?
+
+        def wire_compatible_string?: (String value) -> bool
+
+        def each_environment_value: (?resolve_core: bool) { (Precedence::Value precedence, env_value value, String? config_id) -> void } -> void
+
+        def coerce_source_value: (String value, String env, core_origin: String?, ?config_id: String?) -> parsed_source?
+
+        def get_value_from_env: (?core_origin: String?) -> parsed_source?
+
+        def get_value_from: (env_vars env_vars, String source_name, ?core_origin: String?, ?config_id: String?) -> parsed_source?
 
         UNSET: Object
       end

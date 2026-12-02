@@ -44,11 +44,11 @@ module Datadog
 
           def agent_transport: (Core::Configuration::AgentSettings agent_settings) -> String
 
-          def conf_value: (String name, telemetry_value value, Configuration::Option::Precedence::Value precedence) -> telemetry_configuration
+          def conf_value: (String name, telemetry_value value, Configuration::Option::Precedence::Value precedence, ?config_id: String?) -> telemetry_configuration
 
           def unknown_conf_value: (String name, telemetry_value value) -> telemetry_configuration
 
-          def build_conf_value: (String name, telemetry_value value, String origin, Integer seq_id) -> telemetry_configuration
+          def build_conf_value: (String name, telemetry_value value, String origin, Integer seq_id, ?config_id: String?) -> telemetry_configuration
 
           def to_telemetry_value: (any value) -> telemetry_value
 

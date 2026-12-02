@@ -9,7 +9,10 @@ RSpec.describe Datadog::Core::Telemetry::Event::AppStarted do
   let(:agent_settings) { Datadog::Core::Configuration::AgentSettingsResolver.call(Datadog.configuration) }
 
   let(:logger) do
-    stub_const("MyLogger", Class.new(::Logger)).new(nil)
+    logger_class = Class.new(::Logger) do
+      undef_method :is_a?
+    end
+    stub_const("MyLogger", logger_class).new(nil)
   end
   let(:default_configuration) do
     [

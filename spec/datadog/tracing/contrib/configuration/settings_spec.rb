@@ -1,3 +1,5 @@
+require "open3"
+
 require "datadog/tracing/contrib/support/spec_helper"
 
 require "datadog"
@@ -6,6 +8,13 @@ RSpec.describe Datadog::Tracing::Contrib::Configuration::Settings do
   subject(:settings) { described_class.new }
 
   it { is_expected.to be_a_kind_of(Datadog::Core::Configuration::Base) }
+
+  it "loads without initializing the tracer" do
+    _, stderr, status = Open3.capture3(
+      RbConfig.ruby, "-Ilib", "-e", 'require "datadog/tracing/contrib/configuration/settings"',
+    )
+    expect(status).to be_success, stderr
+  end
 
   describe "#service_name" do
     subject(:service_name) { settings.service_name }

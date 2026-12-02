@@ -7,6 +7,15 @@ module Datadog
       ALIASES: Hash[env_var_name, Array[env_var_name]]
       DEPRECATIONS: Set[env_var_name]
       ALIAS_TO_CANONICAL: Hash[env_var_name, env_var_name]
+
+      STARTUP_STRING_OPTIONS: Hash[env_var_name, String?]
+
+      STARTUP_BOOLEAN_OPTIONS: Hash[env_var_name, String?]
+      STARTUP_INTEGER_OPTIONS: Hash[env_var_name, String?]
+
+      STARTUP_FLOAT_OPTIONS: Hash[env_var_name, String?]
+      STARTUP_ARRAY_OPTIONS: Hash[env_var_name, String?]
+      STARTUP_MAP_OPTIONS: Hash[env_var_name, String?]
     end
   end
 end

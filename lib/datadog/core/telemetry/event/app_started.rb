@@ -139,33 +139,35 @@ module Datadog
             )
 
             # Extract writer options as separate configuration payloads.
-            resolve_option(settings, "tracing.writer_options").values_per_precedence.each do |precedence, value|
+            resolve_option(settings, "tracing.writer_options").each_value_by_precedence do |precedence, value, config_id|
               list << conf_value(
                 "tracing.writer_options.buffer_size",
                 # Steep: Value is always a hash for writer_options (ensured by o.type :hash)
                 to_telemetry_value(value[:buffer_size]), # steep:ignore NoMethod
                 precedence,
+                config_id: config_id,
               )
               list << conf_value(
                 "tracing.writer_options.flush_interval",
                 # Steep: Value is always a hash for writer_options (ensured by o.type :hash)
                 to_telemetry_value(value[:flush_interval]), # steep:ignore NoMethod
                 precedence,
+                config_id: config_id,
               )
             end
 
             # Add some more custom additional payload values here
             if settings.logger.instance
               logger_instance_option = resolve_option(settings, "logger.instance")
-              logger_instance_option.values_per_precedence.each do |precedence, value|
-                list << conf_value(option_telemetry_name(logger_instance_option), value.nil? ? nil : value.class.to_s, precedence)
+              logger_instance_option.each_value_by_precedence do |precedence, value, config_id|
+                list << conf_value(option_telemetry_name(logger_instance_option), value.nil? ? nil : value.class.to_s, precedence, config_id: config_id)
               end
             end
 
             # Configuration options (regular + integration specific)
             collect_all_configuration_options(settings).each do |option|
-              option.values_per_precedence.each do |precedence, value|
-                list << conf_value(option_telemetry_name(option), to_telemetry_value(value), precedence)
+              option.each_value_by_precedence do |precedence, value, config_id|
+                list << conf_value(option_telemetry_name(option), to_telemetry_value(value), precedence, config_id: config_id)
               end
             end
 
@@ -191,26 +193,18 @@ module Datadog
           # - 5:`code`: configurations that are set through the customer application
           # - 6:`remote_config`: values that are set using remote config
           # - 7:`unknown`: set for cases where it is difficult/not possible to determine the source of a config.
-          def conf_value(name, value, precedence)
-            build_conf_value(name, value, precedence.origin, precedence.numeric + 1)
+          def conf_value(name, value, precedence, config_id: nil)
+            build_conf_value(name, value, precedence.origin, precedence.numeric + 1, config_id: config_id)
           end
 
           def unknown_conf_value(name, value)
             build_conf_value(name, value, "unknown", Configuration::Option::Precedence::LIST.size + 1)
           end
 
-          def build_conf_value(name, value, origin, seq_id)
+          def build_conf_value(name, value, origin, seq_id, config_id: nil)
             # @type var result: Event::telemetry_configuration
             result = {name: name, value: value, origin: origin, seq_id: seq_id}
-
-            if origin == "fleet_stable_config"
-              fleet_id = Core::Configuration::StableConfig.configuration.dig(:fleet, :id)
-              result[:config_id] = fleet_id if fleet_id
-            elsif origin == "local_stable_config"
-              local_id = Core::Configuration::StableConfig.configuration.dig(:local, :id)
-              result[:config_id] = local_id if local_id
-            end
-
+            result[:config_id] = config_id if config_id
             result
           end
 

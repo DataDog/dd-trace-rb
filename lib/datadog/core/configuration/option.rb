@@ -94,25 +94,7 @@ module Datadog
         # @param value [Object] the new value to be associated with this option
         # @param precedence [Precedence] from what precedence order this new value comes from
         def set(value, precedence: Precedence::PROGRAMMATIC)
-          # Is there a higher precedence value set?
-          if @precedence_set > precedence
-            # This should be uncommon, as higher precedence values tend to
-            # happen later in the application lifecycle.
-            Datadog.logger.info do
-              "Option '#{name_with_settings_path}' not changed to '#{value}' (precedence: #{precedence.name}) because the higher " \
-                "precedence value '#{@value}' (precedence: #{@precedence_set.name}) was already set."
-            end
-
-            # But if it happens, we have to store the lower precedence value `value`
-            # because it's possible to revert to it by `#unset`ting
-            # the existing, higher-precedence value.
-            # Effectively, we always store one value pre precedence.
-            @value_per_precedence[precedence] = value
-
-            return @value
-          end
-
-          internal_set(value, precedence)
+          set_at_precedence(value, precedence, nil)
         end
 
         def unset(precedence)
@@ -130,7 +112,12 @@ module Datadog
               # Look for value that is set.
               # The hash `@value_per_precedence` has a custom default value of `UNSET`.
               if (value = @value_per_precedence[p]) != UNSET
-                internal_set(value, p)
+                case value
+                when StableConfigValue
+                  internal_set(value.value, p, value.config_id)
+                else
+                  internal_set(value, p)
+                end
                 return nil
               end
             end
@@ -150,9 +137,7 @@ module Datadog
             # This approach handles scenarios where an environment value is unset
             # by falling back to the default value consistently.
             set_default_value
-            set_customer_stable_config_value
-            set_env_value
-            set_fleet_stable_config_value
+            set_environment_values
           end
 
           @value
@@ -193,17 +178,65 @@ module Datadog
         end
 
         def values_per_precedence
-          # value_per_precedence is only filled after we call `get` once.
+          values = {} #: Hash[Precedence::Value, option_value]
+          each_value_by_precedence { |precedence, value, _config_id| values[precedence] = value }
+          values
+        end
+
+        # @api private
+        def each_value_by_precedence
           get unless @is_set
 
-          @value_per_precedence.each_with_object({}) do |(precedence, value), result|
+          @value_per_precedence.dup.each do |precedence, value|
             next if value.equal?(UNSET)
 
-            result[precedence] = value
+            case value
+            when StableConfigValue
+              yield precedence, value.value, value.config_id
+            else
+              yield precedence, value, nil
+            end
           end
+          nil
         end
 
         private
+
+        class StableConfigValue
+          attr_reader :value, :config_id
+
+          def initialize(value, config_id)
+            @value = value
+            @config_id = config_id
+          end
+        end
+        private_constant :StableConfigValue
+
+        def set_at_precedence(value, precedence, config_id)
+          # Is there a higher precedence value set?
+          if @precedence_set > precedence
+            # This should be uncommon, as higher precedence values tend to
+            # happen later in the application lifecycle.
+            Datadog.logger.info do
+              "Option '#{name_with_settings_path}' not changed to '#{value}' (precedence: #{precedence.name}) because the higher " \
+                "precedence value '#{@value}' (precedence: #{@precedence_set.name}) was already set."
+            end
+
+            # But if it happens, we have to store the lower precedence value `value`
+            # because it's possible to revert to it by `#unset`ting
+            # the existing, higher-precedence value.
+            # Effectively, we always store one value pre precedence.
+            store_at_precedence(value, precedence, config_id)
+
+            return @value
+          end
+
+          internal_set(value, precedence, config_id)
+        end
+
+        def store_at_precedence(value, precedence, config_id)
+          @value_per_precedence[precedence] = config_id ? StableConfigValue.new(value, config_id) : value
+        end
 
         def coerce_env_variable(value)
           env_parser = @definition.env_parser
@@ -306,15 +339,22 @@ module Datadog
         end
 
         # Directly manipulates the current value and currently set precedence.
-        def internal_set(value, precedence)
+        def internal_set(value, precedence, config_id = nil)
           old_value = @value
-          (@value = context_exec(validate_type(value), old_value, &definition.setter)).tap do |v|
+          validated = validate_type(value)
+          if precedence.equal?(Precedence::PROGRAMMATIC)
+            case validated
+            when String, TrueClass, FalseClass, Integer, Float, Array, Hash
+              validated = resolve_core_programmatic_value(validated)
+            end
+          end
+          (@value = context_exec(validated, old_value, &definition.setter)).tap do |v|
             @is_set = true
             @precedence_set = precedence
             # Store original value to ensure we can always safely call `#internal_set`
             # when restoring a value from `@value_per_precedence`, and we are only running `definition.setter`
             # on the original value, not on a value that has already been processed by `definition.setter`.
-            @value_per_precedence[precedence] = value
+            store_at_precedence(value, precedence, config_id)
             context_exec(v, old_value, precedence, &definition.after_set) if definition.after_set
           end
         end
@@ -331,33 +371,226 @@ module Datadog
           set(default_value, precedence: Precedence::DEFAULT)
         end
 
-        def set_env_value
-          value = get_value_from_env
-          set(value, precedence: Precedence::ENVIRONMENT) unless value.nil?
+        def core_environment_name
+          return unless defined?(CoreConfigResolver)
+
+          env = definition.env
+          return unless env
+
+          type = definition.type
+          parser = definition.env_parser
+          if parser && type != :float
+            return unless env == "DD_TAGS" && defined?(TAGS_ENVIRONMENT_PARSER) && parser.equal?(TAGS_ENVIRONMENT_PARSER)
+          end
+
+          case type
+          when :string
+            env if STARTUP_STRING_OPTIONS.key?(env) && definition.setter.equal?(OptionDefinition::IDENTITY)
+          when :bool
+            env if STARTUP_BOOLEAN_OPTIONS.key?(env)
+          when :int
+            env if STARTUP_INTEGER_OPTIONS.key?(env)
+          when :float
+            env if STARTUP_FLOAT_OPTIONS.key?(env)
+          when :array
+            env if STARTUP_ARRAY_OPTIONS.key?(env)
+          when :hash
+            env if STARTUP_MAP_OPTIONS.key?(env)
+          end
         end
 
-        def set_customer_stable_config_value
-          customer_config = StableConfig.configuration.dig(:local, :config)
-          return if customer_config.nil?
+        def set_environment_values
+          env = core_environment_name
+          unless env && definition.type == :string
+            each_environment_value(resolve_core: !env.nil?) do |precedence, value, config_id|
+              set_at_precedence(value, precedence, config_id)
+            end
+            return
+          end
 
-          value = get_value_from(customer_config, "local")
-          set(value, precedence: Precedence::LOCAL_STABLE) unless value.nil?
+          values = {} #: Hash[Precedence::Value, startup_string_source]
+          each_environment_value do |precedence, value, config_id|
+            input = value #: String
+            values[precedence] = [input, config_id]
+            if definition.after_set
+              apply_core_environment_values(env, values)
+              values.clear
+            end
+          end
+          apply_core_environment_values(env, values)
         end
 
-        def set_fleet_stable_config_value
-          fleet_config = StableConfig.configuration.dig(:fleet, :config)
-          return if fleet_config.nil?
+        def apply_core_environment_values(env, values)
+          return if values.empty?
 
-          value = get_value_from(fleet_config, "fleet")
-          set(value, precedence: Precedence::FLEET_STABLE) unless value.nil?
+          if values.all? { |_precedence, (value, _config_id)| wire_compatible_string?(value) }
+            layers = values.map do |precedence, (value, config_id)|
+              core_layer(precedence.origin, env, value, config_id: config_id)
+            end
+            sources = resolve_core_values(env, layers)
+          end
+
+          values.each_pair do |precedence, (value, config_id)|
+            if (source = sources&.[](precedence.origin))
+              resolved, resolved_id = source
+              set_at_precedence((resolved == value) ? value : resolved, precedence, resolved_id)
+            else
+              set_at_precedence(value, precedence, config_id)
+            end
+          end
         end
 
-        def get_value_from_env
+        def resolve_core_programmatic_value(value)
+          env = core_environment_name
+          return value unless env
+
+          comparable = value
+          case value
+          when String
+            name = STARTUP_STRING_OPTIONS[env]
+            return value unless name
+
+            string = core_programmatic_string(value)
+            return value unless string
+
+            comparable = string
+            encoded = {kind: "string", value: string} #: StartupConfig::wire_value
+          when Integer
+            name = STARTUP_INTEGER_OPTIONS[env] || STARTUP_FLOAT_OPTIONS[env]
+            return value unless name && value.bit_length <= 63
+
+            encoded = {kind: "number", value: value} #: StartupConfig::wire_value
+          when Float
+            name = STARTUP_FLOAT_OPTIONS[env]
+            return value unless name && (encoded = encode_core_float(value))
+          when Array
+            name = STARTUP_ARRAY_OPTIONS[env]
+            return value unless name && value.instance_of?(Array)
+
+            items = Array.new(value).map do |item|
+              string = core_programmatic_string(item)
+              return value unless string
+
+              string
+            end
+            comparable = items
+            strings = items.map { |item| {kind: "string", value: item} } #: Array[StartupConfig::wire_string]
+            encoded = {kind: "array", value: strings} #: StartupConfig::wire_value
+          when Hash
+            name = STARTUP_MAP_OPTIONS[env]
+            return value unless name && value.instance_of?(Hash)
+
+            values = {}.replace(value)
+            return value if values.compare_by_identity?
+
+            map = values.each_with_object({}) do |(key, item), copy| # $ Hash[String, String]
+              name_string = core_programmatic_string(key)
+              value_string = core_programmatic_string(item)
+              return value unless name_string && value_string
+
+              copy[name_string] = value_string
+            end
+
+            comparable = map
+            encoded = {kind: "map", value: map} #: StartupConfig::wire_value
+          else
+            name = STARTUP_BOOLEAN_OPTIONS[env]
+            return value unless name
+
+            encoded = {kind: "boolean", value: value} #: StartupConfig::wire_value
+          end
+          resolved = resolve_core_source(name, encoded, Precedence::PROGRAMMATIC.origin)&.first
+          (resolved.nil? || resolved == comparable) ? value : resolved
+        end
+
+        def core_layer(origin, name, value, config_id: nil)
+          entry = {name: name, value: value} #: StartupConfig::entry
+          entry[:config_id] = config_id if config_id
+          {origin: origin, entries: [entry]}
+        end
+
+        def resolve_core_values(name, layers)
+          require_relative "startup_config"
+
+          sources = StartupConfig.resolve(layers)
+          Datadog.config_init_logger.debug { "Unable to resolve #{name} with libdatadog startup config" } unless sources
+          sources
+        end
+
+        def resolve_core_source(name, value, origin, config_id: nil)
+          layer = core_layer(origin, name, value, config_id: config_id)
+          resolve_core_values(name, [layer])&.[](origin)
+        end
+
+        def encode_core_float(value)
+          return if value.nan?
+
+          # @type var number: Float | "Infinity" | "-Infinity"
+          number = case value.infinite?
+          when 1 then "Infinity"
+          when -1 then "-Infinity"
+          else value
+          end
+          {kind: "number", value: number} #: StartupConfig::wire_number
+        end
+
+        def core_programmatic_string(value)
+          return unless value.is_a?(String)
+
+          string = String.new(value)
+          string if wire_compatible_string?(string)
+        end
+
+        def wire_compatible_string?(value)
+          value.ascii_only? || (value.encoding == ::Encoding::UTF_8 && value.valid_encoding?)
+        end
+
+        def each_environment_value(resolve_core: false)
+          local = StableConfig.configuration[:local]
+          if local && (local_config = local[:config])
+            precedence = Precedence::LOCAL_STABLE
+            source = get_value_from(local_config, "local", core_origin: resolve_core ? precedence.origin : nil, config_id: local[:id])
+            yield precedence, source[0], source[1] if source
+          end
+
+          precedence = Precedence::ENVIRONMENT
+          source = get_value_from_env(core_origin: resolve_core ? precedence.origin : nil)
+          yield precedence, source[0], source[1] if source
+
+          fleet = StableConfig.configuration[:fleet]
+          return unless fleet && (fleet_config = fleet[:config])
+
+          precedence = Precedence::FLEET_STABLE
+          source = get_value_from(fleet_config, "fleet", core_origin: resolve_core ? precedence.origin : nil, config_id: fleet[:id])
+          yield precedence, source[0], source[1] if source
+        end
+
+        def coerce_source_value(value, env, core_origin:, config_id: nil)
+          type = definition.type
+          if core_origin && type == :float
+            parsed = coerce_env_variable(value)
+            return if parsed.nil?
+            return [parsed, config_id] unless parsed.is_a?(Float) && (input = encode_core_float(parsed))
+
+            return resolve_core_source(env, input, core_origin, config_id: config_id) || [parsed, config_id]
+          end
+
+          collection = type == :array || type == :hash
+          if core_origin && (!collection || value.encoding == ::Encoding::UTF_8) && wire_compatible_string?(value)
+            resolved = resolve_core_source(env, value, core_origin, config_id: config_id)
+            return resolved if resolved
+          end
+
+          parsed = coerce_env_variable(value)
+          [parsed, config_id] unless parsed.nil?
+        end
+
+        def get_value_from_env(core_origin: nil)
           env = definition.env
           return unless env
 
           value = DATADOG_ENV[env]
-          coerce_env_variable(value) unless value.nil?
+          coerce_source_value(value, env, core_origin: core_origin) unless value.nil?
         rescue ArgumentError
           # This will be raised when the type is set to :int or :float but an invalid env var value is provided.
           raise ArgumentError,
@@ -367,14 +600,14 @@ module Datadog
             "to be a #{definition.type}, but '#{value}' was provided."
         end
 
-        def get_value_from(source_env, source_name)
+        def get_value_from(source_env, source_name, core_origin: nil, config_id: nil)
           env = definition.env
           return unless env
 
           # An instance of ConfigHelper could be used with any Hash but this is the only place where
           # it's used with something else than ENV, let's keep it simple for now by overriding the source_env parameter.
           value = DATADOG_ENV.get_environment_variable(env, source_env: source_env)
-          coerce_env_variable(value) unless value.nil?
+          coerce_source_value(value, env, core_origin: core_origin, config_id: config_id) unless value.nil?
         rescue ArgumentError
           # This will be raised when the type is set to :int or :float but an invalid env var value is provided.
           raise ArgumentError,
