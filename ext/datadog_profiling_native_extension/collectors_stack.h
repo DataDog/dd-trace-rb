@@ -13,6 +13,7 @@
 // Longest qualified frame name we keep per frame in `sampling_buffer`. Longer names are still reported, they just get
 // composed again on every sample; this bounds the per-thread memory the cache costs (max_frames * this).
 #define MAX_CACHED_FRAME_NAME 96
+_Static_assert(MAX_CACHED_FRAME_NAME <= UINT8_MAX, "Cached frame name length must fit in uint8_t");
 
 // Per thread, where we store the stack sample
 typedef struct {

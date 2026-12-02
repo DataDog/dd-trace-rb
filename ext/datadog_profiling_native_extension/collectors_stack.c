@@ -175,7 +175,7 @@ static VALUE _native_sample(int argc, VALUE *argv, DDTRACE_UNUSED VALUE _self) {
     };
   }
 
-  int max_frames_requested = sampling_buffer_check_max_frames(NUM2INT(max_frames));
+  uint16_t max_frames_requested = sampling_buffer_check_max_frames(NUM2INT(max_frames));
 
   sample_locations locations;
   sample_locations_initialize(&locations, max_frames_requested, show_classes == Qtrue);
@@ -471,7 +471,7 @@ void sample_thread(
       // Keep this name for as long as the frame stays in the buffer
       if (cached_name != NULL && name_is_cacheable && frame_name.len <= MAX_CACHED_FRAME_NAME) {
         memcpy(cached_name, frame_name.ptr, frame_name.len);
-        buffer->stack_buffer[i].cached_name_len = frame_name.len;
+        buffer->stack_buffer[i].cached_name_len = (uint8_t) frame_name.len;
       }
     }
 
@@ -735,7 +735,7 @@ void sample_locations_free(sample_locations *locations) {
 uint16_t sampling_buffer_check_max_frames(int max_frames) {
   if (max_frames < MIN_FRAMES_LIMIT) raise_error(rb_eArgError, "Invalid max_frames: value must be >= " MIN_FRAMES_LIMIT_AS_STRING);
   if (max_frames > MAX_FRAMES_LIMIT) raise_error(rb_eArgError, "Invalid max_frames: value must be <= " MAX_FRAMES_LIMIT_AS_STRING);
-  return max_frames;
+  return (uint16_t) max_frames;
 }
 
 void sampling_buffer_initialize(sampling_buffer *buffer, uint16_t max_frames, bool cache_names) {
