@@ -417,7 +417,7 @@ void sample_thread(
     }
 
     // This frame kept the name we composed for it in an earlier sample, so there's nothing to compose or trim again
-    char *cached_name = buffer->cached_names == NULL ? NULL : buffer->cached_names + (i * MAX_CACHED_FRAME_NAME);
+    char *cached_name = buffer->cached_names == NULL ? NULL : buffer->cached_names[i];
     // The length is only ever set together with the name it describes, and frames start out zeroed
     bool name_is_cached = frame->cached_name_len > 0;
 
@@ -691,7 +691,7 @@ void sampling_buffer_initialize(sampling_buffer *buffer, uint16_t max_frames, bo
   buffer->pending_sample = false;
   buffer->is_marking = false;
   buffer->pending_sample_result = 0;
-  buffer->cached_names = cache_names ? ruby_xcalloc(max_frames, MAX_CACHED_FRAME_NAME) : NULL;
+  buffer->cached_names = cache_names ? ruby_xcalloc(max_frames, sizeof(*buffer->cached_names)) : NULL;
 }
 
 void sampling_buffer_free(sampling_buffer *buffer) {

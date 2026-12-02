@@ -26,7 +26,7 @@ typedef struct {
   // Qualified frame names from the last sample, MAX_CACHED_FRAME_NAME bytes per frame (NULL when not qualifying names).
   // A frame keeps its name for as long as it stays in `stack_buffer`, which is most of the time: between two samples
   // of a thread, usually only the frames close to the top of the stack change.
-  char *cached_names;
+  char (*cached_names)[MAX_CACHED_FRAME_NAME];
 } sampling_buffer;
 
 // 1 per ThreadContext so effectively global.
