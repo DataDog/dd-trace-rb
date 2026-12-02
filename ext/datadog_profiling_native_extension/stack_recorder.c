@@ -431,7 +431,7 @@ static void stack_recorder_typed_data_free(void *state_ptr) {
 
 static VALUE _native_initialize(int argc, VALUE *argv, DDTRACE_UNUSED VALUE _self) {
   VALUE options;
-  rb_scan_args(argc, argv, "0:", &options);
+  ddtrace_rb_scan_args(argc, argv, "0:", &options);
   if (options == Qnil) options = rb_hash_new();
 
   VALUE recorder_instance = rb_hash_fetch(options, ID2SYM(rb_intern("self_instance")));

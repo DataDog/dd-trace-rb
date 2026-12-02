@@ -497,7 +497,7 @@ static VALUE _native_new(VALUE klass) {
 
 static VALUE _native_initialize(int argc, VALUE *argv, DDTRACE_UNUSED VALUE _self) {
   VALUE options;
-  rb_scan_args(argc, argv, "0:", &options);
+  ddtrace_rb_scan_args(argc, argv, "0:", &options);
   if (options == Qnil) options = rb_hash_new();
 
   VALUE self_instance = rb_hash_fetch(options, ID2SYM(rb_intern("self_instance")));

@@ -29,6 +29,14 @@ static inline void ddtrace_define_singleton_vararg(VALUE receiver, const char *n
   #endif
 }
 
+// Ruby's rb_scan_args macro casts its format string to char *.
+#define ddtrace_rb_scan_args(...) __extension__ ({ \
+  _Pragma("GCC diagnostic push") \
+  _Pragma("GCC diagnostic ignored \"-Wcast-qual\"") \
+  rb_scan_args(__VA_ARGS__); \
+  _Pragma("GCC diagnostic pop") \
+})
+
 // Processes any pending interruptions, including exceptions to be raised.
 // If there's an exception to be raised, it raises it. In that case, this function does not return.
 static inline VALUE process_pending_interruptions(DDTRACE_UNUSED VALUE _) {
