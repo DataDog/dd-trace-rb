@@ -59,69 +59,37 @@ RSpec.describe "backfill_registry with compile_file iseqs" do
   # produced :top iseq gets GC'd (normal behavior), but the compile_file
   # :top iseq survives because a reference is held. backfill_registry
   # should NOT register the compile_file iseq.
-  context "with iseq_type (Ruby 3.1+)" do
-    before(:all) do
-      skip "Test requires iseq_type (Ruby >= 3.1 only)" unless Datadog::DI.respond_to?(:iseq_type)
+  it "does not register compile_file iseqs that would cause probes to never fire" do
+    tempfile = setup_compile_file_scenario
+
+    tracker.backfill_registry
+
+    result = tracker.iseqs_for_path_suffix(tempfile.path)
+
+    expect(result).to be_nil,
+      "backfill_registry should not register compile_file iseqs, " \
+      "but registered iseq for: #{result&.first}"
+
+    if result
+      _path, registered_iseq = result
+
+      # Verify: does a trace point on the registered iseq actually fire?
+      fired = false
+      tp = TracePoint.new(:line) { fired = true }
+      tp.enable(target: registered_iseq)
+
+      BackfillCompileTestClass.new.test_method
+
+      tp.disable
+
+      expect(fired).to be(true),
+        "backfill_registry registered an iseq that does not fire when " \
+        "the actual code executes. This is likely a compile_file iseq " \
+        "rather than the require-produced iseq."
     end
-
-    it "does not register compile_file iseqs that would cause probes to never fire" do
-      tempfile = setup_compile_file_scenario
-
-      tracker.backfill_registry
-
-      result = tracker.iseqs_for_path_suffix(tempfile.path)
-
-      expect(result).to be_nil,
-        "backfill_registry should not register compile_file iseqs, " \
-        "but registered iseq for: #{result&.first}"
-
-      if result
-        _path, registered_iseq = result
-
-        # Verify: does a trace point on the registered iseq actually fire?
-        fired = false
-        tp = TracePoint.new(:line) { fired = true }
-        tp.enable(target: registered_iseq)
-
-        BackfillCompileTestClass.new.test_method
-
-        tp.disable
-
-        expect(fired).to be(true),
-          "backfill_registry registered an iseq that does not fire when " \
-          "the actual code executes. This is likely a compile_file iseq " \
-          "rather than the require-produced iseq."
-      end
-    ensure
-      Object.send(:remove_const, :BackfillCompileTestClass) if defined?(BackfillCompileTestClass)
-      tempfile&.close
-      tempfile&.unlink
-    end
-  end
-
-  # On Ruby < 3.1, backfill_registry uses the first_lineno == 0
-  # heuristic. compile_file produces iseqs with first_lineno == 1,
-  # so they are excluded by the same check. This test verifies the
-  # fallback path works on all supported Ruby versions.
-  context "with first_lineno fallback (all Ruby versions)" do
-    it "does not register compile_file iseqs via first_lineno check" do
-      tempfile = setup_compile_file_scenario
-
-      # Force the first_lineno fallback by stubbing iseq_type away
-      allow(Datadog::DI).to receive(:respond_to?).and_call_original
-      allow(Datadog::DI).to receive(:respond_to?).with(:iseq_type).and_return(false)
-
-      tracker.backfill_registry
-
-      result = tracker.iseqs_for_path_suffix(tempfile.path)
-
-      expect(result).to be_nil,
-        "backfill_registry (first_lineno fallback) should not register " \
-        "compile_file iseqs, but registered iseq for: #{result&.first}"
-    ensure
-      Object.send(:remove_const, :BackfillCompileTestClass) if defined?(BackfillCompileTestClass)
-      tempfile&.close
-      tempfile&.unlink
-    end
+  ensure
+    Object.send(:remove_const, :BackfillCompileTestClass) if defined?(BackfillCompileTestClass)
+    tempfile&.close
+    tempfile&.unlink
   end
 end

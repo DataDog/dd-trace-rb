@@ -35,11 +35,7 @@ gem "tzinfo-data", platforms: %i[ mingw mswin x64_mingw jruby ]
 gem "bootsnap", require: false
 
 group :development, :test do
-  if RUBY_VERSION >= '3.1'
-    gem "debug", platforms: %i,mri mingw x64_mingw,
-  else
-    gem "byebug", platforms: %w,mri,
-  end
+  gem "debug", platforms: %i,mri mingw x64_mingw,
 
   gem "rspec-rails", "~> 6.0.0"
 end

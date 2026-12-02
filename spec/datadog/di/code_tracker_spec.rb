@@ -240,22 +240,13 @@ RSpec.describe Datadog::DI::CodeTracker do
         trace_points: [[1, :line]])
     end
 
-    # On Ruby 3.1+ iseq_type exists natively; on older Rubies
-    # backfill_registry falls back to first_lineno == 0.
-    # Only stub iseq_type when it actually exists — RSpec's
-    # verify_partial_doubles rejects stubs on nonexistent methods.
     before do
       allow(Datadog::DI).to receive(:respond_to?).and_call_original
-      if Datadog::DI.respond_to?(:iseq_type)
-        allow(Datadog::DI).to receive(:respond_to?).with(:iseq_type).and_return(true)
-        # Stub iseq_type to return :top for whole-file iseqs (first_lineno == 0)
-        # and :method for per-method iseqs. Cannot use and_call_original because
-        # the C function expects a real RubyVM::InstructionSequence, not a double.
-        allow(Datadog::DI).to receive(:iseq_type) do |iseq|
-          (iseq.first_lineno == 0) ? :top : :method
-        end
-      else
-        allow(Datadog::DI).to receive(:respond_to?).with(:iseq_type).and_return(false)
+      # Stub iseq_type to return :top for whole-file iseqs (first_lineno == 0)
+      # and :method for per-method iseqs. Cannot use and_call_original because
+      # the C function expects a real RubyVM::InstructionSequence, not a double.
+      allow(Datadog::DI).to receive(:iseq_type) do |iseq|
+        (iseq.first_lineno == 0) ? :top : :method
       end
     end
 
@@ -457,32 +448,6 @@ RSpec.describe Datadog::DI::CodeTracker do
         end
       end
     end
-
-    context "when iseq_type is not available" do
-      before do
-        allow(Datadog::DI).to receive(:respond_to?).with(:iseq_type).and_return(false)
-      end
-
-      it "falls back to first_lineno == 0 for whole-file detection" do
-        allow(Datadog::DI).to receive(:file_iseqs).and_return(
-          [whole_file_iseq, per_method_iseq],
-        )
-
-        tracker.backfill_registry
-
-        registry = tracker.send(:registry)
-        expect(registry.length).to eq(1)
-        expect(registry["/app/lib/foo.rb"]).to equal(whole_file_iseq)
-      end
-
-      it "skips iseqs with non-zero first_lineno" do
-        allow(Datadog::DI).to receive(:file_iseqs).and_return([per_method_iseq])
-
-        tracker.backfill_registry
-
-        expect(tracker.send(:registry)).to be_empty
-      end
-    end
   end
 
   describe "#start calls backfill_registry" do
@@ -505,16 +470,11 @@ RSpec.describe Datadog::DI::CodeTracker do
   describe "#iseqs_for_path_suffix with backfilled entries" do
     before do
       allow(Datadog::DI).to receive(:respond_to?).and_call_original
-      if Datadog::DI.respond_to?(:iseq_type)
-        allow(Datadog::DI).to receive(:respond_to?).with(:iseq_type).and_return(true)
-        # Stub iseq_type to return :top for whole-file iseqs (first_lineno == 0)
-        # and :method for per-method iseqs. Cannot use and_call_original because
-        # the C function expects a real RubyVM::InstructionSequence, not a double.
-        allow(Datadog::DI).to receive(:iseq_type) do |iseq|
-          (iseq.first_lineno == 0) ? :top : :method
-        end
-      else
-        allow(Datadog::DI).to receive(:respond_to?).with(:iseq_type).and_return(false)
+      # Stub iseq_type to return :top for whole-file iseqs (first_lineno == 0)
+      # and :method for per-method iseqs. Cannot use and_call_original because
+      # the C function expects a real RubyVM::InstructionSequence, not a double.
+      allow(Datadog::DI).to receive(:iseq_type) do |iseq|
+        (iseq.first_lineno == 0) ? :top : :method
       end
     end
 
@@ -694,15 +654,8 @@ RSpec.describe Datadog::DI::CodeTracker do
     before do
       allow(Datadog::DI).to receive(:respond_to?).and_call_original
       allow(Datadog::DI).to receive(:respond_to?).with(:all_iseqs).and_return(true)
-      # Only stub iseq_type when it actually exists — RSpec's partial double
-      # verification rejects stubs for undefined methods (Ruby < 3.1).
-      if Datadog::DI.respond_to?(:iseq_type)
-        allow(Datadog::DI).to receive(:respond_to?).with(:iseq_type).and_return(true)
-        allow(Datadog::DI).to receive(:iseq_type) do |iseq|
-          (iseq.first_lineno == 0) ? :top : :method
-        end
-      else
-        allow(Datadog::DI).to receive(:respond_to?).with(:iseq_type).and_return(false)
+      allow(Datadog::DI).to receive(:iseq_type) do |iseq|
+        (iseq.first_lineno == 0) ? :top : :method
       end
     end
 
@@ -884,15 +837,8 @@ RSpec.describe Datadog::DI::CodeTracker do
     before do
       allow(Datadog::DI).to receive(:respond_to?).and_call_original
       allow(Datadog::DI).to receive(:respond_to?).with(:all_iseqs).and_return(true)
-      # Only stub iseq_type when it actually exists — RSpec's partial double
-      # verification rejects stubs for undefined methods (Ruby < 3.1).
-      if Datadog::DI.respond_to?(:iseq_type)
-        allow(Datadog::DI).to receive(:respond_to?).with(:iseq_type).and_return(true)
-        allow(Datadog::DI).to receive(:iseq_type) do |iseq|
-          (iseq.first_lineno == 0) ? :top : :method
-        end
-      else
-        allow(Datadog::DI).to receive(:respond_to?).with(:iseq_type).and_return(false)
+      allow(Datadog::DI).to receive(:iseq_type) do |iseq|
+        (iseq.first_lineno == 0) ? :top : :method
       end
     end
 
@@ -925,8 +871,6 @@ RSpec.describe Datadog::DI::CodeTracker do
     end
 
     it "excludes compile_file :top iseqs from per_method_registry" do
-      next skip "iseq_type not available on Ruby < 3.1" unless Datadog::DI.respond_to?(:iseq_type)
-
       compile_file_iseq = instance_double(RubyVM::InstructionSequence,
         absolute_path: "/app/lib/foo.rb",
         first_lineno: 1)

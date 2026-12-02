@@ -4,22 +4,13 @@ source "https://rubygems.org"
 
 gem 'puma'
 gem 'unicorn'
-if RUBY_VERSION < '2.6.0'
-  gem 'passenger', '< 6.0.23'
-else
-  gem 'passenger'
-end
+gem 'passenger'
 gem 'rack'
 gem 'rackup'
 
 # Known compatibility issue: https://github.com/redis/redis-rb/issues/1142
 gem 'redis', '< 5'
-# Sidekiq 7 requires Ruby 2.7+
-if RUBY_VERSION >= '2.7.0'
-  gem 'sidekiq', '~> 7'
-else
-  gem 'sidekiq', '~> 6.5'
-end
+gem 'sidekiq', '~> 7'
 gem 'resque'
 gem 'rake'
 
@@ -28,11 +19,7 @@ gem 'dogstatsd-ruby'
 gem 'datadog', *Datadog::DemoEnv.gem_spec('datadog')
 
 # Development
-if RUBY_VERSION >= '3.1'
-  gem "debug", platforms: %i,mri mingw x64_mingw,
-else
-  gem "byebug", platforms: %w,mri,
-end
+gem "debug", platforms: %i,mri mingw x64_mingw,
 gem 'pry-byebug' if RUBY_ENGINE != 'truffleruby' && RUBY_VERSION < '3.2.0'
 # gem 'pry-stack_explorer', platform: :ruby
 # gem 'rbtrace'

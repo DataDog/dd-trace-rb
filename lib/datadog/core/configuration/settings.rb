@@ -25,7 +25,7 @@ module Datadog
         include Base
 
         # @!visibility private
-        def initialize(*_)
+        def initialize(...)
           super
 
           # WORKAROUND: The values for services, version, and env can get set either directly OR as a side effect of
@@ -270,7 +270,7 @@ module Datadog
           # This feature is disabled by default
           #
           # @warn Due to bugs in Ruby we only recommend enabling this feature in
-          #       Ruby versions 2.x, 3.1.4+, 3.2.3+ and 3.3.0+
+          #       Ruby versions 3.1.4+, 3.2.3+ and 3.3.0+
           #       (more details in {Datadog::Profiling::Component.enable_allocation_profiling?})
           #
           # @default `DD_PROFILING_ALLOCATION_ENABLED` environment variable as a boolean, otherwise `false`
@@ -319,7 +319,7 @@ module Datadog
             # Can be used to enable/disable garbage collection profiling.
             #
             # @warn To avoid https://bugs.ruby-lang.org/issues/18464 even when enabled, GC profiling is only started
-            #       for Ruby versions 2.x, 3.1.4+, 3.2.3+ and 3.3.0+
+            #       for Ruby versions 3.1.4+, 3.2.3+ and 3.3.0+
             #       (more details in {Datadog::Profiling::Component.enable_gc_profiling?})
             #
             # @default `DD_PROFILING_GC_ENABLED` environment variable, otherwise `true`
@@ -460,7 +460,6 @@ module Datadog
             # the new process is running, causing it to fail with the `Profiling timer expired` error message.
             # To avoid this, the profiler installs a monkey patch on `Kernel#exec` to stop profiling before actually
             # calling `exec`.
-            # This monkey patch is available for Ruby 2.7+; let us know if you need it on earlier Rubies.
             # For more details see https://github.com/DataDog/dd-trace-rb/issues/5101 .
             #
             # @default `DD_PROFILING_SHUTDOWN_ON_EXEC_ENABLED` environment variable as a boolean,
@@ -608,10 +607,8 @@ module Datadog
             #
             # We recommend using this setting with Ruby 3.2.5+ / Ruby 3.3.4+ and above
             # as they include additional safety measures added in https://github.com/ruby/ruby/pull/11036.
-            # We have not validated it thoroughly with earlier versions, but in practice it should work on Ruby 3.0+
+            # We have not validated it thoroughly with earlier versions, but in practice it should work on all supported Rubies
             # (the key change was https://github.com/ruby/ruby/pull/3296).
-            #
-            # Enabling this on Ruby 2 is not recommended as it may cause VM crashes and/or incorrect data.
             #
             # @default true on Ruby 3.2.5+ / Ruby 3.3.4+, false on older Rubies
             option :sighandler_sampling_enabled do |o|

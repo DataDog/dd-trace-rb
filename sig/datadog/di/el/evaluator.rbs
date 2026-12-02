@@ -19,8 +19,6 @@ module Datadog
 
         HASH_SELECT: UnboundMethod
 
-        IDENTITY_MODE_CHECK: UnboundMethod
-
         @regexps: Array[Regexp]
 
         def initialize: (?Array[Regexp] regexps) -> void

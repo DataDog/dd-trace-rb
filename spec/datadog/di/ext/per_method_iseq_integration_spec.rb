@@ -19,8 +19,6 @@ RSpec.describe "Per-method iseq line probe integration" do
   di_test
 
   before(:all) do
-    skip "Test requires iseq_type (Ruby < 3.1)" unless Datadog::DI.respond_to?(:iseq_type)
-
     # Hard precondition: require-produced :top iseq must be gone; only
     # method iseqs may remain for this file.
     target = "per_method_iseq_integration_test_class.rb"

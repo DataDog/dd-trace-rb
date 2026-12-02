@@ -27,8 +27,7 @@ iseq objects:
 | `:method` | One per method definition | >= 1 | def keyword |
 | `:rescue`/`:ensure` | Rescue/ensure blocks | >= 1 | rescue/ensure keyword |
 
-`DI.iseq_type` (wraps `rb_iseq_type`, Ruby 3.1+) returns the type as a
-Symbol. On Ruby < 3.1, `first_lineno == 0` identifies whole-file iseqs.
+`DI.iseq_type` (wraps `rb_iseq_type`) returns the type as a Symbol.
 
 ### What survives GC
 
@@ -85,7 +84,7 @@ require_relative "test_class"
 # 2. Immediately capture the :top iseq in a constant
 TEST_TOP_ISEQ = Datadog::DI.file_iseqs.find { |i|
   i.absolute_path&.end_with?("test_class.rb") &&
-    (Datadog::DI.respond_to?(:iseq_type) ? Datadog::DI.iseq_type(i) == :top : i.first_lineno == 0)
+    Datadog::DI.iseq_type(i) == :top
 }
 
 # 3. Safe to re-enable GC — the constant holds the reference
