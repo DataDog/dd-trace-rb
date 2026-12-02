@@ -250,7 +250,7 @@ void miteruby_consumer_stats(VALUE stats_as_hash) {
     ID2SYM(rb_intern("miteruby_location_set_entries")), SIZET2NUM(location_entries),
     ID2SYM(rb_intern("miteruby_unique_stacks_map_entries")), SIZET2NUM(stack_dedup.map_entries),
   };
-  for (size_t i = 0; i < sizeof(arguments) / sizeof(VALUE); i += 2) rb_hash_aset(stats_as_hash, arguments[i], arguments[i + 1]);
+  rb_hash_bulk_insert(VALUE_COUNT(arguments), arguments, stats_as_hash);
 }
 
 miteruby_raw_events_queue_t *miteruby_consumer_init(void) {
