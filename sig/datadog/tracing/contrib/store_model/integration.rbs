@@ -15,6 +15,8 @@ module Datadog
 
           def self.compatible?: () -> bool
 
+          def auto_instrument?: () -> false
+
           def new_configuration: () -> Configuration::Settings
 
           def patcher: () -> singleton(Patcher)

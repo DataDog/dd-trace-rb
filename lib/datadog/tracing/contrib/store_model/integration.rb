@@ -14,9 +14,8 @@ module Datadog
 
           MINIMUM_VERSION = Gem::Version.new("1.0.0")
 
-          # Not auto-patched: every StoreModel attribute read or write creates a span.
           # @public_api Changing the integration name or integration options can cause breaking changes
-          register_as :store_model, auto_patch: false
+          register_as :store_model
 
           def self.version
             Gem.loaded_specs["store_model"]&.version
@@ -29,6 +28,11 @@ module Datadog
           def self.compatible?
             version = self.version
             super && !version.nil? && version >= MINIMUM_VERSION
+          end
+
+          # Opt-in only: every StoreModel attribute read or write creates a span.
+          def auto_instrument?
+            false
           end
 
           def new_configuration
