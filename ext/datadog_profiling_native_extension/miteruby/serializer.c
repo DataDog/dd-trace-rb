@@ -523,6 +523,18 @@ static uint8_t *encode_varint_field(uint8_t *dest DDTRACE_LIFETIMEBOUND, uint32_
   return encode_varint_inplace(dest, value);
 }
 
+static miteruby_serializer_exit_reason_t emit_function_fragment(
+  pb_ostream_t *stream, miteruby_pprof_fragment_function_function_t function
+) {
+  uint8_t bytes[MITERUBY_PPROF_FRAGMENT_FUNCTION_FUNCTION_SIZE];
+  uint8_t *end = encode_varint_field(bytes, MITERUBY_PPROF_FRAGMENT_FUNCTION_FUNCTION_ID_TAG, function.id);
+  end = encode_varint_field(end, MITERUBY_PPROF_FRAGMENT_FUNCTION_FUNCTION_NAME_TAG, (uint64_t) function.name);
+  end = encode_varint_field(end, MITERUBY_PPROF_FRAGMENT_FUNCTION_FUNCTION_FILENAME_TAG, (uint64_t) function.filename);
+  if (!pb_encode_tag(stream, PB_WT_STRING, MITERUBY_PPROF_FRAGMENT_FUNCTION_FUNCTION_TAG) ||
+      !pb_encode_string(stream, bytes, (size_t) (end - bytes))) return MITERUBY_SERIALIZER_FUNCTION_ENCODING_ERROR;
+  return MITERUBY_SERIALIZER_OK;
+}
+
 static miteruby_serializer_exit_reason_t emit_location_fragment(
   pb_ostream_t *stream, uint64_t location_id, uint64_t function_id, int64_t line
 ) {
@@ -811,21 +823,15 @@ static miteruby_serializer_exit_reason_t serialize_no_gvl(miteruby_serializer_pe
 
   // 7. Emit FragmentFunction: Fixed placeholders (Does not require GVL)
   for (size_t i = 1; i < sizeof(fixed_function_values) / sizeof(fixed_function_values[0]); i++) {
-    miteruby_pprof_fragment_function_t fragment = {.has_function = true, .function = fixed_function_values[i]};
-    if (!pb_encode(stream, MITERUBY_PPROF_FRAGMENT_FUNCTION_FIELDS, &fragment))
-      return MITERUBY_SERIALIZER_FUNCTION_ENCODING_ERROR;
+    RETURN_IF_ERROR(emit_function_fragment(stream, fixed_function_values[i]));
     RETURN_IF_ERROR(flush_if_needed(state));
   }
 
   // 8. Emit FragmentFunction: From profile data (Does not require GVL)
   for (size_t i = 0; i < function_count; i++) {
     int64_t name_id = string_table_id_for(i, thread_count);
-    miteruby_pprof_fragment_function_t fragment = {
-      .has_function = true,
-      .function = {.id = function_id_for(i), .name = name_id, .filename = name_id + 1},
-    };
-    if (!pb_encode(stream, MITERUBY_PPROF_FRAGMENT_FUNCTION_FIELDS, &fragment))
-      return MITERUBY_SERIALIZER_FUNCTION_ENCODING_ERROR;
+    miteruby_pprof_fragment_function_function_t function = {.id = function_id_for(i), .name = name_id, .filename = name_id + 1};
+    RETURN_IF_ERROR(emit_function_fragment(stream, function));
     RETURN_IF_ERROR(flush_if_needed(state));
   }
 

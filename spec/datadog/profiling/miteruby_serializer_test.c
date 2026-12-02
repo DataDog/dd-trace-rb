@@ -184,6 +184,28 @@ static void test_sample_label_wire_encoding(void) {
   }
 }
 
+static void test_function_wire_encoding(void) {
+  const uint64_t ids[] = {0, 1, 127, 128, UINT64_MAX};
+  const int64_t strings[] = {0, 1, 16383, 16384, INT64_MAX, -1, INT64_MIN};
+  for (size_t i = 0; i < sizeof(ids) / sizeof(ids[0]); i++) {
+    for (size_t j = 0; j < sizeof(strings) / sizeof(strings[0]); j++) {
+      for (size_t k = 0; k < sizeof(strings) / sizeof(strings[0]); k++) {
+        miteruby_pprof_fragment_function_t fragment = {.has_function = true, .function = {
+          .id = ids[i], .name = strings[j], .filename = strings[k],
+        }};
+        uint8_t expected[MITERUBY_PPROF_FRAGMENT_FUNCTION_SIZE], actual[sizeof(expected)];
+        pb_ostream_t reference = pb_ostream_from_buffer(expected, sizeof(expected));
+        assert(pb_encode(&reference, MITERUBY_PPROF_FRAGMENT_FUNCTION_FIELDS, &fragment));
+        pb_ostream_t output = pb_ostream_from_buffer(actual, reference.bytes_written);
+        assert(emit_function_fragment(&output, fragment.function) == MITERUBY_SERIALIZER_OK);
+        assert(output.bytes_written == reference.bytes_written && memcmp(actual, expected, output.bytes_written) == 0);
+        output = pb_ostream_from_buffer(actual, reference.bytes_written - 1);
+        assert(emit_function_fragment(&output, fragment.function) == MITERUBY_SERIALIZER_FUNCTION_ENCODING_ERROR);
+      }
+    }
+  }
+}
+
 static void test_safe_line_lookup(void) {
   VALUE fixture = rb_eval_string(
     "sample = proc {\n 42\n}; "
@@ -785,6 +807,7 @@ int main(int argc, char **argv) {
   encoded_profile_init(profiling);
   private_vm_api_access_init();
   setup_signal_handler_init(profiling);
+  test_function_wire_encoding();
   test_location_wire_encoding();
   test_packed_varints();
   test_sample_label_wire_encoding();
