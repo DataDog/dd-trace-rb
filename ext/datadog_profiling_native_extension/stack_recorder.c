@@ -343,7 +343,7 @@ static VALUE _native_new(VALUE klass) {
   ddog_prof_Slice_SampleType sample_types = {.ptr = all_sample_types, .len = ALL_VALUE_TYPES_COUNT};
 
   initialize_slot_concurrency_control(state);
-  for (uint8_t i = 0; i < ALL_VALUE_TYPES_COUNT; i++) { state->position_for[i] = all_value_types_positions[i]; }
+  memcpy(state->position_for, all_value_types_positions, ALL_VALUE_TYPES_COUNT);
   state->enabled_values_count = ALL_VALUE_TYPES_COUNT;
   state->stats_lifetime = (struct lifetime_stats) {
     .serialization_time_ns_min = INT64_MAX,
