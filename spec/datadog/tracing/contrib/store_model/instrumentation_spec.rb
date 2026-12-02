@@ -1,5 +1,7 @@
 require "datadog/tracing/contrib/support/spec_helper"
 require "datadog"
+# store_model calls Hash#with_indifferent_access without requiring it.
+require "active_support/core_ext/hash/indifferent_access"
 require "store_model"
 
 RSpec.describe Datadog::Tracing::Contrib::StoreModel::Instrumentation do
