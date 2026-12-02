@@ -99,7 +99,7 @@ MITERUBY_INTERNAL miteruby_stack_dedup_stats_t miteruby_stack_dedup_stats(void) 
 }
 
 MITERUBY_INTERNAL miteruby_stack_t miteruby_stack_dedup_get(uint8_t *events, miteruby_stack_dedup_id_t stack_id) {
-  miteruby_event_deduped_sample_t *event = __builtin_assume_aligned(events + stack_id.offset, _Alignof(miteruby_event_deduped_sample_t));
+  miteruby_event_deduped_sample_t *event = miteruby_deduped_event_at(events, stack_id.offset);
   miteruby_stored_stack_t *stack = &event->stack;
   return (miteruby_stack_t) {
     .frame_count = stack->frame_count,
@@ -115,7 +115,7 @@ MITERUBY_INTERNAL miteruby_stack_dedup_result_t miteruby_stack_dedup_get_or_rese
     return (miteruby_stack_dedup_result_t) {.error_storage_full = true};
   }
 
-  miteruby_event_deduped_sample_t *event = __builtin_assume_aligned(events + events_pos, _Alignof(miteruby_event_deduped_sample_t));
+  miteruby_event_deduped_sample_t *event = miteruby_deduped_event_at(events, events_pos);
   event->stack.frame_count = 0;
   event->stack.ids_size = 0;
   event->header.size_bytes = sizeof(miteruby_event_deduped_sample_t);
@@ -145,7 +145,7 @@ MITERUBY_INTERNAL bool miteruby_stack_dedup_commit(
   verstable_unique_stacks_map_itr entry = verstable_unique_stacks_map_get_or_insert(&stack_dedup_state.unique_stacks, stack_hash, stack_id);
   if (verstable_unique_stacks_map_is_end(entry)) return false;
 
-  miteruby_event_deduped_sample_t *event = __builtin_assume_aligned(events + stack_id.offset, _Alignof(miteruby_event_deduped_sample_t));
+  miteruby_event_deduped_sample_t *event = miteruby_deduped_event_at(events, stack_id.offset);
   event->stack.ids_size = (uint16_t) (ids_end - event->stack.ids);
   event->header.size_bytes = (uint16_t) MITERUBY_ROUND_UP_TO_8_BYTES(offsetof(miteruby_event_deduped_sample_t, stack.ids) + event->stack.ids_size);
   return true;

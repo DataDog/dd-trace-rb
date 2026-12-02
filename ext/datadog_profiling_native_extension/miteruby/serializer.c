@@ -846,7 +846,7 @@ static miteruby_serializer_exit_reason_t serialize_no_gvl(miteruby_serializer_pe
 
   // 10. Emit FragmentSample (Does not require GVL, depends: 2)
   for (size_t pos = 0; pos < interned_events_pos;) {
-    const miteruby_event_deduped_sample_t *event = __builtin_assume_aligned(interned_events_queue + pos, _Alignof(miteruby_event_deduped_sample_t));
+    const miteruby_event_deduped_sample_t *event = miteruby_deduped_event_at(interned_events_queue, pos);
     miteruby_stack_t stack = miteruby_stack_dedup_get(interned_events_queue, event->stack_id);
     bool unavailable = stack.frame_count == 0;
     size_t location_count = unavailable ? 1 : stack.frame_count;
