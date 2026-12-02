@@ -452,10 +452,10 @@ void sample_thread(
       // Pass in allow_allocation: false since we never want to allow allocations during sampling.
       ssize_t written = ddtrace_location_label(cme, iseq, qualified_name_buf, qualified_name_buf_size, false);
       if (written > 0) {
-        frame_name = (ddog_CharSlice) {.ptr = qualified_name_buf, .len = written};
+        frame_name = (ddog_CharSlice) {.ptr = qualified_name_buf, .len = (size_t) written};
         scratch_name = qualified_name_buf;
-        qualified_name_buf += written;
-        qualified_name_buf_size -= written;
+        qualified_name_buf += frame_name.len;
+        qualified_name_buf_size -= frame_name.len;
       } else {
         frame_name = unqualified_name(cme, iseq); // just the method name
       }
