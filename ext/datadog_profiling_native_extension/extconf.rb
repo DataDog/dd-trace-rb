@@ -106,6 +106,9 @@ if have_macro("__clang__")
   # Ruby defines RUBY_Qnil as a cast of the enum constant with the same name, so Clang warns every time we use Qnil.
   append_cflags "-Wno-disabled-macro-expansion"
 
+  # With older Ruby headers or older Clang, Ruby method registration can trigger warnings.
+  append_cflags "-Wno-used-but-marked-unused" if RUBY_VERSION < "3" || try_constant("__clang_major__") < 17
+
   # We require C11 above, so using _Atomic and _Static_assert is fine.
   append_cflags "-Wno-pre-c11-compat"
 
