@@ -454,62 +454,30 @@ static VALUE _native_initialize(int argc, VALUE *argv, DDTRACE_UNUSED VALUE _sel
 
   heap_recorder_set_sample_rate(state->heap_recorder, NUM2INT(heap_sample_every));
 
-  uint8_t requested_values_count = ALL_VALUE_TYPES_COUNT -
-    (alloc_samples_enabled == Qtrue? 0 : 2) -
-    (heap_samples_enabled == Qtrue ? 0 : 1) -
-    (heap_size_enabled == Qtrue ? 0 : 1);
+  if (alloc_samples_enabled == Qtrue && heap_samples_enabled == Qtrue && heap_size_enabled == Qtrue) return Qtrue;
 
-  if (requested_values_count == ALL_VALUE_TYPES_COUNT) return Qtrue; // Nothing to do, this is the default
-
-  // When some sample types are disabled, we need to reconfigure libdatadog to record less types,
-  // as well as reconfigure the position_for array to push the disabled types to the end so they don't get recorded.
-  // See record_sample for details on the use of position_for.
-
-  state->enabled_values_count = requested_values_count;
-
+  const struct { uint8_t id; bool enabled; } types[] = {
+    {CPU_SAMPLES_VALUE_ID, true},
+    {WALL_TIME_VALUE_ID, true},
+    {CPU_TIME_VALUE_ID, true},
+    {TIMELINE_VALUE_ID, true},
+    {ALLOC_SAMPLES_VALUE_ID, alloc_samples_enabled == Qtrue},
+    {ALLOC_SAMPLES_UNSCALED_VALUE_ID, alloc_samples_enabled == Qtrue},
+    {HEAP_SAMPLES_VALUE_ID, heap_samples_enabled == Qtrue},
+    {HEAP_SIZE_VALUE_ID, heap_size_enabled == Qtrue},
+  };
   ddog_prof_SampleType enabled_sample_types[ALL_VALUE_TYPES_COUNT];
-  uint8_t next_enabled_pos = 0;
-  uint8_t next_disabled_pos = requested_values_count;
-
-  // CPU_SAMPLES is always enabled
-  enabled_sample_types[next_enabled_pos] = DDOG_PROF_SAMPLE_TYPE_CPU_SAMPLES;
-  state->position_for[CPU_SAMPLES_VALUE_ID] = next_enabled_pos++;
-
-  // WALL_TIME is always enabled
-  enabled_sample_types[next_enabled_pos] = DDOG_PROF_SAMPLE_TYPE_WALL_TIME;
-  state->position_for[WALL_TIME_VALUE_ID] = next_enabled_pos++;
-
-  // CPU_TIME is always enabled
-  enabled_sample_types[next_enabled_pos] = DDOG_PROF_SAMPLE_TYPE_CPU_TIME;
-  state->position_for[CPU_TIME_VALUE_ID] = next_enabled_pos++;
-
-  // TIMELINE is always enabled
-  enabled_sample_types[next_enabled_pos] = DDOG_PROF_SAMPLE_TYPE_TIMELINE;
-  state->position_for[TIMELINE_VALUE_ID] = next_enabled_pos++;
-
-  if (alloc_samples_enabled == Qtrue) {
-    enabled_sample_types[next_enabled_pos] = DDOG_PROF_SAMPLE_TYPE_ALLOC_SAMPLES;
-    state->position_for[ALLOC_SAMPLES_VALUE_ID] = next_enabled_pos++;
-
-    enabled_sample_types[next_enabled_pos] = DDOG_PROF_SAMPLE_TYPE_ALLOC_SAMPLES_UNSCALED;
-    state->position_for[ALLOC_SAMPLES_UNSCALED_VALUE_ID] = next_enabled_pos++;
-  } else {
-    state->position_for[ALLOC_SAMPLES_VALUE_ID] = next_disabled_pos++;
-    state->position_for[ALLOC_SAMPLES_UNSCALED_VALUE_ID] = next_disabled_pos++;
+  uint8_t pos = 0;
+  for (size_t i = 0; i < sizeof(types) / sizeof(types[0]); i++) {
+    if (types[i].enabled) {
+      uint8_t id = types[i].id;
+      enabled_sample_types[pos] = all_sample_types[id];
+      state->position_for[id] = pos++;
+    }
   }
-
-  if (heap_samples_enabled == Qtrue) {
-    enabled_sample_types[next_enabled_pos] = DDOG_PROF_SAMPLE_TYPE_HEAP_LIVE_SAMPLES;
-    state->position_for[HEAP_SAMPLES_VALUE_ID] = next_enabled_pos++;
-  } else {
-    state->position_for[HEAP_SAMPLES_VALUE_ID] = next_disabled_pos++;
-  }
-
-  if (heap_size_enabled == Qtrue) {
-    enabled_sample_types[next_enabled_pos] = DDOG_PROF_SAMPLE_TYPE_HEAP_LIVE_SIZE;
-    state->position_for[HEAP_SIZE_VALUE_ID] = next_enabled_pos++;
-  } else {
-    state->position_for[HEAP_SIZE_VALUE_ID] = next_disabled_pos++;
+  state->enabled_values_count = pos;
+  for (size_t i = 0; i < sizeof(types) / sizeof(types[0]); i++) {
+    if (!types[i].enabled) state->position_for[types[i].id] = pos++;
   }
   heap_recorder_set_size_enabled(state->heap_recorder, heap_size_enabled);
 
