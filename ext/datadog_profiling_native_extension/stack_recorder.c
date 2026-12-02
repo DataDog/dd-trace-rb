@@ -881,8 +881,7 @@ static VALUE test_slot_mutex_state(VALUE recorder_instance, int slot) {
 }
 
 static ddog_Timespec system_epoch_now_timespec(void) {
-  long now_ns = system_epoch_time_now_ns();
-  return (ddog_Timespec) {.seconds = now_ns / SECONDS_AS_NS(1), .nanoseconds = now_ns % SECONDS_AS_NS(1)};
+  return ddog_timespec_from_epoch_ns(system_epoch_time_now_ns());
 }
 
 // After the Ruby VM forks, this method gets called in the child process to clean up any leftover state from the parent.

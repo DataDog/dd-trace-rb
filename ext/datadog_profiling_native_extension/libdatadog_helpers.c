@@ -2,6 +2,14 @@
 
 #include <ruby.h>
 #include "ruby_helpers.h"
+#include "time_helpers.h"
+
+ddog_Timespec ddog_timespec_from_epoch_ns(int64_t ns) {
+  return (ddog_Timespec) {
+    .seconds = ns / SECONDS_AS_NS(1),
+    .nanoseconds = (uint32_t) (ns % SECONDS_AS_NS(1)),
+  };
+}
 
 const char *ruby_value_type_to_string(enum ruby_value_type type) {
   return ruby_value_type_to_char_slice(type).ptr;

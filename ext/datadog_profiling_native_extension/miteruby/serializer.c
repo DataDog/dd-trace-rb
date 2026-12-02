@@ -7,6 +7,7 @@
 #include "../datadog_ruby_common.h"
 #include "../encoded_profile.h"
 #include "../helpers.h"
+#include "../libdatadog_helpers.h"
 #include "../private_vm_api_access.h"
 #include "../native_filenames.h"
 #include "../ruby_helpers.h"
@@ -880,8 +881,8 @@ static VALUE native_serialize(DDTRACE_UNUSED VALUE klass, VALUE serializer) {
   int64_t start_time_ns = state->start_time_ns;
   int64_t finish_time_ns = state->finish_time_ns;
   state->start_time_ns = finish_time_ns;
-  ddog_Timespec profile_start = {.seconds = start_time_ns / SECONDS_AS_NS(1), .nanoseconds = start_time_ns % SECONDS_AS_NS(1)};
-  ddog_Timespec profile_end = {.seconds = finish_time_ns / SECONDS_AS_NS(1), .nanoseconds = finish_time_ns % SECONDS_AS_NS(1)};
+  ddog_Timespec profile_start = ddog_timespec_from_epoch_ns(start_time_ns);
+  ddog_Timespec profile_end = ddog_timespec_from_epoch_ns(finish_time_ns);
 
   ddog_ByteSlice bytes = {.ptr = state->compressed_serialization_buffer, .len = state->compressed_serialization_size};
   ddog_prof_EncodedProfile_Result encoded = ddog_prof_EncodedProfile_from_bytes(bytes, profile_start, profile_end);
