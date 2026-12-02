@@ -72,13 +72,13 @@ static __attribute__((noinline)) bool miteruby_sample_event_publish_internal(
 ) {
   monotonic_time_t timestamp = monotonic_time_now();
   miteruby_sample_frames_t frames;
-  int count = ddtrace_rb_profile_frames(thread.value, 0, MAX_FRAMES_LIMIT_PLUS_ONE, frames, true);
+  int captured_frames = ddtrace_rb_profile_frames(thread.value, 0, MAX_FRAMES_LIMIT_PLUS_ONE, frames, true);
 
-  bool truncated = count > MAX_FRAMES_LIMIT;
-  if (count < 0) count = 0;
-  if (truncated) count = MAX_FRAMES_LIMIT;
+  if (captured_frames < 0) captured_frames = 0;
+  bool truncated = captured_frames > MAX_FRAMES_LIMIT;
+  uint16_t frame_count = truncated ? MAX_FRAMES_LIMIT : (uint16_t) captured_frames;
 
-  size_t used_bytes = sizeof(miteruby_event_stack_sample_t) + count * MITERUBY_BYTES_PER_FRAME;
+  size_t used_bytes = sizeof(miteruby_event_stack_sample_t) + frame_count * MITERUBY_BYTES_PER_FRAME;
   size_t size_bytes = MITERUBY_ROUND_UP_TO_8_BYTES(used_bytes);
 
   // Note: We use stack-allocated storage, and thus it's not zero-initialized. So we need to make sure to never read or
@@ -93,10 +93,10 @@ static __attribute__((noinline)) bool miteruby_sample_event_publish_internal(
   event->header.cpu_time = cpu_time;
   event->thread = thread;
   event->header.stack_truncated = truncated;
-  event->header.frame_count = (uint16_t) count;
+  event->header.frame_count = frame_count;
 
-  miteruby_bytecode_pos_t *bytecode_positions = (miteruby_bytecode_pos_t *)&event->frames[count];
-  for (uint16_t i = 0; i < count; i++) {
+  miteruby_bytecode_pos_t *bytecode_positions = (miteruby_bytecode_pos_t *)&event->frames[frame_count];
+  for (uint16_t i = 0; i < frame_count; i++) {
     const frame_info *frame = &frames[i];
     event->frames[i] = (miteruby_function_t) {
       .cme = frame->cme,
