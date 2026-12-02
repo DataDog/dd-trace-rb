@@ -1011,11 +1011,10 @@ VALUE thread_context_collector_sample_after_gc(VALUE self_instance) {
     return Qnil;
   }
 
-  int max_labels_needed_for_gc = 7; // Magic number gets validated inside gc_profiling_set_metadata
-  ddog_prof_Label labels[max_labels_needed_for_gc];
-  uint8_t label_pos = gc_profiling_set_metadata(labels, max_labels_needed_for_gc);
+  ddog_prof_Label labels[GC_SAMPLE_MAX_LABELS];
+  uint8_t label_count = gc_profiling_set_metadata(labels);
 
-  ddog_prof_Slice_Label slice_labels = {.ptr = labels, .len = label_pos};
+  ddog_prof_Slice_Label slice_labels = {.ptr = labels, .len = label_count};
 
   // The end_timestamp_ns is treated specially by libdatadog and that's why it's not added as a ddog_prof_Label
   int64_t end_timestamp_ns = monotonic_to_system_epoch_ns(&state->time_converter_state, state->gc_tracking.wall_time_at_previous_gc_ns);
