@@ -122,6 +122,9 @@ if have_macro("__clang__")
   # We use _native_* for C callbacks so they're easy to match to their Ruby methods.
   append_cflags "-Wno-reserved-identifier"
 
+  # This is a C++ compatibility warning. C lets us convert void * to a typed pointer implicitly, but C++ requires a cast.
+  append_cflags "-Wno-implicit-void-ptr-cast"
+
   # The serializer uses variable-length arrays so shallow samples use less stack.
   # The sampling frame limit bounds their size even for the deepest samples.
   append_cflags "-Wno-vla"
