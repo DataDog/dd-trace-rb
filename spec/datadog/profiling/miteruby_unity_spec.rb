@@ -1,15 +1,40 @@
 require "datadog/profiling/spec_helper"
 require "open3"
+require_relative "miteruby_unity_spec_helper"
 
 RSpec.describe "miteruby_unity.o" do
-  before { skip_if_profiling_not_supported }
+  before(:context) { skip_if_profiling_not_supported }
+
+  def build_dir
+    extension = "datadog_profiling_native_extension.#{RUBY_VERSION}_#{RUBY_PLATFORM}"
+    File.expand_path("../../../tmp/#{RUBY_PLATFORM}/#{extension}/#{RUBY_VERSION}", __dir__)
+  end
+
+  describe "miteruby unity build correctness checks" do
+    before(:context) do
+      skip "clang is unavailable" if system("clang", "--version", out: File::NULL).nil?
+
+      @findings = MiterubyUnitySpecHelper.new(build_dir).analyze
+    end
+
+    it "keeps private functions and variables local to their source file" do
+      expect(@findings.private_linkage).to be_empty, @findings.private_linkage.join("\n")
+    end
+
+    it "preserves per-file state and object identity in shared headers" do
+      expect(@findings.header_state).to be_empty, @findings.header_state.join("\n")
+    end
+
+    it "keeps file-local macros and build settings from leaking across includes" do
+      expect(@findings.macro_leaks).to be_empty, @findings.macro_leaks.join("\n")
+    end
+  end
 
   # Allow-list of functions that get exposed outside of miteruby for other parts of the compiler to call.
   # If this and you want something new to be called from the outside, add it here.
   # If this fails and you didn't expect something to be called from the outside, add `static` or `MITERUBY_INTERNAL` to it.
   it "defines only the global symbols used by the rest of the profiling extension" do
-    extension = "datadog_profiling_native_extension.#{RUBY_VERSION}_#{RUBY_PLATFORM}"
-    object = File.expand_path("../../../tmp/#{RUBY_PLATFORM}/#{extension}/#{RUBY_VERSION}/miteruby_unity.o", __dir__)
+    object = File.join(build_dir, "miteruby_unity.o")
     defined_only = PlatformHelpers.mac? ? "-U" : "--defined-only"
     output, error, status = Open3.capture3("nm", "-g", "-P", defined_only, object)
     expect(status).to be_success, error

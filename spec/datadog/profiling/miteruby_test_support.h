@@ -1,6 +1,8 @@
 #pragma once
 
 #define MITERUBY_INTERNAL static
+#undef PB_ENABLE_MALLOC
+#define PB_BUFFER_ONLY 1
 #include "../../../ext/datadog_profiling_native_extension/miteruby/pprof/pb_common.c"
 #include "../../../ext/datadog_profiling_native_extension/miteruby/pprof/pb_encode.c"
 #include "../../../ext/datadog_profiling_native_extension/miteruby/can_overflow.c"
