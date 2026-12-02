@@ -4,4 +4,10 @@
 # mkmf skips its default header dependency rule when a depend file exists, so repeat it here.
 $(OBJS): $(HDRS) $(ruby_headers)
 
+# This warning is GCC-only (Clang silently ignores it), and it's not enabled by default.
+# We enable it here to flag accidental variable sharing. Two .c files that each declare
+# `static int state;` end up sharing one variable in the unity build. A target-specific flag
+# keeps the check on that build. Setting it in extconf.rb would warn about Ruby header
+# redeclarations throughout the profiler.
+miteruby_unity.o: CFLAGS += -Wredundant-decls
 miteruby_unity.o: $(srcdir)/miteruby/*.c $(srcdir)/miteruby/pprof/*.c $(srcdir)/miteruby/pprof/*.h

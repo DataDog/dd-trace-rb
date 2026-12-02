@@ -1,5 +1,13 @@
 #define _GNU_SOURCE 1 // For can_overflow.c, needs to come before other system headers
 
+// Ruby headers repeat some declarations. On Ruby 4.0, both headers below declare ruby_thread_has_gvl_p.
+// Include them here so the warning is active again when we compile the miteruby .c files.
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wredundant-decls"
+#include "ruby_helpers.h"
+#include <ruby/thread.h>
+#pragma GCC diagnostic pop
+
 // Bundled zstd and nanopb declare static functions the profiler never uses.
 #pragma GCC diagnostic ignored "-Wunused-function"
 #include "miteruby_unity.h"
