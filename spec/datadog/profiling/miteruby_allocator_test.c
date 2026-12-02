@@ -14,6 +14,9 @@
 #include <sys/resource.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <libproc.h>
+#endif
 
 static int munmap_error;
 static _Thread_local size_t mmap_length, munmap_length;
@@ -65,6 +68,19 @@ static void test_mapping_name(const char *name, const char *expected_name) {
   }
   assert(fclose(maps) == 0);
   assert(found);
+  miteruby_allocator_free(allocation);
+}
+#elif defined(__APPLE__)
+static void test_mapping_tag(const char *name) {
+  void *allocation = miteruby_allocator_alloc(32, name);
+  assert(allocation != NULL);
+
+  struct proc_regioninfo region;
+  uintptr_t address = (uintptr_t)allocation;
+  int bytes = proc_pidinfo(getpid(), PROC_PIDREGIONINFO, address, &region, sizeof(region));
+  assert(bytes == (int)sizeof(region));
+  assert(address >= region.pri_address && address - region.pri_address < region.pri_size);
+  assert(region.pri_user_tag == 250);
   miteruby_allocator_free(allocation);
 }
 #endif
@@ -273,6 +289,9 @@ int main(int argc, char **argv) {
   char expected_name[87];
   snprintf(expected_name, sizeof(expected_name), "[anon:miteruby.%.70s]", long_name);
   test_mapping_name(long_name, expected_name);
+#elif defined(__APPLE__)
+  test_mapping_tag("raw_events_queue");
+  test_mapping_tag("serializer_zstd");
 #endif
 
   expect_abort(corrupt_magic);

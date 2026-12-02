@@ -9,6 +9,18 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
+#ifdef __APPLE__
+  #include <mach/vm_statistics.h>
+  // For anonymous mappings, macOS accepts a VM tag in mmap's file descriptor argument.
+  // We use tag 250 so you can find miteruby's mappings with the macOS tool `vmmap <ruby-pid>`
+  // or see their combined size with `vmmap -summary <ruby-pid>` (see `man vmmap`).
+  // We assume tag 250 is uncommon enough that other libraries in the same Ruby process
+  // are unlikely to use it. If they do, their mappings count toward the same total.
+  #define MITERUBY_MMAP_FD ((int)VM_MAKE_TAG((unsigned int)VM_MEMORY_APPLICATION_SPECIFIC_11))
+#else
+  #define MITERUBY_MMAP_FD (-1)
+#endif
+
 // In practice, we don't expect our profiler to do more than this in a single allocation -- we'd be adding
 // a lot of memory overhead to an app if we did! This can be raised in the future but I'd advise really thinking
 // through why in production we'd need such usage.
@@ -89,7 +101,7 @@ void *miteruby_allocator_alloc(size_t size, const char *name) {
 
   size_t mapping_size = allocation_mapping_size(size);
 
-  allocation_header *header = mmap(NULL, mapping_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  allocation_header *header = mmap(NULL, mapping_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, MITERUBY_MMAP_FD, 0);
   if (header == MAP_FAILED) return NULL;
 
   memcpy(header->magic, "MITERUBY", sizeof(header->magic));
