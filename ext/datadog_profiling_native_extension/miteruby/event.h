@@ -60,3 +60,7 @@ _Static_assert(
 );
 _Static_assert(sizeof(miteruby_bytecode_pos_t) == 2, "miteruby_bytecode_pos_t must be 2 bytes");
 _Static_assert(sizeof(miteruby_event_stack_sample_t) == 32 && offsetof(miteruby_event_stack_sample_t, frames) == 32, "miteruby_event_stack_sample_t frames must start after a 32-byte prefix");
+
+static inline void miteruby_mark_functions(const miteruby_function_t *functions, size_t count) {
+  if (count > 0) rb_gc_mark_locations((const VALUE *)functions, (const VALUE *)(functions + count));
+}

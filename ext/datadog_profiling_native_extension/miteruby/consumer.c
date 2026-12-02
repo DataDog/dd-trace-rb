@@ -197,7 +197,7 @@ static void consumer_mark(void *data) {
   // it from marking: those references aren't owned by the array and, after a failed insertion, could become stale
   // once nothing else keeps them alive.
   const miteruby_mark_function_array_t *array = &state->mark_function_array;
-  rb_gc_mark_locations((const VALUE *)array->entries, (const VALUE *)&array->entries[array->count]);
+  miteruby_mark_functions(array->entries, array->count);
 
   mutex_unlock(&consumer_state.mutex);
 }

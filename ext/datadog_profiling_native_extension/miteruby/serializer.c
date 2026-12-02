@@ -203,7 +203,7 @@ static miteruby_serializer_exit_reason_t prepare_serialize_with_gvl(
 static void serializer_mark(void *data) {
   miteruby_serializer_persistent_state_t *state = data;
   const miteruby_mark_function_array_t *functions = &state->mark_function_array;
-  if (functions->count > 0) rb_gc_mark_locations((const VALUE *)functions->entries, (const VALUE *)&functions->entries[functions->count]);
+  miteruby_mark_functions(functions->entries, functions->count);
   for (
     verstable_mark_threads_set_itr entry = verstable_mark_threads_set_first(&state->threads_set);
     !verstable_mark_threads_set_is_end(entry);

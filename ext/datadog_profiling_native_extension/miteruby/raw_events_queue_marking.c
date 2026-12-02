@@ -11,7 +11,7 @@ static void miteruby_raw_events_queue_mark_event(const uint64_t *data) {
 
   // Each frame is a contiguous pair of VALUE-sized CME/ISEQ references without padding (asserted in event.h),
   // so rb_gc_mark_locations can scan the whole frames array.
-  rb_gc_mark_locations((const VALUE *)event->frames, (const VALUE *)&event->frames[event->header.frame_count]);
+  miteruby_mark_functions(event->frames, event->header.frame_count);
 }
 
 MITERUBY_INTERNAL void miteruby_raw_events_queue_mark(miteruby_raw_events_queue_t *raw_events_queue) {

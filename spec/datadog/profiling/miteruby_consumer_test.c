@@ -1,7 +1,11 @@
 #define _GNU_SOURCE 1
-#include "miteruby_test_support.h"
-#include "../../../ext/datadog_profiling_native_extension/miteruby/pprof/pprof_fragments.pb.c"
 #include <ruby.h>
+
+static void test_mark_locations(const VALUE *start, const VALUE *end);
+#define rb_gc_mark_locations test_mark_locations
+#include "miteruby_test_support.h"
+#undef rb_gc_mark_locations
+#include "../../../ext/datadog_profiling_native_extension/miteruby/pprof/pprof_fragments.pb.c"
 #include <string.h>
 #include <unistd.h>
 
@@ -18,10 +22,7 @@ static void *test_allocator_alloc(size_t size, const char *name) {
 
 #define miteruby_allocator_alloc test_allocator_alloc
 #include "../../../ext/datadog_profiling_native_extension/miteruby/stack_dedup.c"
-static void test_mark_locations(const VALUE *start, const VALUE *end);
-#define rb_gc_mark_locations test_mark_locations
 #include "../../../ext/datadog_profiling_native_extension/miteruby/consumer.c"
-#undef rb_gc_mark_locations
 #undef miteruby_allocator_alloc
 
 #include "../../../ext/datadog_profiling_native_extension/miteruby/pprof/zstd.c"
@@ -36,7 +37,10 @@ static const VALUE *marked_start;
 static const VALUE *marked_end;
 
 static void test_mark_locations(const VALUE *start, const VALUE *end) {
-  assert(testing_consumer_mark);
+  if (!testing_consumer_mark) {
+    rb_gc_mark_locations(start, end);
+    return;
+  }
   marked_start = start;
   marked_end = end;
 }
@@ -814,7 +818,7 @@ static void test_function_bulk_marking(void) {
   marked_start = marked_end = NULL;
   testing_consumer_mark = true;
   consumer_mark(&consumer_state);
-  assert(marked_start == (const VALUE *)array->entries && marked_end == marked_start);
+  assert(marked_start == NULL && marked_end == NULL);
 
   miteruby_function_id_t id;
   miteruby_function_t function = {.cme = (const rb_callable_method_entry_t *)1, .iseq = (const rb_iseq_t *)2};
@@ -829,7 +833,7 @@ static void test_function_bulk_marking(void) {
   miteruby_consumer_reset();
   marked_start = marked_end = NULL;
   consumer_mark(&consumer_state);
-  assert(marked_start == (const VALUE *)array->entries && marked_end == marked_start);
+  assert(marked_start == NULL && marked_end == NULL);
   testing_consumer_mark = false;
   assert_allocation_accounting();
 }
