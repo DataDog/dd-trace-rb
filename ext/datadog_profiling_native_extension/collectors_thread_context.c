@@ -1069,14 +1069,14 @@ static void trigger_sample_for_thread(
   ddog_CharSlice *class_name,
   bool is_gvl_waiting_state
 ) {
-  int max_label_count =
+  const size_t max_label_count =
     1 + // thread id
     1 + // thread name
     2 + // ruby vm type and allocation class
     1 + // state (only set for cpu/wall-time samples)
     2;  // local root span id and span id
   ddog_prof_Label labels[max_label_count];
-  int label_pos = 0;
+  size_t label_pos = 0;
 
   labels[label_pos++] = (ddog_prof_Label) {
     .key = DDOG_CHARSLICE_C("thread id"),
@@ -1159,7 +1159,7 @@ static void trigger_sample_for_thread(
   // @ivoanjo: I wonder if C compilers are smart enough to statically prove this check never triggers unless someone
   // changes the code erroneously and remove it entirely?
   if (label_pos > max_label_count) {
-    raise_error(rb_eRuntimeError, "BUG: Unexpected label_pos (%d) > max_label_count (%d)", label_pos, max_label_count);
+    raise_error(rb_eRuntimeError, "BUG: Unexpected label_pos (%zu) > max_label_count (%zu)", label_pos, max_label_count);
   }
 
   ddog_prof_Slice_Label slice_labels = {.ptr = labels, .len = label_pos};
