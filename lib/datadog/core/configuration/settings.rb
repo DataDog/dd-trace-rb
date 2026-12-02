@@ -774,8 +774,8 @@ module Datadog
 
               pairs
             else
-              # Datadog format: key-value pairs are delimited by ':' OR `=`, and pairs are separated by whitespace,
-              # comma, OR BOTH.
+              # Datadog format: key-value pairs are delimited by ':' OR '=', and pairs are separated by commas,
+              # or by whitespace when there is no comma.
               tags = env_value.split(env_value.include?(",") ? "," : " ")
               tags.map(&:strip).reject(&:empty?).map do |tag|
                 key, val = tag.split(/[:=]/, 2).map(&:strip)
@@ -785,17 +785,15 @@ module Datadog
 
             result = {}
             pairs.each do |key, val|
-              # maps OpenTelemetry semantic attributes to Datadog tags
-              key = case key.downcase
-              when "deployment.environment.name"
-                result["env"] = val
-                nil
-              when "deployment.environment" then "env" unless result.key?("env")
-              when "service.version" then "version"
-              when "service.name" then "service"
-              else key
+              # Map OpenTelemetry semantic attributes to Datadog tags.
+              # `deployment.environment.name` wins over `deployment.environment`, whatever their order.
+              case key.downcase
+              when "deployment.environment.name" then result["env"] = val
+              when "deployment.environment" then result["env"] = val unless result.key?("env")
+              when "service.version" then result["version"] = val
+              when "service.name" then result["service"] = val
+              else result[key] = val unless key.empty?
               end
-              result[key] = val unless key.nil? || key.empty?
             end
             result
           end
