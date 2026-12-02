@@ -69,6 +69,21 @@ static inline int check_if_pending_exception(void) {
 
 #define VALUE_COUNT(array) (sizeof(array) / sizeof(VALUE))
 
+#ifdef NO_RB_HASH_BULK_INSERT
+static inline void rb_hash_bulk_insert(long argc, const VALUE *argv, VALUE hash) {
+  #ifdef __clang__
+    #pragma clang diagnostic push
+    #if __has_warning("-Wunsafe-buffer-usage")
+      #pragma clang diagnostic ignored "-Wunsafe-buffer-usage"
+    #endif
+  #endif
+  for (long i = 0; i < argc; i += 2) rb_hash_aset(hash, argv[i], argv[i + 1]);
+  #ifdef __clang__
+    #pragma clang diagnostic pop
+  #endif
+}
+#endif
+
 // Raises a SysErr exception with the formatted string as its message.
 // See `raise_error` for details about telemetry messages.
 #define raise_syserr(syserr_errno, fmt, ...) \
