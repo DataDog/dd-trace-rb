@@ -109,6 +109,9 @@ if have_macro("__clang__")
   # We require C11 above, so using _Atomic and _Static_assert is fine.
   append_cflags "-Wno-pre-c11-compat"
 
+  # Clang before 17 checks our uses of C11 _Alignof against C++98, even though we compile the profiler as C.
+  append_cflags "-Wno-c++98-compat"
+
   # Clang warns whenever it adds padding to align struct fields, even when the struct is already as small as it can be.
   # We leave this warning off in normal builds and use it when tuning a specific struct's size.
   append_cflags "-Wno-padded"
