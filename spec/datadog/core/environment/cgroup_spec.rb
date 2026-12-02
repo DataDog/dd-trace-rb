@@ -129,6 +129,33 @@ RSpec.describe Datadog::Core::Environment::Cgroup do
         include_context "Fargate 1.4+ v2 environment"
         include_examples "parsing cgroup file into an array of entries"
       end
+
+      context "when the cgroup file contains only a v2 root entry" do
+        include_context "cgroup file"
+
+        let(:lines) { 1 }
+
+        before do
+          cgroup_file.puts "0::/"
+          cgroup_file.rewind
+        end
+
+        include_examples "parsing cgroup file into an array of entries"
+
+        context "when the cgroup filesystem root exists" do
+          let(:inode) { 12345 }
+
+          before do
+            allow(File).to receive(:exist?).with("/sys/fs/cgroup/").and_return(true)
+            allow(File).to receive(:stat).and_call_original
+            allow(File).to receive(:stat).with("/sys/fs/cgroup/").and_return(double(ino: inode))
+          end
+
+          it "parses the root path without the trailing newline" do
+            is_expected.to contain_exactly(have_attributes(path: "/", inode: inode))
+          end
+        end
+      end
     end
   end
 
