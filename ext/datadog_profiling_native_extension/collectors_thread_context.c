@@ -2112,7 +2112,7 @@ static void otel_without_ddtrace_trace_identifiers_for(
 }
 
 static otel_span otel_span_from(VALUE otel_context, VALUE otel_current_span_key) {
-  otel_span failed = {.span = Qnil, .span_id = Qnil, .trace_id = Qnil};
+  static const otel_span failed = {.span = Qnil, .span_id = Qnil, .trace_id = Qnil};
 
   if (otel_context == Qnil) return failed;
 

@@ -41,7 +41,7 @@ thread_cpu_time_id thread_cpu_time_id_for(VALUE thread) {
 }
 
 thread_cpu_time thread_cpu_time_for(thread_cpu_time_id time_id) {
-  thread_cpu_time error = (thread_cpu_time) {.valid = false};
+  static const thread_cpu_time error = {.valid = false};
 
   if (!time_id.valid) { return error; }
 
