@@ -3193,9 +3193,9 @@ Oversized trace payloads can be dropped by the tracer or rejected by the Datadog
 
 If traces are missing, check the [Datadog Agent logs](https://docs.datadoghq.com/agent/guide/agent-log-files/) for payload-size rejections or HTTP `413` errors. [Debug mode](#debugging-and-diagnostics) can also reveal tracer-side drops, such as `"Dropping trace. Payload too large"`.
 
-Since debug mode is verbose, **Datadog does not recommend leaving this enabled or enabling this in production.** Disable it after confirming.
+Since debug mode is verbose, Datadog does not recommend leaving it enabled or enabling it in production. Disable it after confirming.
 
-Partial flushing is enabled by default and flushes completed portions of an unfinished trace after 500 spans finish. If traces are still dropped due to large payloads, lower [`tracing.partial_flush.min_spans_threshold`](#additional-configuration). If you have disabled partial flushing, re-enable it. For example:
+Partial flushing flushes completed portions of an unfinished trace after 500 spans finish. If traces are still dropped due to large payloads, lower [`tracing.partial_flush.min_spans_threshold`](#additional-configuration). Partial flushing is enabled by default.  If you have disabled it, re-enable it. For example:
 
 ```ruby
 Datadog.configure do |c|
