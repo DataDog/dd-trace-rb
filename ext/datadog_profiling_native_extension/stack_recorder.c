@@ -740,10 +740,10 @@ static bool add_heap_sample_to_active_profile_without_gvl(heap_recorder_iteratio
   ddog_prof_Label labels[2];
   size_t label_offset = 0;
 
-  if (object_data->class.value > 0) {
+  if (object_data->klass.value > 0) {
     labels[label_offset++] = (ddog_prof_Label) {
       .key_id = context->state->label_key_allocation_class,
-      .str_id = object_data->class,
+      .str_id = object_data->klass,
       .num = 0, // This shouldn't be needed but the tracer-2.7 docker image ships a buggy gcc that complains about this
     };
   }

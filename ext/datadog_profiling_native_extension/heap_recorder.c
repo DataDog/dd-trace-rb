@@ -496,7 +496,7 @@ void heap_recorder_record_allocation(
   // failure never leaves a half-built entry behind
   live_object_data object_data = {
     .weight = weight * heap_recorder->sample_rate,
-    .class = intern_or_raise(heap_recorder->string_storage, alloc_class),
+    .klass = intern_or_raise(heap_recorder->string_storage, alloc_class),
     .alloc_gen = rb_gc_count(),
   };
 
@@ -1010,7 +1010,7 @@ static void object_record_free(heap_recorder_t *recorder, object_record *record,
   // When tearing down the whole recorder state, we skip uninterning as it's not needed (the managed
   // string table is going to be destroyed anyway) and if there's any failures we can't raise
   // in the middle of a dfree callback.
-  if (should_unintern) unintern_or_raise(recorder, record->object_data.class);
+  if (should_unintern) unintern_or_raise(recorder, record->object_data.klass);
 
   free(record); // See "note on calloc vs ruby_xcalloc use" above
 }
@@ -1024,10 +1024,10 @@ static VALUE object_record_inspect(heap_recorder_t *recorder, object_record *rec
       record->record_id, object_data.weight, object_data.size, filename,
       (int) top_frame.line, object_data.alloc_gen, object_data.gen_age, object_data.is_frozen);
 
-  if (record->object_data.class.value > 0) {
-    VALUE class = get_ruby_string_or_raise(recorder, record->object_data.class);
+  if (record->object_data.klass.value > 0) {
+    VALUE klass = get_ruby_string_or_raise(recorder, record->object_data.klass);
 
-    rb_str_catf(inspect, "class=%"PRIsVALUE" ", class);
+    rb_str_catf(inspect, "class=%"PRIsVALUE" ", klass);
   }
 
   VALUE ref = ruby_weak_map_get_may_lose_gvl(recorder->weak_objects, LONG2FIX(record->record_id));

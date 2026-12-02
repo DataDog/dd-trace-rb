@@ -34,7 +34,7 @@ typedef struct {
 
   // The class of the object that we're tracking.
   // NOTE: This is optional and will be set to NULL if not set.
-  ddog_prof_ManagedStringId class;
+  ddog_prof_ManagedStringId klass;
 
   // The GC allocation gen in which we saw this object being allocated.
   //
