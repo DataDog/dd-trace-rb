@@ -1202,21 +1202,20 @@ static ssize_t calculate_iseq_label(VALUE owner, const rb_iseq_t *iseq, char *bu
       size_t suffix_len = sizeof(suffix) - 1;
 
       // Only use the result if there is enough space for both parts
-      ssize_t written = calculate_iseq_label(owner, method_iseq, buf, buf_size);
-      if (written > 0 && (written + suffix_len) <= buf_size) {
-        memcpy(buf + written, suffix, suffix_len);
-        return written + suffix_len;
-      } else if (written == ONLY_METHOD_NAME) {
+      if (buf_size < suffix_len) return BUFFER_OUT_OF_SPACE;
+      size_t name_capacity = buf_size - suffix_len;
+      ssize_t written = calculate_iseq_label(owner, method_iseq, buf, name_capacity);
+      if (written == ONLY_METHOD_NAME) {
         VALUE method_name = rb_iseq_base_label(method_iseq);
-        size_t method_name_len = RSTRING_LEN(method_name);
-        if ((method_name_len + suffix_len) <= buf_size) {
-          memcpy(buf, RSTRING_PTR(method_name), method_name_len);
-          memcpy(buf + method_name_len, suffix, suffix_len);
-          return method_name_len + suffix_len;
-        }
+        written = RSTRING_LEN(method_name);
+        if ((size_t) written > name_capacity) return BUFFER_OUT_OF_SPACE;
+        memcpy(buf, RSTRING_PTR(method_name), (size_t) written);
+      } else if (written <= 0) {
+        return BUFFER_OUT_OF_SPACE;
       }
 
-      return BUFFER_OUT_OF_SPACE;
+      memcpy(buf + written, suffix, suffix_len);
+      return written + (ssize_t) suffix_len;
     }
 
     case ISEQ_TYPE_RESCUE:
