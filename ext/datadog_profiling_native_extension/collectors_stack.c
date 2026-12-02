@@ -118,11 +118,15 @@ static VALUE _native_sample(int argc, VALUE *argv, DDTRACE_UNUSED VALUE _self) {
     .heap_sample = heap_sample_options != Qnil ? &heap_sample : NULL,
   };
 
-  long labels_count = RARRAY_LEN(labels_array) + RARRAY_LEN(numeric_labels_array);
-  ddog_prof_Label labels[labels_count];
+  labels_array = rb_ary_dup(labels_array);
+  numeric_labels_array = rb_ary_dup(numeric_labels_array);
+  long string_count = RARRAY_LEN(labels_array);
+  long numeric_count = RARRAY_LEN(numeric_labels_array);
+  long labels_count = string_count + numeric_count;
+  ddog_prof_Label labels[labels_count > 0 ? labels_count : 1];
   ddog_prof_Label *state_label = NULL;
 
-  for (int i = 0; i < RARRAY_LEN(labels_array); i++) {
+  for (long i = 0; i < string_count; i++) {
     VALUE key_str_pair = rb_ary_entry(labels_array, i);
     VALUE key = rb_ary_entry(key_str_pair, 0);
     ddog_prof_Label *label = &labels[i];
@@ -136,10 +140,10 @@ static VALUE _native_sample(int argc, VALUE *argv, DDTRACE_UNUSED VALUE _self) {
       state_label = label;
     }
   }
-  for (int i = 0; i < RARRAY_LEN(numeric_labels_array); i++) {
+  for (long i = 0; i < numeric_count; i++) {
     VALUE key_str_pair = rb_ary_entry(numeric_labels_array, i);
 
-    labels[i + RARRAY_LEN(labels_array)] = (ddog_prof_Label) {
+    labels[string_count + i] = (ddog_prof_Label) {
       .key = char_slice_from_ruby_string(rb_ary_entry(key_str_pair, 0)),
       .num = NUM2ULL(rb_ary_entry(key_str_pair, 1))
     };
@@ -168,7 +172,10 @@ static VALUE _native_sample(int argc, VALUE *argv, DDTRACE_UNUSED VALUE _self) {
 
   native_filenames_cache_init(&args_struct.native_filenames_cache);
 
-  return rb_ensure(native_sample_do, (VALUE) &args_struct, native_sample_ensure, (VALUE) &args_struct);
+  VALUE result = rb_ensure(native_sample_do, (VALUE) &args_struct, native_sample_ensure, (VALUE) &args_struct);
+  RB_GC_GUARD(labels_array);
+  RB_GC_GUARD(numeric_labels_array);
+  return result;
 }
 
 static VALUE native_sample_do(VALUE args) {
