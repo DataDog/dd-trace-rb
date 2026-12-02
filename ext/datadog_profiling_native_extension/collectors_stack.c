@@ -431,10 +431,10 @@ void sample_thread(
     } else if (show_classes) {
       ssize_t written = ddtrace_location_label(cme, iseq, qualified_name_buf, qualified_name_buf_size);
       if (written > 0) {
-        frame_name = (ddog_CharSlice) {.ptr = qualified_name_buf, .len = written};
+        frame_name = (ddog_CharSlice) {.ptr = qualified_name_buf, .len = (size_t) written};
         scratch_name = qualified_name_buf;
-        qualified_name_buf += written;
-        qualified_name_buf_size -= written;
+        qualified_name_buf += frame_name.len;
+        qualified_name_buf_size -= frame_name.len;
       } else {
         frame_name = unqualified_name(cme, iseq); // just the method name
       }
@@ -572,11 +572,10 @@ static void maybe_trim_template_random_ids(
   if (pos > 1 && frame_name->ptr[pos-1] == '_') pos--;
 
   // If we got here, we matched on our pattern. Let's slice the length of the string to exclude it.
+  frame_name->len = (size_t) pos;
   if (has_block_suffix) {
-    memcpy(scratch_name + pos, block_suffix, block_suffix_len);
-    frame_name->len = pos + block_suffix_len;
-  } else {
-    frame_name->len = pos;
+    memcpy(scratch_name + frame_name->len, block_suffix, block_suffix_len);
+    frame_name->len += block_suffix_len;
   }
 }
 
