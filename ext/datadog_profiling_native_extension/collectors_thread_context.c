@@ -1084,25 +1084,17 @@ static void trigger_sample_for_thread(
   };
 
   VALUE thread_name = thread_name_for(thread_being_sampled);
+  ddog_CharSlice name;
   if (thread_name != Qnil) {
-    labels[label_pos++] = (ddog_prof_Label) {
-      .key = DDOG_CHARSLICE_C("thread name"),
-      .str = char_slice_from_ruby_string(thread_name)
-    };
+    name = char_slice_from_ruby_string(thread_name);
   } else if (thread_being_sampled == state->main_thread) { // Threads are often not named, but we can have a nice fallback for this special thread
-    ddog_CharSlice main_thread_name = DDOG_CHARSLICE_C("main");
-    labels[label_pos++] = (ddog_prof_Label) {
-      .key = DDOG_CHARSLICE_C("thread name"),
-      .str = main_thread_name
-    };
+    name = DDOG_CHARSLICE_C("main");
   } else {
     // For other threads without name, we use the "invoke location" (first file:line of the block used to start the thread), if any.
     // This is what Ruby shows in `Thread#to_s`.
-    labels[label_pos++] = (ddog_prof_Label) {
-      .key = DDOG_CHARSLICE_C("thread name"),
-      .str = thread_context->thread_invoke_location_char_slice // This is an empty string if no invoke location was available
-    };
+    name = thread_context->thread_invoke_location_char_slice; // This is an empty string if no invoke location was available
   }
+  labels[label_pos++] = (ddog_prof_Label) {.key = DDOG_CHARSLICE_C("thread name"), .str = name};
 
   trace_identifiers trace_identifiers_result = {.valid = false, .trace_endpoint = Qnil};
   trace_identifiers_for(state, thread_being_sampled, &trace_identifiers_result);
