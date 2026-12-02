@@ -649,6 +649,7 @@ int ddtrace_rb_profile_frames(VALUE thread, int start, int limit, frame_info *st
   cfp = RUBY_VM_NEXT_CONTROL_FRAME(end_cfp);
 
   for (i=0; i<limit && cfp != top_sentinel; cfp = RUBY_VM_NEXT_CONTROL_FRAME(cfp)) {
+    frame_info *frame = &stack_buffer[i];
     const VALUE *pc = cfp->pc;
     #ifdef HAVE_ZJIT_FRAME
       const rb_iseq_t *iseq = cfp->_iseq;
@@ -707,22 +708,22 @@ int ddtrace_rb_profile_frames(VALUE thread, int start, int limit, frame_info *st
       // }
       // We get both the iseq and CME because we need both to format like Ruby backtraces
 
-      stack_buffer[i].same_frame =
+      frame->same_frame =
         !miteruby_mode &&
-        stack_buffer[i].is_ruby_frame &&
-        stack_buffer[i].as.ruby_frame.iseq == iseq &&
-        stack_buffer[i].as.ruby_frame.caching_pc == pc &&
-        stack_buffer[i].cme == cme;
+        frame->is_ruby_frame &&
+        frame->as.ruby_frame.iseq == iseq &&
+        frame->as.ruby_frame.caching_pc == pc &&
+        frame->cme == cme;
 
-      if (stack_buffer[i].same_frame) { // Nothing to do, buffer already contains this frame
+      if (frame->same_frame) { // Nothing to do, buffer already contains this frame
         i++;
         continue;
       }
 
-      stack_buffer[i].as.ruby_frame.iseq = iseq;
-      stack_buffer[i].as.ruby_frame.caching_pc = pc;
-      stack_buffer[i].cme = cme;
-      stack_buffer[i].cached_name_len = 0;
+      frame->as.ruby_frame.iseq = iseq;
+      frame->as.ruby_frame.caching_pc = pc;
+      frame->cme = cme;
+      frame->cached_name_len = 0;
 
       // The topmost frame may not have an updated PC because the JIT
       // may not have set one.  The JIT compiler will update the PC
@@ -733,12 +734,12 @@ int ddtrace_rb_profile_frames(VALUE thread, int start, int limit, frame_info *st
         unreliable_pc = cfp == top && cfp->jit_return;
       #endif
       if (miteruby_mode) {
-        stack_buffer[i].as.ruby_frame.line = unreliable_pc ? -1 : profile_frame_bytecode_pos(iseq, pc);
+        frame->as.ruby_frame.line = unreliable_pc ? -1 : profile_frame_bytecode_pos(iseq, pc);
       } else {
-        stack_buffer[i].as.ruby_frame.line = unreliable_pc ? 0 : calc_lineno(iseq, pc);
+        frame->as.ruby_frame.line = unreliable_pc ? 0 : calc_lineno(iseq, pc);
       }
 
-      stack_buffer[i].is_ruby_frame = true;
+      frame->is_ruby_frame = true;
       i++;
     } else {
       cme = get_cfunc_method_entry(cfp);
@@ -748,19 +749,19 @@ int ddtrace_rb_profile_frames(VALUE thread, int start, int limit, frame_info *st
           continue;
         }
 
-        stack_buffer[i].same_frame =
+        frame->same_frame =
           !miteruby_mode &&
-          !stack_buffer[i].is_ruby_frame &&
-          stack_buffer[i].cme == cme;
+          !frame->is_ruby_frame &&
+          frame->cme == cme;
 
-        if (stack_buffer[i].same_frame) { // Nothing to do, buffer already contains this frame
+        if (frame->same_frame) { // Nothing to do, buffer already contains this frame
           i++;
           continue;
         }
 
-        stack_buffer[i].cme = cme;
-        stack_buffer[i].cached_name_len = 0;
-        stack_buffer[i].is_ruby_frame = false;
+        frame->cme = cme;
+        frame->cached_name_len = 0;
+        frame->is_ruby_frame = false;
         i++;
       }
     }

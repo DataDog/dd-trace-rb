@@ -1092,8 +1092,9 @@ static void heap_record_free(heap_recorder_t *recorder, heap_record_t *stack, bo
 
     // Put all the ids in the same array; doesn't really matter the order
     for (u_int16_t i = 0; i < stack->frames_len; i++) {
-      ids[i] = stack->frames[i].filename;
-      ids[i + stack->frames_len] = stack->frames[i].name;
+      const heap_frame *frame = &stack->frames[i];
+      ids[i] = frame->filename;
+      ids[i + stack->frames_len] = frame->name;
     }
     unintern_all_or_raise(recorder, (ddog_prof_Slice_ManagedStringId) { .ptr = ids, .len = stack->frames_len * 2 });
   }

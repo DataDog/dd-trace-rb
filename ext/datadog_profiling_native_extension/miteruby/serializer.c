@@ -568,10 +568,11 @@ static bool encode_sample(
   if (!encode_values(stream, MITERUBY_PPROF_FRAGMENT_SAMPLE_SAMPLE_LOCATION_ID_TAG, location_ids, location_count) ||
       !encode_values(stream, MITERUBY_PPROF_FRAGMENT_SAMPLE_SAMPLE_VALUE_TAG, values, value_count)) return false;
   for (size_t i = 0; i < label_count; i++) {
+    const miteruby_pprof_fragment_sample_sample_label_t *label = &labels[i];
     uint8_t bytes[MITERUBY_PPROF_FRAGMENT_SAMPLE_SAMPLE_LABEL_SIZE];
-    uint8_t *end = encode_varint_field(bytes, MITERUBY_PPROF_FRAGMENT_SAMPLE_SAMPLE_LABEL_KEY_TAG, labels[i].key);
-    end = encode_varint_field(end, MITERUBY_PPROF_FRAGMENT_SAMPLE_SAMPLE_LABEL_STR_TAG, labels[i].str);
-    end = encode_varint_field(end, MITERUBY_PPROF_FRAGMENT_SAMPLE_SAMPLE_LABEL_NUM_TAG, labels[i].num);
+    uint8_t *end = encode_varint_field(bytes, MITERUBY_PPROF_FRAGMENT_SAMPLE_SAMPLE_LABEL_KEY_TAG, label->key);
+    end = encode_varint_field(end, MITERUBY_PPROF_FRAGMENT_SAMPLE_SAMPLE_LABEL_STR_TAG, label->str);
+    end = encode_varint_field(end, MITERUBY_PPROF_FRAGMENT_SAMPLE_SAMPLE_LABEL_NUM_TAG, label->num);
     if (!pb_encode_tag(stream, PB_WT_STRING, MITERUBY_PPROF_FRAGMENT_SAMPLE_SAMPLE_LABEL_TAG) ||
         !pb_encode_string(stream, bytes, (size_t) (end - bytes))) return false;
   }

@@ -124,14 +124,16 @@ static VALUE _native_sample(int argc, VALUE *argv, DDTRACE_UNUSED VALUE _self) {
 
   for (int i = 0; i < RARRAY_LEN(labels_array); i++) {
     VALUE key_str_pair = rb_ary_entry(labels_array, i);
+    VALUE key = rb_ary_entry(key_str_pair, 0);
+    ddog_prof_Label *label = &labels[i];
 
-    labels[i] = (ddog_prof_Label) {
-      .key = char_slice_from_ruby_string(rb_ary_entry(key_str_pair, 0)),
+    *label = (ddog_prof_Label) {
+      .key = char_slice_from_ruby_string(key),
       .str = char_slice_from_ruby_string(rb_ary_entry(key_str_pair, 1))
     };
 
-    if (rb_str_equal(rb_ary_entry(key_str_pair, 0), rb_str_new_cstr("state"))) {
-      state_label = &labels[i];
+    if (rb_str_equal(key, rb_str_new_cstr("state"))) {
+      state_label = label;
     }
   }
   for (int i = 0; i < RARRAY_LEN(numeric_labels_array); i++) {
@@ -222,7 +224,7 @@ static inline ddog_CharSlice unqualified_name(const rb_callable_method_entry_t *
 // and the checks below need something stable to compare to until we always do.
 static void categorize_sample_state(
   sample_labels labels,
-  frame_info frame,
+  bool is_ruby_frame,
   ddog_CharSlice method,
   ddog_CharSlice filename
 ) {
@@ -238,7 +240,7 @@ static void categorize_sample_state(
   // Otherwise, we try to categorize what the thread was doing based on what we observe at the top of the stack. This is a very rough
   // approximation, and in the future we hope to replace this with a more accurate approach (such as using the
   // GVL instrumentation API.)
-  } else if (!frame.is_ruby_frame) {
+  } else if (!is_ruby_frame) {
     // We know that known versions of Ruby implement these using native code; thus if we find a method with the
     // same name that is not native code, we ignore it, as it's probably a user method that coincidentally
     // has the same name. Thus, even though "matching just by method name" is kinda weak,
@@ -380,15 +382,15 @@ void sample_thread(
     int line;
     bool top_of_the_stack = i == top_of_stack_position;
 
-    frame_info frame = buffer->stack_buffer[i];
-    const rb_callable_method_entry_t *cme = frame.cme;
+    frame_info *frame = &buffer->stack_buffer[i];
+    const rb_callable_method_entry_t *cme = frame->cme;
     const rb_iseq_t* iseq;
-    if (frame.is_ruby_frame) {
-      iseq = frame.as.ruby_frame.iseq;
+    if (frame->is_ruby_frame) {
+      iseq = frame->as.ruby_frame.iseq;
 
       VALUE filename = ddtrace_iseq_path(iseq);
       filename_slice = char_slice_from_ruby_string(filename);
-      line = frame.as.ruby_frame.line;
+      line = frame->as.ruby_frame.line;
 
       last_ruby_frame_filename = filename_slice;
       last_ruby_line = line;
@@ -410,7 +412,7 @@ void sample_thread(
     // This frame kept the name we composed for it in an earlier sample, so there's nothing to compose or trim again
     char *cached_name = buffer->cached_names == NULL ? NULL : buffer->cached_names + (i * MAX_CACHED_FRAME_NAME);
     // The length is only ever set together with the name it describes, and frames start out zeroed
-    bool name_is_cached = frame.cached_name_len > 0;
+    bool name_is_cached = frame->cached_name_len > 0;
 
     ddog_CharSlice frame_name;
     // We only keep a name we managed to compose: ddtrace_location_label() also fails when this stack used up the
@@ -418,7 +420,7 @@ void sample_thread(
     // room for it again.
     char *scratch_name = NULL;
     if (name_is_cached) {
-      frame_name = (ddog_CharSlice) {.ptr = cached_name, .len = frame.cached_name_len};
+      frame_name = (ddog_CharSlice) {.ptr = cached_name, .len = frame->cached_name_len};
     } else if (show_classes) {
       ssize_t written = ddtrace_location_label(cme, iseq, qualified_name_buf, qualified_name_buf_size);
       if (written > 0) {
@@ -434,7 +436,7 @@ void sample_thread(
     }
 
     if (top_of_the_stack && only_wall_time) {
-      categorize_sample_state(labels, frame, unqualified_name(cme, iseq), filename_slice);
+      categorize_sample_state(labels, frame->is_ruby_frame, unqualified_name(cme, iseq), filename_slice);
     }
 
     if (!name_is_cached) {
@@ -443,7 +445,7 @@ void sample_thread(
       // Keep this name for as long as the frame stays in the buffer
       if (cached_name != NULL && scratch_name != NULL && frame_name.len <= MAX_CACHED_FRAME_NAME) {
         memcpy(cached_name, frame_name.ptr, frame_name.len);
-        buffer->stack_buffer[i].cached_name_len = (uint8_t) frame_name.len;
+        frame->cached_name_len = (uint8_t) frame_name.len;
       }
     }
 
@@ -712,9 +714,10 @@ void sampling_buffer_mark(sampling_buffer *buffer) {
   atomic_signal_fence(memory_order_seq_cst);
 
   for (int i = 0; i < buffer->pending_sample_result; i++) {
-    rb_gc_mark((VALUE) buffer->stack_buffer[i].cme);
-    if (buffer->stack_buffer[i].is_ruby_frame) {
-      rb_gc_mark((VALUE) buffer->stack_buffer[i].as.ruby_frame.iseq);
+    const frame_info *frame = &buffer->stack_buffer[i];
+    rb_gc_mark((VALUE) frame->cme);
+    if (frame->is_ruby_frame) {
+      rb_gc_mark((VALUE) frame->as.ruby_frame.iseq);
     }
   }
 

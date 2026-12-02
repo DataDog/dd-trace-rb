@@ -97,11 +97,12 @@ static __attribute__((noinline)) bool miteruby_sample_event_publish_internal(
 
   miteruby_bytecode_pos_t *bytecode_positions = (miteruby_bytecode_pos_t *)&event->frames[count];
   for (uint16_t i = 0; i < count; i++) {
+    const frame_info *frame = &frames[i];
     event->frames[i] = (miteruby_function_t) {
-      .cme = frames[i].cme,
-      .iseq = frames[i].is_ruby_frame ? frames[i].as.ruby_frame.iseq : NULL,
+      .cme = frame->cme,
+      .iseq = frame->is_ruby_frame ? frame->as.ruby_frame.iseq : NULL,
     };
-    int bytecode_position = frames[i].is_ruby_frame ? frames[i].as.ruby_frame.line : 0;
+    int bytecode_position = frame->is_ruby_frame ? frame->as.ruby_frame.line : 0;
     bytecode_positions[i].value =
       bytecode_position >= 0 && bytecode_position < UINT16_MAX ? (uint16_t) bytecode_position : UINT16_MAX;
   }
