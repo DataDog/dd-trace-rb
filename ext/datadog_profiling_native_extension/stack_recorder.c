@@ -641,14 +641,13 @@ static VALUE record_sample_locked(VALUE record_sample_arguments_as_value) {
   // array, but in _native_initialize we arrange so their position starts from state->enabled_values_count and thus
   // libdatadog doesn't touch them.
   int64_t metric_values[ALL_VALUE_TYPES_COUNT] = {0};
-  uint8_t *position_for = state->position_for;
 
-  metric_values[position_for[CPU_TIME_VALUE_ID]]      = values.cpu_time_ns;
-  metric_values[position_for[CPU_SAMPLES_VALUE_ID]]   = values.cpu_or_wall_samples;
-  metric_values[position_for[WALL_TIME_VALUE_ID]]     = values.wall_time_ns;
-  metric_values[position_for[ALLOC_SAMPLES_VALUE_ID]] = values.alloc_samples;
-  metric_values[position_for[ALLOC_SAMPLES_UNSCALED_VALUE_ID]] = values.alloc_samples_unscaled;
-  metric_values[position_for[TIMELINE_VALUE_ID]]      = values.timeline_wall_time_ns;
+  metric_values[state->position_for[CPU_TIME_VALUE_ID]]      = values.cpu_time_ns;
+  metric_values[state->position_for[CPU_SAMPLES_VALUE_ID]]   = values.cpu_or_wall_samples;
+  metric_values[state->position_for[WALL_TIME_VALUE_ID]]     = values.wall_time_ns;
+  metric_values[state->position_for[ALLOC_SAMPLES_VALUE_ID]] = values.alloc_samples;
+  metric_values[state->position_for[ALLOC_SAMPLES_UNSCALED_VALUE_ID]] = values.alloc_samples_unscaled;
+  metric_values[state->position_for[TIMELINE_VALUE_ID]]      = values.timeline_wall_time_ns;
 
   if (values.heap_sample != NULL) {
     heap_recorder_record_allocation(
@@ -732,10 +731,9 @@ static bool add_heap_sample_to_active_profile_without_gvl(heap_recorder_iteratio
   live_object_data *object_data = &iteration_data.object_data;
 
   int64_t metric_values[ALL_VALUE_TYPES_COUNT] = {0};
-  uint8_t *position_for = context->state->position_for;
 
-  metric_values[position_for[HEAP_SAMPLES_VALUE_ID]] = object_data->weight;
-  metric_values[position_for[HEAP_SIZE_VALUE_ID]] = object_data->size * object_data->weight;
+  metric_values[context->state->position_for[HEAP_SAMPLES_VALUE_ID]] = object_data->weight;
+  metric_values[context->state->position_for[HEAP_SIZE_VALUE_ID]] = object_data->size * object_data->weight;
 
   ddog_prof_Label labels[2];
   size_t label_offset = 0;
