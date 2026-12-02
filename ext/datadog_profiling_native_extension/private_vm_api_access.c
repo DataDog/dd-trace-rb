@@ -504,10 +504,9 @@ static int profile_frame_bytecode_pos(const rb_iseq_t *iseq, const VALUE *pc) {
     rb_bug("profile_frame_bytecode_pos: iseq and pc should never be NULL when called by ddtrace_rb_profile_frames");
   }
 
-  ptrdiff_t n = pc - ISEQ_BODY(iseq)->iseq_encoded;
-  if (n < 0 || (size_t) n > ISEQ_BODY(iseq)->iseq_size) return -1;
+  ptrdiff_t pos = pc - ISEQ_BODY(iseq)->iseq_encoded;
+  if (pos < 0 || (size_t) pos > ISEQ_BODY(iseq)->iseq_size) return -1;
 
-  size_t pos = n;
   if (LIKELY(pos)) {
     pos--;
   }
