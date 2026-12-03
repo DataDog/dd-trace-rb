@@ -9,7 +9,6 @@
 
 // Used by Collectors::CpuAndWallTimeWorker to setup SIGPROF signal handlers used for cpu/wall-time profiling.
 
-static sigset_t sigprof_signal_mask_storage;
 // We introduce sigprof_signal_mask_storage separate from sigprof_signal_mask
 // so that the latter can be const.
 static sigset_t sigprof_signal_mask_storage;
