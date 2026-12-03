@@ -897,6 +897,10 @@ static void *run_sampling_trigger_loop(void *state_ptr) {
 
         pthread_kill(owner.owner, SIGPROF);
       } else {
+        // MITERUBY TODO: Because miteruby is expected to handle off-cpu sampling completely via the GVL instrumentation API,
+        // triggering the idle sampling helper and pushing samples via there. But that's not yet in-place so I'm adding
+        // this TODO here so we don't forget to revisit this soon.
+
         if (state->skip_idle_samples_for_testing) {
           // This was added to make sure our tests don't accidentally pass due to idle samples. Specifically, if we
           // comment out the thread interruption code inside `if (owner.valid)` above, our tests should not pass!
