@@ -431,6 +431,14 @@
         "default": "false"
       }
     ],
+    "DD_FEATURE_FLAGS_EXPERIMENTATION_OPT_OUT_MODE": [
+      {
+        "version": "A",
+        "type": "string",
+        "propertyKeys": ["feature_flags.experimentation_opt_out_mode"],
+        "default": "disabled"
+      }
+    ],
     "DD_ERROR_TRACKING_HANDLED_ERRORS": [
       {
         "version": "A",
@@ -468,10 +476,9 @@
     ],
     "DD_EXPERIMENTAL_NATIVE_TRANSPORT_ENABLED": [
       {
-        "__comment": "Default is true on CRuby 4.0.0 and later",
-        "version": "A",
+        "version": "B",
         "type": "boolean",
-        "default": "false"
+        "default": "true"
       }
     ],
     "DD_EXPERIMENTAL_PROPAGATE_PROCESS_TAGS_ENABLED": [

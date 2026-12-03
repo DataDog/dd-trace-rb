@@ -53,7 +53,6 @@
   #define DDTRACE_UNUSED
 #endif
 
-#define PRIVATE_VM_API_ACCESS_SKIP_RUBY_INCLUDES
 #include "private_vm_api_access.h"
 
 #ifdef HAVE_RUBY_RACTOR_H
@@ -415,8 +414,8 @@ void self_test_thread_struct(void) {
 // Copyright (C) 1993-2012 Yukihiro Matsumoto
 // to support our custom rb_profile_frames (see below)
 // Modifications:
-// * Support int first_lineno for Ruby 3.2.0+ (https://github.com/ruby/ruby/pull/6430)
 // * Validate iseq and pos before calling `rb_iseq_line_no` as a safety measure (see comment below for details)
+// * Empty out pc == NULL branch
 //
 // `node_id` gets used depending on Ruby VM compilation settings (USE_ISEQ_NODE_ID being defined).
 // To avoid getting false "unused argument" warnings in setups where it's not used, we need to do this weird dance
@@ -430,26 +429,7 @@ calc_pos(const rb_iseq_t *iseq, const VALUE *pc, int *lineno, int *node_id) {
   VM_ASSERT(ISEQ_BODY(iseq)->iseq_encoded);
   VM_ASSERT(ISEQ_BODY(iseq)->iseq_size);
   if (pc == NULL) {
-    if (ISEQ_BODY(iseq)->type == ISEQ_TYPE_TOP) {
-      VM_ASSERT(! ISEQ_BODY(iseq)->local_table);
-      VM_ASSERT(! ISEQ_BODY(iseq)->local_table_size);
-      return 0;
-    }
-    #ifndef NO_INT_FIRST_LINENO // Ruby 3.2+
-      if (lineno) {
-        *lineno = ISEQ_BODY(iseq)->location.first_lineno;
-      }
-    #else
-      if (lineno) {
-        *lineno = FIX2INT(ISEQ_BODY(iseq)->location.first_lineno);
-      }
-    #endif
-#ifdef USE_ISEQ_NODE_ID
-    if (node_id) {
-      *node_id = -1;
-    }
-#endif
-    return 1;
+    rb_bug("calc_pos: pc should never be NULL because for ddtrace_rb_profile_frames iseq && !pc is skipped");
   } else {
     ptrdiff_t n = pc - ISEQ_BODY(iseq)->iseq_encoded;
     VM_ASSERT(n <= ISEQ_BODY(iseq)->iseq_size);
@@ -1040,23 +1020,6 @@ void self_test_current_fiber_for(void) { } // Nothing to do
 // Also, those functions are static functions in vm_backtrace.c so not reusable.
 // There is also AFAIK no reasonable way to create a rb_backtrace_location_t from outside that file.
 
-// Return true if a given location is a C method or supposed to behave like one.
-static bool location_cfunc_p(const rb_callable_method_entry_t *cme) {
-  if (!cme) {
-    return false;
-  }
-
-  switch (cme->def->type) {
-    case VM_METHOD_TYPE_CFUNC:
-      return true;
-    // Upstream, but we don't want that behavior:
-    // case VM_METHOD_TYPE_ISEQ:
-    //   return is_internal_location(loc->cme->def->body.iseq.iseqptr);
-    default:
-      return false;
-  }
-}
-
 // RCLASS_SINGLETON_P() is only defined on Ruby 3.4+, so we have a copy for older versions
 static bool ddtrace_RCLASS_SINGLETON_P(VALUE klass) {
   return RB_TYPE_P(klass, T_CLASS) && FL_TEST_RAW(klass, FL_SINGLETON);
@@ -1181,7 +1144,7 @@ static ssize_t calculate_iseq_label(VALUE owner, const rb_iseq_t *iseq, char *bu
     case ISEQ_TYPE_METHOD:
       return rb_gen_method_name(owner, ISEQ_BODY(iseq)->location.label, buf, buf_size);
 
-#ifdef ISEQ_TYPE_PLAIN /* 2.5 does not have it */
+#ifndef NO_ISEQ_TYPE_PLAIN
     case ISEQ_TYPE_PLAIN:
 #endif
     case ISEQ_TYPE_BLOCK: {
@@ -1223,9 +1186,17 @@ static ssize_t calculate_iseq_label(VALUE owner, const rb_iseq_t *iseq, char *bu
 }
 
 // MRI: location_label()
-// C methods don't have an iseq, only Ruby methods have
 ssize_t ddtrace_location_label(const rb_callable_method_entry_t *cme, const rb_iseq_t *iseq, char *buf, size_t buf_size) {
-  if (location_cfunc_p(cme)) {
+  // The upstream `location_label` uses `location_cfunc_p` instead of testing `iseq == NULL`, which checks cme->def->type.
+  // Between capturing the stack and naming its frames, a refinement can replace cme->def
+  // with a VM_METHOD_TYPE_REFINED definition. The captured frame is still a C frame with
+  // no ISEQ, so we use its captured frame kind rather than the method entry's current type.
+  //
+  // Upstream also names internal Ruby methods like C ones:
+  //   case VM_METHOD_TYPE_ISEQ:
+  //     return is_internal_location(loc->cme->def->body.iseq.iseqptr);
+  // but we don't want that behavior.
+  if (iseq == NULL) {
     VALUE method_name = rb_id2str(cme->def->original_id);
     if (method_name == Qfalse) {
       return NO_METHOD_NAME;
@@ -1239,7 +1210,8 @@ ssize_t ddtrace_location_label(const rb_callable_method_entry_t *cme, const rb_i
 
 // Returns a String or Qfalse (like rb_id2str())
 VALUE ddtrace_location_base_label(const rb_callable_method_entry_t *cme, const rb_iseq_t *iseq) {
-  if (location_cfunc_p(cme)) {
+  // We test `iseq == NULL` and not `location_cfunc_p` for the same reason as `ddtrace_location_label` above
+  if (iseq == NULL) {
     return rb_id2str(cme->def->original_id);
   } else {
     return rb_iseq_base_label(iseq);

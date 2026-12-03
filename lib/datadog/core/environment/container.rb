@@ -128,7 +128,7 @@ module Datadog
           entries = Cgroup.entries.partition { |d| d.hierarchy == "0" }.flatten(1)
           # The marker distinguishes a v2 mount from the tmpfs root used in hybrid layouts.
           unified_v2 = File.exist?("/sys/fs/cgroup/cgroup.controllers")
-          inode_entry = nil
+          inode_entry = nil #: Entry?
           entries.each do |entry_obj|
             path = entry_obj.path
             next unless path
@@ -155,7 +155,7 @@ module Datadog
               end
             end
 
-            inode_eligible = entry_obj.hierarchy == "0" ? unified_v2 : true
+            inode_eligible = (entry_obj.hierarchy == "0") ? unified_v2 : true
 
             # container_id is a better container identifier than inode.
             # We MUST only populate one of them, to avoid container identification ambiguity.

@@ -12,6 +12,8 @@ module Datadog
 
         def pending_dropped_count: () -> Integer
 
+        def any?: () -> bool
+
         def drain!: () -> Array[Object]
 
         def replace!: [T < Object] (T) -> T

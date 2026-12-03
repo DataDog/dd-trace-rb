@@ -25,46 +25,27 @@ gem 'json-schema', '~> 6.2'
 gem 'memory_profiler', '~> 0.9'
 gem 'mutex_m'
 gem 'os', '~> 1.1'
-gem 'ostruct'
-# debug permits evaluating more expressions than byebug, however
-# debug does not show context on stack navigation.
 gem 'byebug'
 gem 'pry'
 gem 'rake', '>= 10.5'
 gem 'rake-compiler', '~> 1.1', '>= 1.1.1' # To compile native extensions
 gem 'rspec', '~> 3.13'
 gem 'rspec-collection_matchers', '~> 1.1'
-gem 'rspec_junit_formatter', '>= 0.5.1'
 gem 'rspec-wait', '~> 0'
+gem 'rspec_junit_formatter', '>= 0.5.1'
 gem 'simplecov', '~> 0.22.0'
 gem 'warning', '~> 1' # NOTE: Used in spec_helper.rb
 gem 'webmock', '>= 3.10.0'
 gem 'webrick', '>= 1.8.2'
 group :check do
-  gem 'rbs', '~> 4.0', require: false
-  gem 'steep', '~> 2.0', require: false
   gem 'ruby_memcheck', '>= 3'
-  gem 'standard', '~> 1.49.0', require: false
-  # Rubocop version must be pinned to major.minor because its demanded
-  # style changes between minor versions.
-  # standard 1.49 depends on rubocop ~> 1.75.2.
-  # Kept as a direct dependency because our custom cops (rubocop/custom_cops) use its API.
-  gem 'rubocop', '~> 1.75.2', require: false
-  # Removes a warning:
-  #
-  # > rubocop-1.71.2/lib/rubocop/cop/style/parallel_assignment.rb:3: warning:
-  # > tsort was loaded from the standard library, but will no longer be part of
-  # > the default gems starting from Ruby 4.1.0
-  #
-  # TODO: Remove once rubocop has updated its dependencies
-  gem 'tsort'
-  gem 'bundler-audit', '~> 0.9.3', require: false
 end
 group :dev do
-  gem 'appraisal', '~> 2.4.0', require: false
   gem 'ruby-lsp', require: false
-
-  # For documentation generation with YARD
-  gem 'redcarpet', '~> 3.6', require: false
-  gem 'yard', '~> 0.9', require: false
+  gem 'appraisal', '~> 2.4.0', require: false
+end
+group :test do
+  # This silences the warning:
+  # warning: ostruct was loaded from the standard library, but will no longer be part of the default gems starting from Ruby 3.5.0.
+  gem 'ostruct'
 end

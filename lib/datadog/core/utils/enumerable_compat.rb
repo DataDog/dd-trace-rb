@@ -20,7 +20,7 @@ module Datadog
             array.each_with_object([]) do |item, memo|
               new_item = block.call(item)
               memo.push(new_item) unless new_item.nil?
-            end
+            end #: Array[any]
           end
         end
       end
