@@ -229,17 +229,9 @@ current_gvl_owner main_ractor_gvl_owner(void) {
 }
 #endif // NO_GVL_OWNER
 
-// Taken from upstream vm_core.h at commit d9cf0388599a3234b9f3c06ddd006cd59a58ab8b (November 2022, Ruby 3.2 trunk)
-// Copyright (C) 2004-2007 Koichi Sasada
-// to support tid_for (see below)
-// Modifications: None
-#if defined(__linux__) || defined(__FreeBSD__)
-  #define RB_THREAD_T_HAS_NATIVE_ID
-#endif
-
 uint64_t native_thread_id_for(VALUE thread) {
-  // The tid is only available on Ruby >= 3.1 + Linux (and FreeBSD). It's the same as `gettid()` aka the task id as seen in /proc
-  #if !defined(NO_THREAD_TID) && defined(RB_THREAD_T_HAS_NATIVE_ID)
+  // Ruby 3.1+ exposes the Linux thread ID returned by gettid() and shown in /proc.
+  #if !defined(NO_THREAD_TID) && defined(__linux__)
     #ifndef NO_RB_NATIVE_THREAD
       struct rb_native_thread* native_thread = thread_struct_from_object(thread)->nt;
       if (native_thread == NULL) {
@@ -269,11 +261,6 @@ uint64_t native_thread_id_for(VALUE thread) {
   #endif
 }
 
-// This was renamed in Ruby 3.2
-#if !defined(ccan_list_for_each) && defined(list_for_each)
-  #define ccan_list_for_each list_for_each
-#endif
-
 // Tries to match rb_thread_list() but that method isn't accessible to extensions
 void ddtrace_thread_list(VALUE result_array) {
   rb_thread_t *thread = NULL;
@@ -295,6 +282,11 @@ void ddtrace_thread_list(VALUE result_array) {
     #pragma clang diagnostic ignored "-Wlanguage-extension-token"
   #endif
   #ifdef HAVE_RUBY_RACTOR_H
+    // Ruby 3.0 and 3.1 still use list_for_each.
+    #ifndef ccan_list_for_each
+      #define ccan_list_for_each list_for_each
+    #endif
+
     rb_ractor_t *current_ractor = ddtrace_get_ractor();
     ccan_list_for_each(&current_ractor->threads.set, thread, lt_node)
   #else
