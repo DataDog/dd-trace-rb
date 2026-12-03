@@ -163,8 +163,7 @@ typedef struct {
   long start_time_ns;
 
   // Per-profile state; function/location arrays and threads_set are released after preparation.
-  uint8_t *interned_events_queue;
-  size_t interned_events_pos;
+  miteruby_interned_events_queue_t *interned_events_queue;
   miteruby_mark_function_array_t mark_function_array;
   miteruby_location_array_t location_array;
   verstable_mark_threads_set threads_set;
@@ -612,7 +611,7 @@ static miteruby_serializer_exit_reason_t emit_sample_fragment(
 }
 
 MITERUBY_INTERNAL miteruby_serializer_exit_reason_t serializer_step1_serialize_with_gvl_with_consumer_lock(
-  VALUE serializer, uint8_t *interned_events_queue, size_t interned_events_pos,
+  VALUE serializer, miteruby_interned_events_queue_t *interned_events_queue,
   miteruby_mark_function_array_t *mark_function_array, miteruby_location_array_t *location_array,
   verstable_mark_threads_set *threads_set
 ) {
@@ -621,7 +620,6 @@ MITERUBY_INTERNAL miteruby_serializer_exit_reason_t serializer_step1_serialize_w
 
   miteruby_allocator_free(state->interned_events_queue);
   state->interned_events_queue = interned_events_queue;
-  state->interned_events_pos = interned_events_pos;
   state->mark_function_array = *mark_function_array;
   *mark_function_array = (miteruby_mark_function_array_t) {0};
   state->location_array = *location_array;
@@ -812,8 +810,9 @@ static void *call_serialize_no_gvl(void *args_pointer) {
 
 static miteruby_serializer_exit_reason_t serialize_no_gvl(miteruby_serializer_persistent_state_t *state) {
   pb_ostream_t *stream = &state->stream;
-  uint8_t *interned_events_queue = state->interned_events_queue;
-  size_t interned_events_pos = state->interned_events_pos;
+  miteruby_interned_events_queue_t *interned_events_queue = state->interned_events_queue;
+  // NULL when the consumer handed off before ever allocating a queue.
+  size_t interned_events_pos = interned_events_queue != NULL ? interned_events_queue->pos : 0;
   size_t function_count = state->function_count;
   uint32_t thread_count = state->thread_count;
   long finish_time_ns = state->finish_time_ns;

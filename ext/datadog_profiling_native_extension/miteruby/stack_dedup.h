@@ -3,6 +3,7 @@
 #include <ruby.h>
 
 #include "event.h"
+#include "interned_events_queue.h"
 
 // Deduped stack storage for the miteruby consumer
 //
@@ -36,8 +37,8 @@ _Static_assert(offsetof(miteruby_event_deduped_sample_t, stack.ids) == 40, "mite
 _Static_assert(8 % _Alignof(miteruby_event_deduped_sample_t) == 0, "Queue offsets must preserve event alignment");
 _Static_assert(sizeof(miteruby_event_deduped_sample_t) == 40, "miteruby_event_deduped_sample_t must be 40 bytes");
 
-static inline miteruby_event_deduped_sample_t *miteruby_deduped_event_at(uint8_t *events, size_t offset) {
-  return __builtin_assume_aligned(events + offset, _Alignof(miteruby_event_deduped_sample_t));
+static inline miteruby_event_deduped_sample_t *miteruby_deduped_event_at(miteruby_interned_events_queue_t *queue, size_t offset) {
+  return __builtin_assume_aligned(queue->data + offset, _Alignof(miteruby_event_deduped_sample_t));
 }
 
 // When deduplicating stacks, we treat stacks with the same hash as identical.
@@ -92,10 +93,10 @@ typedef struct {
 MITERUBY_INTERNAL miteruby_stack_dedup_stats_t miteruby_stack_dedup_stats(void);
 
 // Returned views borrow storage until the queue is drained or reset; callers must not modify stored stacks.
-MITERUBY_INTERNAL miteruby_stack_t miteruby_stack_dedup_get(uint8_t *events, miteruby_stack_dedup_id_t stack_id);
+MITERUBY_INTERNAL miteruby_stack_t miteruby_stack_dedup_get(miteruby_interned_events_queue_t *queue, miteruby_stack_dedup_id_t stack_id);
 MITERUBY_INTERNAL miteruby_stack_hash_t miteruby_stack_hash(const miteruby_event_stack_sample_t *event);
 MITERUBY_INTERNAL miteruby_stack_dedup_result_t miteruby_stack_dedup_get_or_reserve(
-  uint16_t frame_count, miteruby_stack_hash_t stack_hash, uint8_t *events, size_t events_pos, size_t events_capacity
+  uint16_t frame_count, miteruby_stack_hash_t stack_hash, miteruby_interned_events_queue_t *queue
 );
 
 // Hold the consumer mutex from reservation through filling and commit. Commit only the latest reservation, once.
@@ -103,5 +104,5 @@ MITERUBY_INTERNAL miteruby_stack_dedup_result_t miteruby_stack_dedup_get_or_rese
 // ids_end is the cursor after writing all frame IDs, within the reservation.
 // Commit sets the sample size; the caller advances its queue position only after the whole sample succeeds.
 MITERUBY_INTERNAL bool miteruby_stack_dedup_commit(
-  uint8_t *events, miteruby_stack_dedup_id_t stack_id, miteruby_stack_hash_t stack_hash, const uint8_t *ids_end
+  miteruby_interned_events_queue_t *queue, miteruby_stack_dedup_id_t stack_id, miteruby_stack_hash_t stack_hash, const uint8_t *ids_end
 );

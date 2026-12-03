@@ -74,13 +74,8 @@ typedef struct {
   // Ruby exceptions during reset or handoff can re-enter marking and memory accounting, so this must be recursive.
   pthread_mutex_t mutex;
 
-  // Byte buffer of miteruby_event_deduped_sample_t; the first sample with a new stack also stores its location IDs
-  // inline (see stack_dedup.h), later ones refer back to it by offset.
-  uint8_t *interned_events_queue;
-  // Bytes of interned_events_queue used so far; the next sample is appended here.
-  size_t interned_events_pos;
-  // Size of interned_events_queue in bytes; INTERNED_EVENTS_QUEUE_MAX_SIZE once allocated.
-  size_t interned_events_capacity;
+  // Allocated by miteruby_consumer_reset, so NULL until the profiler first starts; moved to the serializer on handoff.
+  miteruby_interned_events_queue_t *interned_events_queue;
 } miteruby_consumer_state_t;
 
 static miteruby_consumer_state_t consumer_state = {
@@ -111,7 +106,7 @@ typedef enum {
 
 typedef struct {
   VALUE serializer;
-  uint8_t *new_queue;
+  miteruby_interned_events_queue_t *new_queue;
   miteruby_function_t *new_functions;
   miteruby_location_t *new_locations;
 } batch_handoff_args;
@@ -140,6 +135,16 @@ static uint64_t location_hash(miteruby_location_t location) {
 
 static bool location_equal(miteruby_location_t left, miteruby_location_t right) {
   return left.function_id.value == right.function_id.value && left.bytecode_pos.value == right.bytecode_pos.value;
+}
+
+#define INTERNED_EVENTS_QUEUE_ALLOC_SIZE (offsetof(miteruby_interned_events_queue_t, data) + INTERNED_EVENTS_QUEUE_MAX_SIZE)
+
+static miteruby_interned_events_queue_t *interned_events_queue_alloc(void) {
+  miteruby_interned_events_queue_t *queue = miteruby_allocator_alloc(INTERNED_EVENTS_QUEUE_ALLOC_SIZE, "interned_events_queue");
+  if (queue == NULL) return NULL;
+  queue->pos = 0;
+  queue->capacity = INTERNED_EVENTS_QUEUE_MAX_SIZE;
+  return queue;
 }
 
 static void mutex_lock(pthread_mutex_t *mutex) {
@@ -225,7 +230,7 @@ static const rb_data_type_t consumer_typed_data = {
 void miteruby_consumer_stats(VALUE stats_as_hash) {
   mutex_lock(&consumer_state.mutex);
   size_t allocator_currently_allocated_bytes_stat = miteruby_allocator_currently_allocated_bytes_stat();
-  size_t interned_events_used_size = consumer_state.interned_events_pos;
+  size_t interned_events_used_size = consumer_state.interned_events_queue != NULL ? consumer_state.interned_events_queue->pos : 0;
   size_t mark_threads_entries = verstable_mark_threads_set_size(&consumer_state.interned_threads);
   size_t mark_function_entries = consumer_state.interned_functions.array.count;
   size_t location_entries = consumer_state.interned_locations.array.count;
@@ -273,10 +278,10 @@ void miteruby_consumer_reset(void) {
   mutex_lock(&consumer_state.mutex);
 
   // Do this first so if we raise we don't leave weird intermediate state
-  consumer_state.interned_events_pos = 0;
+  if (consumer_state.interned_events_queue != NULL) consumer_state.interned_events_queue->pos = 0;
   miteruby_stack_dedup_reset();
 
-  uint8_t *new_queue = miteruby_allocator_alloc(INTERNED_EVENTS_QUEUE_MAX_SIZE, "interned_events_queue");
+  miteruby_interned_events_queue_t *new_queue = interned_events_queue_alloc();
   if (new_queue == NULL) {
     mutex_unlock(&consumer_state.mutex);
     rb_raise(rb_eRuntimeError, "Failed to allocate miteruby.interned_events_queue");
@@ -303,7 +308,6 @@ void miteruby_consumer_reset(void) {
 
   miteruby_allocator_free(consumer_state.interned_events_queue);
   consumer_state.interned_events_queue = new_queue;
-  consumer_state.interned_events_capacity = INTERNED_EVENTS_QUEUE_MAX_SIZE;
 
   verstable_mark_threads_set_clear(&consumer_state.interned_threads);
   function_interning_set_clear(&consumer_state.interned_functions);
@@ -403,7 +407,6 @@ void miteruby_consumer_prepare_serialize(VALUE serializer_instance) {
 
 static VALUE handoff_batch_locked(VALUE args_pointer) {
   batch_handoff_args *args = (batch_handoff_args *) args_pointer;
-  size_t interned_events_pos = consumer_state.interned_events_pos;
 
   // Reset all of these: they're only used for quick lookups during consumption. The data itself lives in the queue
   // and arrays we're handing off to the serializer below.
@@ -411,11 +414,10 @@ static VALUE handoff_batch_locked(VALUE args_pointer) {
   // This does mean that any failure during handoff or serialization discards this batch. That's OK because we don't
   // expect failures during serialization, and we can't recover the failed batch. The consumer can still collect a new
   // batch after the handoff; a serialization failure won't discard those new samples.
-  consumer_state.interned_events_pos = 0;
   miteruby_stack_dedup_reset();
   miteruby_serializer_check_available(args->serializer);
 
-  args->new_queue = miteruby_allocator_alloc(INTERNED_EVENTS_QUEUE_MAX_SIZE, "interned_events_queue");
+  args->new_queue = interned_events_queue_alloc();
   if (args->new_queue == NULL) rb_raise(rb_eRuntimeError, "Failed to allocate miteruby.interned_events_queue");
   args->new_functions = miteruby_allocator_alloc(MARK_FUNCTION_ARRAY_CAPACITY * sizeof(miteruby_function_t), "mark_function_array");
   if (args->new_functions == NULL) rb_raise(rb_eRuntimeError, "Failed to allocate miteruby.mark_function_array");
@@ -424,12 +426,11 @@ static VALUE handoff_batch_locked(VALUE args_pointer) {
 
   // Transfer GC ownership before any Ruby call can observe the detached references.
   miteruby_serializer_raise_if_failed(serializer_step1_serialize_with_gvl_with_consumer_lock(
-    args->serializer, consumer_state.interned_events_queue, interned_events_pos,
+    args->serializer, consumer_state.interned_events_queue,
     &consumer_state.interned_functions.array, &consumer_state.interned_locations.array, &consumer_state.interned_threads
   ));
   consumer_state.interned_events_queue = args->new_queue;
   args->new_queue = NULL;
-  consumer_state.interned_events_capacity = INTERNED_EVENTS_QUEUE_MAX_SIZE;
   consumer_state.interned_functions.array = (miteruby_mark_function_array_t) {
     .entries = args->new_functions, .capacity = MARK_FUNCTION_ARRAY_CAPACITY,
   };
@@ -453,6 +454,8 @@ static VALUE handoff_batch_ensure(VALUE args_pointer) {
 }
 
 static void reset_serialization_metadata(void) {
+  // After a successful handoff this is the new, empty queue; after a failed one, this discards the batch.
+  if (consumer_state.interned_events_queue != NULL) consumer_state.interned_events_queue->pos = 0;
   verstable_mark_threads_set_clear(&consumer_state.interned_threads);
   function_interning_set_clear(&consumer_state.interned_functions);
   location_interning_set_clear(&consumer_state.interned_locations);
@@ -489,8 +492,7 @@ static miteruby_consumer_exit_reason_t buffer_event(const miteruby_event_header_
   const miteruby_event_stack_sample_t *event = (const miteruby_event_stack_sample_t *)header;
   miteruby_stack_hash_t stack_hash = miteruby_stack_hash(event);
   miteruby_stack_dedup_result_t result = miteruby_stack_dedup_get_or_reserve(
-    header->frame_count, stack_hash, consumer_state.interned_events_queue,
-    consumer_state.interned_events_pos, consumer_state.interned_events_capacity
+    header->frame_count, stack_hash, consumer_state.interned_events_queue
   );
   if (result.error_storage_full) return MITERUBY_CONSUMER_INTERNED_EVENTS_QUEUE_FULL;
   bool new_stack = result.ok.reserved;
@@ -522,13 +524,14 @@ static miteruby_consumer_exit_reason_t buffer_event(const miteruby_event_header_
     if (!miteruby_stack_dedup_commit(consumer_state.interned_events_queue, result.ok.id, stack_hash, cursor)) return MITERUBY_CONSUMER_DEDUP_STORAGE_FULL;
   }
 
-  miteruby_event_deduped_sample_t *deduped = miteruby_deduped_event_at(consumer_state.interned_events_queue, consumer_state.interned_events_pos);
+  miteruby_interned_events_queue_t *queue = consumer_state.interned_events_queue;
+  miteruby_event_deduped_sample_t *deduped = miteruby_deduped_event_at(queue, queue->pos);
   uint16_t size_bytes = deduped->header.size_bytes;
   deduped->header = *header;
   deduped->thread = event->thread;
   deduped->stack_id = result.ok.id;
   deduped->header.size_bytes = size_bytes;
-  consumer_state.interned_events_pos += size_bytes;
+  queue->pos += size_bytes;
 
   return MITERUBY_CONSUMER_OK;
 }
