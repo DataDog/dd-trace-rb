@@ -272,4 +272,43 @@ RSpec.describe Datadog::Tracing::Span do
       expect { pretty_print }.to output.to_stdout
     end
   end
+
+  describe "lazy attribute initialization" do
+    it "shares empty frozen defaults until links, events, or metastruct are accessed" do
+      span_one = described_class.new("one")
+      span_two = described_class.new("two")
+
+      expect(span_one.instance_variable_get(:@links)).to be_frozen
+      expect(span_one.instance_variable_get(:@links)).to equal(span_two.instance_variable_get(:@links))
+      expect(span_one.instance_variable_get(:@events)).to be_frozen
+      expect(span_one.instance_variable_get(:@events)).to equal(span_two.instance_variable_get(:@events))
+      expect(span_one.instance_variable_get(:@metastruct)).to be_nil
+
+      span_one.to_hash
+      PP.pp(span_one, String.new)
+
+      expect(span_one.instance_variable_get(:@links)).to be_frozen
+      expect(span_one.instance_variable_get(:@events)).to be_frozen
+      expect(span_one.instance_variable_get(:@metastruct)).to be_nil
+    end
+
+    it "allocates independent mutable collections on read" do
+      span_one = described_class.new("one")
+      span_two = described_class.new("two")
+      link = Datadog::Tracing::SpanLink.new(Datadog::Tracing::TraceDigest.new(trace_id: 1, span_id: 2))
+      event = Datadog::Tracing::SpanEvent.new("ev")
+
+      span_one.links << link
+      span_one.events << event
+      span_one.set_metastruct_tag("key", [1, 2])
+
+      expect(span_one.links).to eq([link])
+      expect(span_two.links).to eq([])
+      expect(span_one.events).to eq([event])
+      expect(span_two.events).to eq([])
+      expect(span_one.metastruct["key"]).to eq([1, 2])
+      expect(span_one.to_hash[:meta_struct]).to eq({"key" => [1, 2]})
+      expect(span_two.metastruct.to_h).to eq({})
+    end
+  end
 end
