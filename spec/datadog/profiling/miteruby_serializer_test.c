@@ -224,6 +224,10 @@ static void test_safe_line_lookup(void) {
   assert(safe_rb_iseq_line_no(iseq, SIZE_MAX) == 0);
   assert(safe_rb_iseq_line_no(NULL, 0) == 0);
   RB_GC_GUARD(fixture);
+
+  VALUE negative_line_proc = rb_eval_string("eval('proc { 42 }', TOPLEVEL_BINDING, 'virtual.rb', -7)");
+  assert(safe_rb_iseq_line_no(rb_proc_get_iseq(negative_line_proc, NULL), 0) == 0);
+  RB_GC_GUARD(negative_line_proc);
 }
 
 static void test_sample_values(void) {

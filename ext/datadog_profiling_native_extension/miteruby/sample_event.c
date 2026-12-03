@@ -102,6 +102,8 @@ static __attribute__((noinline)) bool miteruby_sample_event_publish_internal(
       .cme = frame->cme,
       .iseq = frame->is_ruby_frame ? frame->as.ruby_frame.iseq : NULL,
     };
+    // Important: Here we deal in bytecode positions, not lines. We need to distinguish between 0 (valid bytecode
+    // position) and a sentinel value (-1) that tells us "this is not a valid bytecode position, don't try to look it up".
     int bytecode_position = frame->is_ruby_frame ? frame->as.ruby_frame.line : 0;
     bytecode_positions[i].value =
       bytecode_position >= 0 && bytecode_position < UINT16_MAX ? (uint16_t) bytecode_position : UINT16_MAX;

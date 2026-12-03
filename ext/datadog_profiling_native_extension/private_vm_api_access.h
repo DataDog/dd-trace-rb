@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stdint.h>
 
 #include <ruby/thread_native.h> // for rb_nativethread_id_t
 typedef struct rb_callable_method_entry_struct rb_callable_method_entry_t;
@@ -56,7 +57,7 @@ size_t sizeof_rb_iseq_t(void);
 size_t sizeof_rb_callable_method_entry_t(void);
 VALUE ddtrace_iseq_base_label(const rb_iseq_t *iseq);
 VALUE ddtrace_iseq_path(const rb_iseq_t *iseq);
-unsigned int safe_rb_iseq_line_no(const rb_iseq_t *iseq, size_t pos);
+uint32_t safe_rb_iseq_line_no(const rb_iseq_t *iseq, size_t pos);
 
 // Returns true if the current thread belongs to the main Ractor or if Ruby has no Ractor support
 bool ddtrace_rb_ractor_main_p(void);
@@ -68,7 +69,7 @@ bool ddtrace_rb_ractor_main_p(void);
 // start the thread), if any.
 // This is what Ruby shows in `Thread#to_s`.
 // The file is returned directly, and the line is recorded onto *line_location.
-VALUE invoke_location_for(VALUE thread, int *line_location);
+VALUE invoke_location_for(VALUE thread, uint32_t *line_location);
 
 // Check if RUBY_MN_THREADS is enabled (aka main Ractor is not doing 1:1 threads)
 void self_test_mn_enabled(void);

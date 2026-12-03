@@ -24,9 +24,9 @@ static VALUE native_sample_do(VALUE args);
 static VALUE native_sample_ensure(VALUE args);
 static void set_file_info_for_cfunc(
   ddog_CharSlice *filename_slice,
-  int *line,
+  uint32_t *line,
   ddog_CharSlice last_ruby_frame_filename,
-  int last_ruby_line,
+  uint32_t last_ruby_line,
   native_function_pointer function,
   bool top_of_the_stack,
   bool native_filenames_enabled,
@@ -363,7 +363,7 @@ void sample_thread(
   // (This is why we also iterate the sampling buffers backwards from what libdatadog uses below -- so that it's easier
   // to keep the last_ruby_frame_filename)
   ddog_CharSlice last_ruby_frame_filename = DDOG_CHARSLICE_C("");
-  int last_ruby_line = 0;
+  uint32_t last_ruby_line = 0;
 
   ddog_prof_Label *state_label = labels.state_label;
   bool cpu_or_wall_sample = values.cpu_or_wall_samples > 0;
@@ -386,7 +386,7 @@ void sample_thread(
 
   for (int i = 0; i <= top_of_stack_position; i++) {
     ddog_CharSlice filename_slice;
-    int line;
+    uint32_t line;
     bool top_of_the_stack = i == top_of_stack_position;
 
     frame_info *frame = &buffer->stack_buffer[i];
@@ -397,7 +397,7 @@ void sample_thread(
 
       VALUE filename = ddtrace_iseq_path(iseq);
       filename_slice = char_slice_from_ruby_string(filename);
-      line = frame->as.ruby_frame.line;
+      line = frame->as.ruby_frame.line > 0 ? (uint32_t) frame->as.ruby_frame.line : 0;
 
       last_ruby_frame_filename = filename_slice;
       last_ruby_line = line;
@@ -486,9 +486,9 @@ void sample_thread(
 
 static void set_file_info_for_cfunc(
   ddog_CharSlice *filename_slice,
-  int *line,
+  uint32_t *line,
   ddog_CharSlice last_ruby_frame_filename,
-  int last_ruby_line,
+  uint32_t last_ruby_line,
   native_function_pointer function,
   bool top_of_the_stack,
   bool native_filenames_enabled,

@@ -224,18 +224,29 @@ RSpec.describe Datadog::Profiling::Collectors::Stack do
     end
 
     context "when sampling an eval with a custom file and line provided" do
+      let(:eval_line) { 123456789 }
       let(:do_in_background_thread) do
         proc do |ready_queue|
-          eval("ready_queue << true; sleep", binding, "/this/is/a/fake_file_.rb", -123456789)
+          eval("ready_queue << true; sleep", binding, "/this/is/a/fake_file_.rb", eval_line)
         end
       end
 
       include_examples "matches the Ruby backtrace API"
 
       it "has a frame with the custom file and line provided on the stack" do
-        expect(reference_stack).to include(
-          have_attributes(path: "/this/is/a/fake_file_.rb", lineno: -123456789),
+        expect(gathered_stack).to include(
+          have_attributes(path: "/this/is/a/fake_file_.rb", lineno: eval_line),
         )
+      end
+
+      context "when the custom line is negative" do
+        let(:eval_line) { -7 }
+
+        it "keeps the filename and reports an unknown line" do
+          expect(gathered_stack).to include(
+            have_attributes(path: "/this/is/a/fake_file_.rb", lineno: 0),
+          )
+        end
       end
     end
     # rubocop:enable Style/EvalWithLocation

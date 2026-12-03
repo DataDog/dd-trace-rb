@@ -481,7 +481,7 @@ static miteruby_serializer_exit_reason_t emit_thread_name(pb_ostream_t *stream, 
   if (thread == rb_thread_main()) {
     fallback = fixed_string_values[PPROF_STRING_MAIN_THREAD];
   } else {
-    int line;
+    uint32_t line;
     VALUE filename = invoke_location_for(thread, &line);
     if (filename == Qnil) {
       fallback = fixed_string_values[PPROF_STRING_UNNAMED_NATIVE_THREAD];
@@ -490,7 +490,7 @@ static miteruby_serializer_exit_reason_t emit_thread_name(pb_ostream_t *stream, 
       if (is_logging_gem_monkey_patch(path)) {
         fallback = fixed_string_values[PPROF_STRING_UNNAMED_THREAD];
       } else {
-        snprintf(invoke_location, sizeof(invoke_location), "%s:%d", path, line);
+        snprintf(invoke_location, sizeof(invoke_location), "%s:%"PRIu32, path, line);
         fallback = invoke_location;
       }
     }
@@ -765,7 +765,7 @@ static miteruby_serializer_exit_reason_t prepare_serialize_with_gvl(
     miteruby_location_t location = location_array->entries[i];
     const rb_iseq_t *iseq = mark_function_array->entries[location.function_id.value].iseq;
     // Upcall into Ruby: safe_rb_iseq_line_no -> Calculate line number
-    int64_t line = location.bytecode_pos.value != UINT16_MAX ? safe_rb_iseq_line_no(iseq, location.bytecode_pos.value) : 0;
+    uint32_t line = location.bytecode_pos.value != UINT16_MAX ? safe_rb_iseq_line_no(iseq, location.bytecode_pos.value) : 0;
     RETURN_IF_ERROR(emit_location_fragment(stream, location_id_for(i), function_id_for(location.function_id.value), line));
     RETURN_IF_ERROR(flush_if_needed(state));
   }

@@ -417,9 +417,15 @@ void self_test_thread_struct(void) {
 #define ISEQ_BODY(iseq) ((iseq)->body)
 
 // Ruby's rb_iseq_line_no does no input checking so we do it here just-in-case
-unsigned int safe_rb_iseq_line_no(const rb_iseq_t *iseq, size_t pos) {
+uint32_t safe_rb_iseq_line_no(const rb_iseq_t *iseq, size_t pos) {
   if (RB_UNLIKELY(iseq == NULL || pos >= ISEQ_BODY(iseq)->iseq_size)) return 0;
-  return rb_iseq_line_no(iseq, pos);
+
+  // Ruby is a bit weird with line numbers. As of Ruby 4.0, it stores line_no as an int,
+  // and eval("__LINE__", binding, "example.rb", -123) gives you -123. But rb_iseq_line_no
+  // returns that line as an unsigned int, so negative lines wrap to values above INT_MAX.
+  // We report those as line 0 (unknown).
+  unsigned int line = rb_iseq_line_no(iseq, pos);
+  return line <= INT_MAX ? line : 0;
 }
 
 // Taken from upstream vm_backtrace.c at commit 5f10bd634fb6ae8f74a4ea730176233b0ca96954 (March 2022, Ruby 3.2 trunk)
@@ -435,7 +441,7 @@ unsigned int safe_rb_iseq_line_no(const rb_iseq_t *iseq, size_t pos) {
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-parameter"
 static inline int
-calc_pos(const rb_iseq_t *iseq, const VALUE *pc, int *lineno, int *node_id) {
+calc_pos(const rb_iseq_t *iseq, const VALUE *pc, uint32_t *lineno, int *node_id) {
   VM_ASSERT(iseq);
   VM_ASSERT(ISEQ_BODY(iseq));
   VM_ASSERT(ISEQ_BODY(iseq)->iseq_encoded);
@@ -487,10 +493,10 @@ calc_pos(const rb_iseq_t *iseq, const VALUE *pc, int *lineno, int *node_id) {
 // Taken from upstream vm_backtrace.c at commit 5f10bd634fb6ae8f74a4ea730176233b0ca96954 (March 2022, Ruby 3.2 trunk)
 // Copyright (C) 1993-2012 Yukihiro Matsumoto
 // to support our custom rb_profile_frames (see below)
-// Modifications: None
-static inline int
+// Modifications: use the profiler's source line type.
+static inline uint32_t
 calc_lineno(const rb_iseq_t *iseq, const VALUE *pc) {
-  int lineno;
+  uint32_t lineno;
   if (calc_pos(iseq, pc, &lineno, NULL)) {
     return lineno;
   }
@@ -735,7 +741,8 @@ int ddtrace_rb_profile_frames(VALUE thread, int start, int limit, frame_info *st
       if (miteruby_mode) {
         frame->as.ruby_frame.line = unreliable_pc ? -1 : profile_frame_bytecode_pos(iseq, pc);
       } else {
-        frame->as.ruby_frame.line = unreliable_pc ? 0 : calc_lineno(iseq, pc);
+        uint32_t line = unreliable_pc ? 0 : calc_lineno(iseq, pc);
+        frame->as.ruby_frame.line = line <= INT_MAX ? (int) line : 0;
       }
 
       frame->is_ruby_frame = true;
@@ -921,14 +928,15 @@ static const rb_iseq_t *maybe_thread_invoke_proc_iseq(VALUE thread_value) {
   return iseq;
 }
 
-VALUE invoke_location_for(VALUE thread, int *line_location) {
+VALUE invoke_location_for(VALUE thread, uint32_t *line_location) {
   const rb_iseq_t *iseq = maybe_thread_invoke_proc_iseq(thread);
 
   if (iseq == NULL) {
     return Qnil;
   }
 
-  *line_location = NUM2INT(rb_iseq_first_lineno(iseq));
+  int first_line = NUM2INT(rb_iseq_first_lineno(iseq));
+  *line_location = first_line > 0 ? (uint32_t) first_line : 0;
   return ddtrace_iseq_path(iseq);
 }
 

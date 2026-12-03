@@ -1243,7 +1243,7 @@ static void initialize_context(VALUE thread, per_thread_context *thread_context,
   snprintf(thread_context->thread_id, THREAD_ID_LIMIT_CHARS, "%"PRIu64" (%lu)", native_thread_id_for(thread), (unsigned long) thread_id_for(thread));
   thread_context->thread_id_char_slice = (ddog_CharSlice) {.ptr = thread_context->thread_id, .len = strlen(thread_context->thread_id)};
 
-  int invoke_line_location;
+  uint32_t invoke_line_location;
   VALUE invoke_file_location = invoke_location_for(thread, &invoke_line_location);
   if (invoke_file_location != Qnil) {
     const char *path = StringValueCStr(invoke_file_location);
@@ -1251,7 +1251,7 @@ static void initialize_context(VALUE thread, per_thread_context *thread_context,
       snprintf(
         thread_context->thread_invoke_location,
         THREAD_INVOKE_LOCATION_LIMIT_CHARS,
-        "%s:%d",
+        "%s:%"PRIu32,
         path,
         invoke_line_location
       );
