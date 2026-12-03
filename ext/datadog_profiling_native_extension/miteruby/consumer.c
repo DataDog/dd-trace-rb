@@ -31,9 +31,9 @@ static bool function_equal(miteruby_function_t left, miteruby_function_t right);
 static uint64_t location_hash(miteruby_location_t location);
 static bool location_equal(miteruby_location_t left, miteruby_location_t right);
 
-#define INTERNING_SET_NAME function_interning_set
+#define INTERNING_SET_NAME interned_functions_set
 #define INTERNING_SET_ELEMENT_TY miteruby_function_t
-#define INTERNING_SET_ARRAY_TY miteruby_mark_function_array_t
+#define INTERNING_SET_ARRAY_TY miteruby_interned_functions_array_t
 #define INTERNING_SET_ID_TY miteruby_function_id_t
 #define INTERNING_SET_ID_FROM_INDEX(index) ((miteruby_function_id_t) {.value = (uint16_t) (index)})
 #define INTERNING_SET_ID_TO_INDEX(id) ((id).value)
@@ -43,9 +43,9 @@ static bool location_equal(miteruby_location_t left, miteruby_location_t right);
 #define INTERNING_SET_INDEX_ALLOC_NAME "interned_functions.index"
 #include "interning_set.h"
 
-#define INTERNING_SET_NAME location_interning_set
+#define INTERNING_SET_NAME interned_locations_set
 #define INTERNING_SET_ELEMENT_TY miteruby_location_t
-#define INTERNING_SET_ARRAY_TY miteruby_location_array_t
+#define INTERNING_SET_ARRAY_TY miteruby_interned_locations_array_t
 #define INTERNING_SET_ID_TY miteruby_location_id_t
 #define INTERNING_SET_ID_FROM_INDEX(index) ((miteruby_location_id_t) {.value = {.value = (unsigned int) (index)}})
 #define INTERNING_SET_ID_TO_INDEX(id) ((id).value.value)
@@ -65,11 +65,11 @@ typedef struct {
   // process, and protects the references in its events from GC until the consumer reads past them.
   miteruby_raw_events_queue_t *raw_events_queue;
   // Threads of the batch's samples, marked and pinned by consumer_mark; moved to the serializer on handoff.
-  verstable_mark_threads_set interned_threads;
+  verstable_interned_threads_set interned_threads;
   // <cme, iseq> pairs of the batch's stacks, marked and pinned by consumer_mark; IDs are referenced by interned_locations.
-  function_interning_set interned_functions;
+  interned_functions_set interned_functions;
   // (function ID, bytecode position) pairs; deduped stacks in interned_events_queue store these IDs, delta-encoded.
-  location_interning_set interned_locations;
+  interned_locations_set interned_locations;
 
   // Ruby exceptions during reset or handoff can re-enter marking and memory accounting, so this must be recursive.
   pthread_mutex_t mutex;
@@ -172,11 +172,11 @@ static void consumer_mark(void *data) {
   // Use rb_gc_mark, not rb_gc_mark_movable: references held elsewhere are neither marked nor updated there,
   // so these objects must stay pinned at their current addresses.
 
-  // Mark the verstable_mark_threads_set
+  // Mark the verstable_interned_threads_set
   for (
-    verstable_mark_threads_set_itr itr = verstable_mark_threads_set_first(&state->interned_threads);
-    !verstable_mark_threads_set_is_end(itr);
-    itr = verstable_mark_threads_set_next(itr)
+    verstable_interned_threads_set_itr itr = verstable_interned_threads_set_first(&state->interned_threads);
+    !verstable_interned_threads_set_is_end(itr);
+    itr = verstable_interned_threads_set_next(itr)
   ) {
     rb_gc_mark(itr.data->key);
   }
@@ -193,7 +193,7 @@ static void consumer_mark(void *data) {
   // make sure Ruby doesn't move the iseq.
   //
   // Note 3: Only entries[0..count) are owned by the set, see interning_set.h.
-  const miteruby_mark_function_array_t *array = &state->interned_functions.array;
+  const miteruby_interned_functions_array_t *array = &state->interned_functions.array;
   miteruby_mark_functions(array->entries, array->count);
 
   mutex_unlock(&consumer_state.mutex);
@@ -231,7 +231,7 @@ void miteruby_consumer_stats(VALUE stats_as_hash) {
   mutex_lock(&consumer_state.mutex);
   size_t allocator_currently_allocated_bytes_stat = miteruby_allocator_currently_allocated_bytes_stat();
   size_t interned_events_used_size = consumer_state.interned_events_queue != NULL ? consumer_state.interned_events_queue->pos : 0;
-  size_t mark_threads_entries = verstable_mark_threads_set_size(&consumer_state.interned_threads);
+  size_t mark_threads_entries = verstable_interned_threads_set_size(&consumer_state.interned_threads);
   size_t mark_function_entries = consumer_state.interned_functions.array.count;
   size_t location_entries = consumer_state.interned_locations.array.count;
   miteruby_stack_dedup_stats_t stack_dedup = miteruby_stack_dedup_stats();
@@ -260,9 +260,9 @@ miteruby_raw_events_queue_t *miteruby_consumer_init(void) {
   }
 
   consumer_state.raw_events_queue = raw_events_queue;
-  verstable_mark_threads_set_init(&consumer_state.interned_threads);
-  function_interning_set_init(&consumer_state.interned_functions);
-  location_interning_set_init(&consumer_state.interned_locations);
+  verstable_interned_threads_set_init(&consumer_state.interned_threads);
+  interned_functions_set_init(&consumer_state.interned_functions);
+  interned_locations_set_init(&consumer_state.interned_locations);
 
   miteruby_stack_dedup_init();
 
@@ -309,19 +309,19 @@ void miteruby_consumer_reset(void) {
   miteruby_allocator_free(consumer_state.interned_events_queue);
   consumer_state.interned_events_queue = new_queue;
 
-  verstable_mark_threads_set_clear(&consumer_state.interned_threads);
-  function_interning_set_clear(&consumer_state.interned_functions);
-  location_interning_set_clear(&consumer_state.interned_locations);
+  verstable_interned_threads_set_clear(&consumer_state.interned_threads);
+  interned_functions_set_clear(&consumer_state.interned_functions);
+  interned_locations_set_clear(&consumer_state.interned_locations);
 
   miteruby_allocator_free(consumer_state.interned_functions.array.entries);
-  consumer_state.interned_functions.array = (miteruby_mark_function_array_t) {
+  consumer_state.interned_functions.array = (miteruby_interned_functions_array_t) {
     .entries = new_entries,
     .count = 0,
     .capacity = MARK_FUNCTION_ARRAY_CAPACITY,
   };
 
   miteruby_allocator_free(consumer_state.interned_locations.array.entries);
-  consumer_state.interned_locations.array = (miteruby_location_array_t) {
+  consumer_state.interned_locations.array = (miteruby_interned_locations_array_t) {
     .entries = new_locations,
     .count = 0,
     .capacity = LOCATION_ARRAY_CAPACITY,
@@ -431,11 +431,11 @@ static VALUE handoff_batch_locked(VALUE args_pointer) {
   ));
   consumer_state.interned_events_queue = args->new_queue;
   args->new_queue = NULL;
-  consumer_state.interned_functions.array = (miteruby_mark_function_array_t) {
+  consumer_state.interned_functions.array = (miteruby_interned_functions_array_t) {
     .entries = args->new_functions, .capacity = MARK_FUNCTION_ARRAY_CAPACITY,
   };
   args->new_functions = NULL;
-  consumer_state.interned_locations.array = (miteruby_location_array_t) {
+  consumer_state.interned_locations.array = (miteruby_interned_locations_array_t) {
     .entries = args->new_locations, .capacity = LOCATION_ARRAY_CAPACITY,
   };
   args->new_locations = NULL;
@@ -456,33 +456,33 @@ static VALUE handoff_batch_ensure(VALUE args_pointer) {
 static void reset_serialization_metadata(void) {
   // After a successful handoff this is the new, empty queue; after a failed one, this discards the batch.
   if (consumer_state.interned_events_queue != NULL) consumer_state.interned_events_queue->pos = 0;
-  verstable_mark_threads_set_clear(&consumer_state.interned_threads);
-  function_interning_set_clear(&consumer_state.interned_functions);
-  location_interning_set_clear(&consumer_state.interned_locations);
+  verstable_interned_threads_set_clear(&consumer_state.interned_threads);
+  interned_functions_set_clear(&consumer_state.interned_functions);
+  interned_locations_set_clear(&consumer_state.interned_locations);
 }
 
 static bool retain_thread(VALUE thread) {
-  return !verstable_mark_threads_set_is_end(verstable_mark_threads_set_get_or_insert(&consumer_state.interned_threads, thread));
+  return !verstable_interned_threads_set_is_end(verstable_interned_threads_set_get_or_insert(&consumer_state.interned_threads, thread));
 }
 
 static miteruby_consumer_exit_reason_t retain_function(miteruby_function_t function, miteruby_function_id_t *id, bool *known_function) {
   if (function.cme == NULL && function.iseq == NULL) return MITERUBY_CONSUMER_INVALID_FUNCTION;
 
-  miteruby_interning_set_result_t result = function_interning_set_intern(&consumer_state.interned_functions, function, id);
+  miteruby_interning_set_result_t result = interned_functions_set_intern(&consumer_state.interned_functions, function, id);
   if (result == MITERUBY_INTERNING_SET_FULL) return MITERUBY_CONSUMER_MARK_FUNCTION_FULL;
   *known_function = result == MITERUBY_INTERNING_SET_EXISTING;
   return MITERUBY_CONSUMER_OK;
 }
 
 static miteruby_consumer_exit_reason_t insert_location(miteruby_location_t location, miteruby_location_id_t *id) {
-  if (location_interning_set_intern(&consumer_state.interned_locations, location, id) == MITERUBY_INTERNING_SET_FULL) {
+  if (interned_locations_set_intern(&consumer_state.interned_locations, location, id) == MITERUBY_INTERNING_SET_FULL) {
     return MITERUBY_CONSUMER_LOCATION_STORAGE_FULL;
   }
   return MITERUBY_CONSUMER_OK;
 }
 
 static miteruby_consumer_exit_reason_t intern_location(miteruby_location_t location, bool known_function, miteruby_location_id_t *id) {
-  if (known_function && location_interning_set_find(&consumer_state.interned_locations, location, id)) return MITERUBY_CONSUMER_OK;
+  if (known_function && interned_locations_set_find(&consumer_state.interned_locations, location, id)) return MITERUBY_CONSUMER_OK;
   // Keeping insertion separate makes the common lookup path small enough to inline.
   // A new function can skip that lookup because its ID is part of every location key.
   return insert_location(location, id);

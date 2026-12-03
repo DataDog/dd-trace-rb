@@ -20,7 +20,7 @@ typedef struct {
   miteruby_function_t *entries;
   size_t count;
   size_t capacity;
-} miteruby_mark_function_array_t;
+} miteruby_interned_functions_array_t;
 
 typedef struct {
   miteruby_function_id_t function_id;
@@ -31,7 +31,7 @@ typedef struct {
   miteruby_location_t *entries;
   size_t count;
   size_t capacity;
-} miteruby_location_array_t;
+} miteruby_interned_locations_array_t;
 
 _Static_assert(sizeof(miteruby_function_id_t) == 2, "miteruby_function_id_t must be 2 bytes");
 _Static_assert(sizeof(miteruby_location_id_t) == 4, "miteruby_location_id_t must be 4 bytes");
