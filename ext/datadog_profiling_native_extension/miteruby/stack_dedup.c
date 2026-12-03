@@ -18,7 +18,7 @@ static void *unique_stacks_calloc(size_t size);
 
 #define NAME verstable_unique_stacks_map
 #define KEY_TY miteruby_stack_hash_t
-#define VAL_TY miteruby_stack_dedup_id_t
+#define VAL_TY miteruby_stack_dedup_offset_t
 #define HASH_FN stack_hash_value
 #define CMPR_FN stack_hash_equal
 #define MALLOC_FN unique_stacks_calloc
@@ -98,7 +98,7 @@ MITERUBY_INTERNAL miteruby_stack_dedup_stats_t miteruby_stack_dedup_stats(void) 
   };
 }
 
-MITERUBY_INTERNAL miteruby_stack_t miteruby_stack_dedup_get(miteruby_interned_events_queue_t *queue, miteruby_stack_dedup_id_t stack_id) {
+MITERUBY_INTERNAL miteruby_stack_t miteruby_stack_dedup_get(miteruby_interned_events_queue_t *queue, miteruby_stack_dedup_offset_t stack_id) {
   miteruby_event_deduped_sample_t *event = miteruby_deduped_event_at(queue, stack_id.offset);
   miteruby_stored_stack_t *stack = &event->stack;
   return (miteruby_stack_t) {
@@ -142,7 +142,7 @@ MITERUBY_INTERNAL miteruby_stack_dedup_result_t miteruby_stack_dedup_get_or_rese
 }
 
 MITERUBY_INTERNAL bool miteruby_stack_dedup_commit(
-  miteruby_interned_events_queue_t *queue, miteruby_stack_dedup_id_t stack_id, miteruby_stack_hash_t stack_hash, const uint8_t *ids_end
+  miteruby_interned_events_queue_t *queue, miteruby_stack_dedup_offset_t stack_id, miteruby_stack_hash_t stack_hash, const uint8_t *ids_end
 ) {
   verstable_unique_stacks_map_itr entry = verstable_unique_stacks_map_get_or_insert(&stack_dedup_state.unique_stacks, stack_hash, stack_id);
   if (verstable_unique_stacks_map_is_end(entry)) return false;

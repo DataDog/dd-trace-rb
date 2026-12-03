@@ -13,7 +13,7 @@
 // Byte offset of the first sample with this stack in interned_events_queue; zero is valid. Invalidated on drain or reset.
 typedef struct {
   uint32_t offset;
-} miteruby_stack_dedup_id_t;
+} miteruby_stack_dedup_offset_t;
 
 // Inline stack encoded as deltas between location IDs, starting from zero.
 typedef struct __attribute__((packed)) {
@@ -30,11 +30,11 @@ __extension__ typedef struct {
   miteruby_thread_id_t thread_id;
   // Keeps stack IDs at a 40-byte offset, as when this held the thread VALUE; free for future fields.
   uint8_t unused[6];
-  miteruby_stack_dedup_id_t stack_id;
+  miteruby_stack_dedup_offset_t stack_id;
   miteruby_stored_stack_t stack;
 } miteruby_event_deduped_sample_t;
 
-_Static_assert(sizeof(miteruby_stack_dedup_id_t) == 4, "miteruby_stack_dedup_id_t must be 4 bytes");
+_Static_assert(sizeof(miteruby_stack_dedup_offset_t) == 4, "miteruby_stack_dedup_offset_t must be 4 bytes");
 _Static_assert(offsetof(miteruby_stored_stack_t, ids) == 4, "miteruby_stored_stack_t IDs must start after a 4-byte prefix");
 _Static_assert(offsetof(miteruby_event_deduped_sample_t, stack.ids) == 40, "miteruby_event_deduped_sample_t IDs must start after a 40-byte prefix");
 _Static_assert(8 % _Alignof(miteruby_event_deduped_sample_t) == 0, "Queue offsets must preserve event alignment");
@@ -78,7 +78,7 @@ typedef struct {
 
   // Valid only when error_storage_full is false; an ID with offset zero is a successful result.
   struct {
-    miteruby_stack_dedup_id_t id;
+    miteruby_stack_dedup_offset_t id;
     bool reserved;
     // Empty for an existing stack. A reservation borrows worst-case storage until the next reservation or reset.
     miteruby_stack_t stack;
@@ -96,7 +96,7 @@ typedef struct {
 MITERUBY_INTERNAL miteruby_stack_dedup_stats_t miteruby_stack_dedup_stats(void);
 
 // Returned views borrow storage until the queue is drained or reset; callers must not modify stored stacks.
-MITERUBY_INTERNAL miteruby_stack_t miteruby_stack_dedup_get(miteruby_interned_events_queue_t *queue, miteruby_stack_dedup_id_t stack_id);
+MITERUBY_INTERNAL miteruby_stack_t miteruby_stack_dedup_get(miteruby_interned_events_queue_t *queue, miteruby_stack_dedup_offset_t stack_id);
 MITERUBY_INTERNAL miteruby_stack_hash_t miteruby_stack_hash(const miteruby_event_stack_sample_t *event);
 MITERUBY_INTERNAL miteruby_stack_dedup_result_t miteruby_stack_dedup_get_or_reserve(
   uint16_t frame_count, miteruby_stack_hash_t stack_hash, miteruby_interned_events_queue_t *queue
@@ -107,5 +107,5 @@ MITERUBY_INTERNAL miteruby_stack_dedup_result_t miteruby_stack_dedup_get_or_rese
 // ids_end is the cursor after writing all frame IDs, within the reservation.
 // Commit sets the sample size; the caller advances its queue position only after the whole sample succeeds.
 MITERUBY_INTERNAL bool miteruby_stack_dedup_commit(
-  miteruby_interned_events_queue_t *queue, miteruby_stack_dedup_id_t stack_id, miteruby_stack_hash_t stack_hash, const uint8_t *ids_end
+  miteruby_interned_events_queue_t *queue, miteruby_stack_dedup_offset_t stack_id, miteruby_stack_hash_t stack_hash, const uint8_t *ids_end
 );

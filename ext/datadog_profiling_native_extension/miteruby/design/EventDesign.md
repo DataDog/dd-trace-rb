@@ -136,7 +136,7 @@ The consumer reads positions at byte offset
 ```c
 typedef struct {
   uint32_t offset;
-} miteruby_stack_dedup_id_t;
+} miteruby_stack_dedup_offset_t;
 
 typedef struct __attribute__((packed)) {
   uint16_t frame_count;
@@ -148,7 +148,7 @@ typedef struct {
   miteruby_event_header_t header;
   miteruby_thread_id_t thread_id;
   uint8_t unused[6];
-  miteruby_stack_dedup_id_t stack_id;
+  miteruby_stack_dedup_offset_t stack_id;
   miteruby_stored_stack_t stack;
 } miteruby_event_deduped_sample_t;
 ```
