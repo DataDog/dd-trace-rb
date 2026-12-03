@@ -2332,15 +2332,21 @@ RSpec.describe Datadog::Profiling::Collectors::CpuAndWallTimeWorker do
       described_class::Testing._native_miteruby_sample_event_publish_mask
     end
 
+    def at_fork(stage, &block)
+      blocks = {before: proc {}, parent: proc {}, child: proc {}}
+      blocks[stage] = block
+      fork_registry.at_fork_blocks(**blocks)
+    end
+
     it "preserves parent samples and gives the child a clean restart, including GC before reset" do
-      fork_registry.at_fork(:child) { GC.start }
+      at_fork(:child) { GC.start }
       consumer = start_miteruby_consumer_for_manual_samples
       drain_miteruby_queue
       cpu_and_wall_time_worker.prepare_serialize.serialize!
       2.times { parent_fork_sample }
       drain_miteruby_queue
 
-      fork_registry.at_fork(:before) do
+      at_fork(:before) do
         expect(consumer).to_not be_alive
         2.times { parent_fork_sample }
       end
@@ -2378,7 +2384,7 @@ RSpec.describe Datadog::Profiling::Collectors::CpuAndWallTimeWorker do
         resets << Process.pid if reset
         reset
       end
-      fork_registry.at_fork(:child) do
+      at_fork(:child) do
         cpu_and_wall_time_worker.reset_after_fork
         cpu_and_wall_time_worker.start
       end
@@ -2400,7 +2406,7 @@ RSpec.describe Datadog::Profiling::Collectors::CpuAndWallTimeWorker do
 
     it "resumes the parent consumer if a later before-fork callback fails" do
       consumer = start_miteruby_consumer_for_manual_samples
-      fork_registry.at_fork(:before) { raise "cancel fork" }
+      at_fork(:before) { raise "cancel fork" }
 
       expect { fork { exit! } }.to raise_error("cancel fork")
 
@@ -2413,7 +2419,7 @@ RSpec.describe Datadog::Profiling::Collectors::CpuAndWallTimeWorker do
 
     it "resets shared state before starting a replacement worker in the child" do
       replacement = nil
-      fork_registry.at_fork(:child) do
+      at_fork(:child) do
         replacement = build_another_instance
         replacement.start
       end
