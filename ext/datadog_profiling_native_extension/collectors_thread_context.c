@@ -949,13 +949,17 @@ bool thread_context_collector_on_gc_finish(VALUE self_instance) {
   long cpu_time_at_finish_ns = cpu_time_now_ns(thread_context);
   long wall_time_at_finish_ns = monotonic_wall_time_now_ns();
 
-  long gc_cpu_time_elapsed_ns = cpu_time_at_finish_ns - cpu_time_at_start_ns;
-  long gc_wall_time_elapsed_ns = wall_time_at_finish_ns - wall_time_at_start_ns;
+  uint64_t gc_cpu_time_elapsed_ns = 0;
+  uint64_t gc_wall_time_elapsed_ns = 0;
 
   // @ivoanjo: We don't expect these clocks to ever go backwards (and in other code paths we enforce that with an exception)
   // but during GC it's really really awkward to signal back failures so for now I left the clamping.
-  gc_cpu_time_elapsed_ns = long_max_of(gc_cpu_time_elapsed_ns, 0);
-  gc_wall_time_elapsed_ns = long_max_of(gc_wall_time_elapsed_ns, 0);
+  if (cpu_time_at_finish_ns > cpu_time_at_start_ns) {
+    gc_cpu_time_elapsed_ns = (uint64_t) (cpu_time_at_finish_ns - cpu_time_at_start_ns);
+  }
+  if (wall_time_at_finish_ns > wall_time_at_start_ns) {
+    gc_wall_time_elapsed_ns = (uint64_t) (wall_time_at_finish_ns - wall_time_at_start_ns);
+  }
 
   if (state->gc_tracking.wall_time_at_previous_gc_ns == INVALID_TIME) {
     state->gc_tracking.accumulated_cpu_time_ns = 0;
@@ -970,7 +974,7 @@ bool thread_context_collector_on_gc_finish(VALUE self_instance) {
   // We don't do the same for wall-time, because GC is just like any other reason a thread didn't make
   // progress -- time always goes forward regardless of the thread making progress on what it wanted.
   if (thread_context->cpu_time_at_previous_sample_ns != INVALID_TIME) {
-    thread_context->cpu_time_at_previous_sample_ns += gc_cpu_time_elapsed_ns;
+    thread_context->cpu_time_at_previous_sample_ns += (long) gc_cpu_time_elapsed_ns;
   }
 
   // Let the caller know if it should schedule a flush or not. Returning true every time would cause a lot of overhead
