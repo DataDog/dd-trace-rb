@@ -29,6 +29,8 @@ VALUE thread_context_prepare_serialize(VALUE self_instance);
 void thread_context_collector_reset_all_per_thread_contexts(VALUE self_instance);
 void thread_context_collector_profiler_internal_thread_started(void);
 VALUE thread_context_collector_profiler_internal_thread_done(VALUE self_instance);
+void thread_context_collector_on_gvl_waiting(per_thread_context *thread_context);
+void thread_context_collector_on_gvl_released(per_thread_context *thread_context);
 
 #ifndef NO_GVL_INSTRUMENTATION
   typedef enum {
@@ -42,8 +44,6 @@ VALUE thread_context_collector_profiler_internal_thread_done(VALUE self_instance
     long waiting_for_gvl_duration_ns;
   } on_gvl_running_result;
 
-  void thread_context_collector_on_gvl_waiting(per_thread_context *thread_context);
   __attribute__((warn_unused_result)) on_gvl_running_result thread_context_collector_on_gvl_running(VALUE thread, per_thread_context *thread_context, uint32_t waiting_for_gvl_threshold_ns);
   VALUE thread_context_collector_sample_after_gvl_running(VALUE self_instance, VALUE current_thread, long current_monotonic_wall_time_ns);
-  void thread_context_collector_on_gvl_released(per_thread_context *thread_context);
 #endif

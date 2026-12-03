@@ -82,7 +82,9 @@
 
 #define TIME_BETWEEN_GC_EVENTS_NS MILLIS_AS_NS(10)
 #define GVL_SUSPENDED ((uint64_t)1)
-#define GVL_RUNNING ((uint64_t)0)
+#ifndef NO_GVL_INSTRUMENTATION
+  #define GVL_RUNNING ((uint64_t)0)
+#endif
 
 static ID dd_per_thread_context_id; // Hidden ivar (no @ prefix, inaccessible from Ruby)
 
