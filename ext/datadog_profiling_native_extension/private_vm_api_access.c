@@ -990,7 +990,7 @@ per_thread_context *get_per_thread_context(VALUE thread) {
 
 void set_per_thread_context(VALUE thread, per_thread_context *value) {
   if (!RB_FIXABLE((intptr_t) value)) {
-    rb_bug("per_thread_context pointer does not fit in a Fixnum: %p", value);
+    rb_bug("per_thread_context pointer does not fit in a Fixnum: %p", (void *) value);
   }
   thread_struct_from_object(thread)->stat_insn_usage = value ? LONG2FIX((intptr_t) value) : Qfalse;
 }
