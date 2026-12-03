@@ -13,7 +13,7 @@
 
 static inline void *mark_threads_calloc(size_t size) {
   if (size > MARK_THREADS_MAX_SIZE) return NULL;
-  return miteruby_allocator_alloc(size, "mark_threads");
+  return miteruby_allocator_alloc(size, "interned_threads");
 }
 
 #define NAME verstable_mark_threads_set
@@ -50,8 +50,8 @@ MITERUBY_INTERNAL void miteruby_serializer_check_available(VALUE serializer);
 // Does not allocate Ruby objects or invoke Ruby callbacks during the transfer.
 MITERUBY_INTERNAL miteruby_serializer_exit_reason_t serializer_step1_serialize_with_gvl_with_consumer_lock(
   VALUE serializer, miteruby_interned_events_queue_t *interned_events_queue,
-  miteruby_mark_function_array_t *mark_function_array, miteruby_location_array_t *location_array,
-  verstable_mark_threads_set *threads_set
+  miteruby_mark_function_array_t *interned_functions, miteruby_location_array_t *interned_locations,
+  verstable_mark_threads_set *interned_threads
 );
 // Requires the GVL and an owned batch; the consumer mutex must be released.
 MITERUBY_INTERNAL miteruby_serializer_exit_reason_t serializer_step2_serialize_with_gvl_no_consumer_lock(VALUE serializer);

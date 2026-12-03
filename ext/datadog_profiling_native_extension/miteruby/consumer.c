@@ -40,7 +40,7 @@ static bool location_equal(miteruby_location_t left, miteruby_location_t right);
 #define INTERNING_SET_HASH_FN function_hash
 #define INTERNING_SET_CMPR_FN function_equal
 #define INTERNING_SET_INDEX_MAX_SIZE MARK_FUNCTION_MAX_SIZE
-#define INTERNING_SET_INDEX_ALLOC_NAME "mark_function"
+#define INTERNING_SET_INDEX_ALLOC_NAME "interned_functions.index"
 #include "interning_set.h"
 
 #define INTERNING_SET_NAME location_interning_set
@@ -52,7 +52,7 @@ static bool location_equal(miteruby_location_t left, miteruby_location_t right);
 #define INTERNING_SET_HASH_FN location_hash
 #define INTERNING_SET_CMPR_FN location_equal
 #define INTERNING_SET_INDEX_MAX_SIZE LOCATION_SET_MAX_SIZE
-#define INTERNING_SET_INDEX_ALLOC_NAME "location_set"
+#define INTERNING_SET_INDEX_ALLOC_NAME "interned_locations.index"
 #include "interning_set.h"
 
 #define INTERNED_EVENTS_QUEUE_MAX_SIZE MiB_AS_BYTES(16)
@@ -181,9 +181,9 @@ static void consumer_mark(void *data) {
     rb_gc_mark(itr.data->key);
   }
 
-  // Mark the mark_function_array
+  // Mark the interned_functions array
   //
-  // Note: Because `mark_function_array` holds pairs of <cme, iseq>, we could be marking the same cme or iseq
+  // Note: Because `interned_functions` holds pairs of <cme, iseq>, we could be marking the same cme or iseq
   // more than once if it shows up in more than one pair. This is a bit of a classic space/time trade-off: we could
   // introduce another set just for marking, which would be less work at GC time but more memory for us to keep.
   // Something to keep in mind if Ruby's GC marking shows up as a hotspot?
@@ -288,22 +288,22 @@ void miteruby_consumer_reset(void) {
   }
 
   miteruby_function_t *new_entries = miteruby_allocator_alloc(
-    MARK_FUNCTION_ARRAY_CAPACITY * sizeof(miteruby_function_t), "mark_function_array"
+    MARK_FUNCTION_ARRAY_CAPACITY * sizeof(miteruby_function_t), "interned_functions.array"
   );
   if (new_entries == NULL) {
     miteruby_allocator_free(new_queue);
     mutex_unlock(&consumer_state.mutex);
-    rb_raise(rb_eRuntimeError, "Failed to allocate miteruby.mark_function_array");
+    rb_raise(rb_eRuntimeError, "Failed to allocate miteruby.interned_functions.array");
   }
 
   miteruby_location_t *new_locations = miteruby_allocator_alloc(
-    LOCATION_ARRAY_CAPACITY * sizeof(miteruby_location_t), "location_array"
+    LOCATION_ARRAY_CAPACITY * sizeof(miteruby_location_t), "interned_locations.array"
   );
   if (new_locations == NULL) {
     miteruby_allocator_free(new_entries);
     miteruby_allocator_free(new_queue);
     mutex_unlock(&consumer_state.mutex);
-    rb_raise(rb_eRuntimeError, "Failed to allocate miteruby.location_array");
+    rb_raise(rb_eRuntimeError, "Failed to allocate miteruby.interned_locations.array");
   }
 
   miteruby_allocator_free(consumer_state.interned_events_queue);
@@ -348,9 +348,9 @@ static VALUE consume_loop_body(VALUE args_ptr) {
   if (reason == MITERUBY_CONSUMER_RAW_EVENTS_QUEUE_INTERNAL_ERROR) rb_raise(rb_eRuntimeError, "Miteruby raw events queue internal error");
   if (reason == MITERUBY_CONSUMER_DEDUP_STORAGE_FULL) rb_raise(rb_eRuntimeError, "Miteruby stack dedup storage is full");
   if (reason == MITERUBY_CONSUMER_INTERNED_EVENTS_QUEUE_FULL) rb_raise(rb_eRuntimeError, "Miteruby interned events queue is full");
-  if (reason == MITERUBY_CONSUMER_MARK_THREADS_FULL) rb_raise(rb_eRuntimeError, "Miteruby mark_threads set is full");
-  if (reason == MITERUBY_CONSUMER_MARK_FUNCTION_FULL) rb_raise(rb_eRuntimeError, "Miteruby mark_function storage is full");
-  if (reason == MITERUBY_CONSUMER_LOCATION_STORAGE_FULL) rb_raise(rb_eRuntimeError, "Miteruby location storage is full");
+  if (reason == MITERUBY_CONSUMER_MARK_THREADS_FULL) rb_raise(rb_eRuntimeError, "Miteruby interned_threads set is full");
+  if (reason == MITERUBY_CONSUMER_MARK_FUNCTION_FULL) rb_raise(rb_eRuntimeError, "Miteruby interned_functions storage is full");
+  if (reason == MITERUBY_CONSUMER_LOCATION_STORAGE_FULL) rb_raise(rb_eRuntimeError, "Miteruby interned_locations storage is full");
 
   if (reason == MITERUBY_CONSUMER_INVALID_FUNCTION) rb_raise(rb_eRuntimeError, "Miteruby invalid function: both CME and ISEQ are NULL");
 
@@ -419,10 +419,10 @@ static VALUE handoff_batch_locked(VALUE args_pointer) {
 
   args->new_queue = interned_events_queue_alloc();
   if (args->new_queue == NULL) rb_raise(rb_eRuntimeError, "Failed to allocate miteruby.interned_events_queue");
-  args->new_functions = miteruby_allocator_alloc(MARK_FUNCTION_ARRAY_CAPACITY * sizeof(miteruby_function_t), "mark_function_array");
-  if (args->new_functions == NULL) rb_raise(rb_eRuntimeError, "Failed to allocate miteruby.mark_function_array");
-  args->new_locations = miteruby_allocator_alloc(LOCATION_ARRAY_CAPACITY * sizeof(miteruby_location_t), "location_array");
-  if (args->new_locations == NULL) rb_raise(rb_eRuntimeError, "Failed to allocate miteruby.location_array");
+  args->new_functions = miteruby_allocator_alloc(MARK_FUNCTION_ARRAY_CAPACITY * sizeof(miteruby_function_t), "interned_functions.array");
+  if (args->new_functions == NULL) rb_raise(rb_eRuntimeError, "Failed to allocate miteruby.interned_functions.array");
+  args->new_locations = miteruby_allocator_alloc(LOCATION_ARRAY_CAPACITY * sizeof(miteruby_location_t), "interned_locations.array");
+  if (args->new_locations == NULL) rb_raise(rb_eRuntimeError, "Failed to allocate miteruby.interned_locations.array");
 
   // Transfer GC ownership before any Ruby call can observe the detached references.
   miteruby_serializer_raise_if_failed(serializer_step1_serialize_with_gvl_with_consumer_lock(

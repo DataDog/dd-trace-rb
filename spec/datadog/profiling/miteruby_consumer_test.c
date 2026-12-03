@@ -860,7 +860,7 @@ static void test_retention_failure(bool fail_threads, size_t retained_objects, u
   event->frames[0].cme = (const rb_callable_method_entry_t *)&storage.words[14];
   event->frames[0].iseq = (const rb_iseq_t *)&storage.words[15];
   if (frame_count > 1) event->frames[1].cme = event->frames[0].cme;
-  failed_allocation_name = fail_threads ? "mark_threads" : "mark_function";
+  failed_allocation_name = fail_threads ? "interned_threads" : "interned_functions.index";
   assert(buffer_event(&event->header) ==
     (fail_threads ? MITERUBY_CONSUMER_MARK_THREADS_FULL : MITERUBY_CONSUMER_MARK_FUNCTION_FULL));
   failed_allocation_name = NULL;
@@ -958,7 +958,7 @@ static void assert_function_storage_full(void) {
   storage.event.frames[0].cme = (const rb_callable_method_entry_t *)1;
   assert(miteruby_raw_events_queue_init(&invalid_raw_events_queue) == 0);
   assert(miteruby_raw_events_queue_try_write(&invalid_raw_events_queue, storage.words, storage.event.header.size_bytes / 8, NULL));
-  assert_runtime_error(consume_invalid_raw_events_queue, "Miteruby mark_function storage is full");
+  assert_runtime_error(consume_invalid_raw_events_queue, "Miteruby interned_functions storage is full");
   sigset_t mask;
   assert(pthread_sigmask(SIG_BLOCK, NULL, &mask) == 0);
   assert(sigismember(&mask, SIGPROF) == 0);
@@ -1068,7 +1068,7 @@ static void test_location_interning_failure(void) {
   event->header.frame_count = 1;
   event->thread.value = Qnil;
   event->frames[0].iseq = (const rb_iseq_t *)&storage.words[15];
-  failed_allocation_name = "location_set";
+  failed_allocation_name = "interned_locations.index";
   assert(buffer_event(&event->header) == MITERUBY_CONSUMER_LOCATION_STORAGE_FULL);
   assert(buffered_event_count() == 0);
   assert(consumer_state.interned_events_queue->pos == 0);
@@ -1087,7 +1087,7 @@ static void test_location_interning_failure(void) {
   event->frames[1] = event->frames[0];
   bytecode_positions_for(event)[0].value = 6;
   bytecode_positions_for(event)[1].value = 7;
-  failed_allocation_name = "location_set";
+  failed_allocation_name = "interned_locations.index";
   assert(buffer_event(&event->header) == MITERUBY_CONSUMER_LOCATION_STORAGE_FULL);
   assert(buffered_event_count() == 6);
   assert(consumer_state.interned_events_queue->pos == stacks_pos);
@@ -1139,7 +1139,7 @@ static void test_location_array_capacity(void) {
   storage.event.frames[0].cme = (const rb_callable_method_entry_t *)1;
   assert(miteruby_raw_events_queue_init(&invalid_raw_events_queue) == 0);
   assert(miteruby_raw_events_queue_try_write(&invalid_raw_events_queue, storage.words, storage.event.header.size_bytes / 8, NULL));
-  assert_runtime_error(consume_invalid_raw_events_queue, "Miteruby location storage is full");
+  assert_runtime_error(consume_invalid_raw_events_queue, "Miteruby interned_locations storage is full");
   sigset_t mask;
   assert(pthread_sigmask(SIG_BLOCK, NULL, &mask) == 0);
   assert(sigismember(&mask, SIGPROF) == 0);
@@ -1224,8 +1224,8 @@ int main(int argc, char **argv) {
   test_location_interning_failure();
   test_location_array_capacity();
   test_reset_failure("interned_events_queue", "Failed to allocate miteruby.interned_events_queue");
-  test_reset_failure("mark_function_array", "Failed to allocate miteruby.mark_function_array");
-  test_reset_failure("location_array", "Failed to allocate miteruby.location_array");
+  test_reset_failure("interned_functions.array", "Failed to allocate miteruby.interned_functions.array");
+  test_reset_failure("interned_locations.array", "Failed to allocate miteruby.interned_locations.array");
   assert_allocator_limit(mark_threads_calloc, miteruby_allocator_free_sized, MARK_THREADS_MAX_SIZE);
   assert_allocator_limit(function_interning_set_index_alloc, miteruby_allocator_free_sized, MARK_FUNCTION_MAX_SIZE);
   assert_allocator_limit(location_interning_set_index_alloc, miteruby_allocator_free_sized, LOCATION_SET_MAX_SIZE);

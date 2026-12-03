@@ -337,7 +337,7 @@ static void test_retained_preparation_state(void) {
   miteruby_serializer_persistent_state_t *state = ruby_xcalloc(1, sizeof(*state));
   state->uncompressed_serialization_buffer = input;
   verstable_serializer_thread_contexts_map_init(&state->thread_contexts);
-  verstable_mark_threads_set_init(&state->threads_set);
+  verstable_mark_threads_set_init(&state->interned_threads);
   state->compression_workspace = miteruby_allocator_alloc(ZSTD_estimateCStreamSize(COMPRESSION_LEVEL), "serializer_zstd");
   void *workspace = state->compression_workspace;
   assert(workspace != NULL);
@@ -695,10 +695,10 @@ static void *consume_snapshot_sample(DDTRACE_UNUSED void *unused) {
 static void check_detached_batch(void) {
   miteruby_serializer_persistent_state_t *state = get_state(snapshot_serializer);
   assert(state->status == SERIALIZER_PREPARE);
-  assert(state->interned_events_queue->pos > 0 && state->mark_function_array.count > 0 && state->location_array.count > 0);
-  assert(verstable_mark_threads_set_size(&state->threads_set) == 1);
-  assert(state->mark_function_array.entries != consumer_state.interned_functions.array.entries);
-  assert(state->location_array.entries != consumer_state.interned_locations.array.entries);
+  assert(state->interned_events_queue->pos > 0 && state->interned_functions.count > 0 && state->interned_locations.count > 0);
+  assert(verstable_mark_threads_set_size(&state->interned_threads) == 1);
+  assert(state->interned_functions.entries != consumer_state.interned_functions.array.entries);
+  assert(state->interned_locations.entries != consumer_state.interned_locations.array.entries);
   assert(state->interned_events_queue != consumer_state.interned_events_queue);
   assert(consumer_state.interned_events_queue->pos == 0 && consumer_state.interned_functions.array.count == 0);
   assert(consumer_state.interned_functions.index.ctx == &consumer_state.interned_functions.array);
@@ -725,21 +725,21 @@ static void check_detached_batch(void) {
   }
 
   size_t detached_bytes = mapped_allocation_size(state->interned_events_queue) +
-    mapped_allocation_size(state->mark_function_array.entries) + mapped_allocation_size(state->location_array.entries) +
-    mapped_allocation_size(state->threads_set.buckets);
+    mapped_allocation_size(state->interned_functions.entries) + mapped_allocation_size(state->interned_locations.entries) +
+    mapped_allocation_size(state->interned_threads.buckets);
   size_t bytes = miteruby_allocator_currently_allocated_bytes_stat();
   VALUE child = rb_funcall(rb_mProcess, rb_intern("fork"), 0);
   if (NIL_P(child)) {
     native_reset_after_fork(Qnil, snapshot_serializer);
-    assert(state->status == SERIALIZER_EMPTY && state->mark_function_array.entries == NULL);
-    assert(state->location_array.entries == NULL && state->threads_set.buckets == NULL);
+    assert(state->status == SERIALIZER_EMPTY && state->interned_functions.entries == NULL);
+    assert(state->interned_locations.entries == NULL && state->interned_threads.buckets == NULL);
     assert(miteruby_allocator_currently_allocated_bytes_stat() == bytes - detached_bytes);
     _exit(0);
   }
   int child_status;
   assert(waitpid(NUM2INT(child), &child_status, 0) == NUM2INT(child));
   assert(WIFEXITED(child_status) && WEXITSTATUS(child_status) == 0);
-  assert(state->status == SERIALIZER_PREPARE && state->mark_function_array.count > 0);
+  assert(state->status == SERIALIZER_PREPARE && state->interned_functions.count > 0);
 }
 
 static VALUE prepare_consumer_batch(VALUE serializer) {
@@ -755,7 +755,7 @@ static void test_batch_handoff(VALUE profiling) {
   rb_gc_register_address(&snapshot_serializer);
   miteruby_serializer_persistent_state_t *state = get_state(snapshot_serializer);
 
-  const char *allocations[] = {"interned_events_queue", "mark_function_array", "location_array"};
+  const char *allocations[] = {"interned_events_queue", "interned_functions.array", "interned_locations.array"};
   for (size_t i = 0; i < sizeof(allocations) / sizeof(allocations[0]); i++) {
     rb_eval_string("Datadog::Profiling.capture_snapshot_sample");
     consume_snapshot_sample(NULL);
@@ -790,9 +790,9 @@ static void test_batch_handoff(VALUE profiling) {
     if (error != 0) rb_set_errinfo(Qnil);
     assert(during_preparation == NULL);
     assert(state->status == (failure ? SERIALIZER_EMPTY : SERIALIZER_FINISHED));
-    assert(state->mark_function_array.entries == NULL && state->mark_function_array.count == 0);
-    assert(state->location_array.entries == NULL && state->location_array.count == 0);
-    assert(state->threads_set.buckets == NULL && state->interned_events_queue == NULL);
+    assert(state->interned_functions.entries == NULL && state->interned_functions.count == 0);
+    assert(state->interned_locations.entries == NULL && state->interned_locations.count == 0);
+    assert(state->interned_threads.buckets == NULL && state->interned_events_queue == NULL);
     assert(consumer_state.interned_events_queue->pos > 0 && consumer_state.interned_functions.array.count > 0);
     if (!failure) native_serialize(Qnil, snapshot_serializer);
     assert(check_available(snapshot_serializer) == Qnil);
