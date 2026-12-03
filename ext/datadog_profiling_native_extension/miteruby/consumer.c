@@ -241,10 +241,8 @@ void miteruby_consumer_stats(VALUE stats_as_hash) {
     ID2SYM(rb_intern("miteruby_allocator_currently_allocated_bytes_stat")), SIZET2NUM(allocator_currently_allocated_bytes_stat),
     ID2SYM(rb_intern("miteruby_interned_events_queue_used_size_bytes")), SIZET2NUM(interned_events_used_size),
     ID2SYM(rb_intern("miteruby_interned_threads_entries")), SIZET2NUM(interned_threads_entries),
-    ID2SYM(rb_intern("miteruby_interned_functions_array_entries")), SIZET2NUM(interned_functions_entries),
-    ID2SYM(rb_intern("miteruby_interned_functions_index_entries")), SIZET2NUM(interned_functions_entries),
-    ID2SYM(rb_intern("miteruby_interned_locations_array_entries")), SIZET2NUM(interned_locations_entries),
-    ID2SYM(rb_intern("miteruby_interned_locations_index_entries")), SIZET2NUM(interned_locations_entries),
+    ID2SYM(rb_intern("miteruby_interned_functions_entries")), SIZET2NUM(interned_functions_entries),
+    ID2SYM(rb_intern("miteruby_interned_locations_entries")), SIZET2NUM(interned_locations_entries),
     ID2SYM(rb_intern("miteruby_unique_stacks_map_entries")), SIZET2NUM(stack_dedup.map_entries),
   };
   rb_hash_bulk_insert(VALUE_COUNT(arguments), arguments, stats_as_hash);
