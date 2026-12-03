@@ -14,6 +14,14 @@ RSpec.describe Datadog::OpenFeature::Exposures::Buffer do
     end
   end
 
+  describe "#any?" do
+    subject(:buffer) { described_class.new(1) }
+
+    it "reports whether items are queued" do
+      expect { buffer.push(:one) }.to change { buffer.any? }.from(false).to(true)
+    end
+  end
+
   describe "#pop" do
     subject(:buffer) { described_class.new(1) }
 
