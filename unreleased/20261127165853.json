@@ -1,0 +1,6 @@
+{
+  "type": "Fixed",
+  "product": "Tracing",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/5226",
+  "message": "Fix `FrozenError` when updating `Datadog::Tracing.baggage` in a trace continued with `Datadog::Tracing.continue_trace!` from a digest that carries baggage."
+}

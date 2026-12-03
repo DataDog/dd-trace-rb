@@ -1,6 +1,7 @@
 require "spec_helper"
 
 require "datadog/tracing/context"
+require "datadog/tracing/context_provider"
 require "datadog/tracing/trace_operation"
 require "datadog/tracing/otel_thread_context"
 
@@ -266,8 +267,69 @@ RSpec.describe Datadog::Tracing::Context do
     end
   end
 
+  describe "#inherited_digest" do
+    subject(:inherited_digest) { context.inherited_digest }
+
+    let(:trace) { instance_double(Datadog::Tracing::TraceOperation, to_digest: digest) }
+    let(:digest) { Datadog::Tracing::TraceDigest.new(trace_id: 1, span_id: 2, span_name: "current") }
+
+    context "without an inherited position" do
+      it { is_expected.to be nil }
+    end
+
+    context "with an inherited position" do
+      let(:options) { {inherited_position: Datadog::Tracing::FiberInheritedContext::Position.new(Thread.current, trace, span).freeze} }
+
+      context "without an active span" do
+        let(:span) { nil }
+
+        it { is_expected.to be digest }
+      end
+
+      context "with an active span" do
+        let(:span) { Datadog::Tracing::SpanOperation.new("creation", resource: "res", service: "svc", type: "web") }
+
+        it "continues from that span" do
+          is_expected.to have_attributes(
+            trace_id: 1,
+            span_id: span.id,
+            span_name: "creation",
+            span_resource: "res",
+            span_service: "svc",
+            span_type: "web",
+            span_remote: false,
+          )
+        end
+      end
+    end
+  end
+
+  context "with fiber_inheritance" do
+    let(:options) { {fiber_inheritance: fiber_inheritance} }
+    let(:fiber_inheritance) { instance_double(Datadog::Tracing::FiberInheritedContext, record_position: nil) }
+    let(:trace) { instance_double(Datadog::Tracing::TraceOperation, finished?: false) }
+
+    it "notifies it when the active trace changes" do
+      context
+
+      expect(fiber_inheritance).to receive(:record_position).with(context).once
+
+      context.activate!(trace)
+      context.activate!(trace)
+    end
+  end
+
   describe "#fork_clone" do
     subject(:fork_clone) { context.fork_clone }
+
+    context "with an inherited position" do
+      let(:options) { {inherited_position: position} }
+      let(:position) { instance_double(Datadog::Tracing::FiberInheritedContext::Position) }
+
+      it "keeps it" do
+        expect(fork_clone.inherited_position).to be position
+      end
+    end
 
     context "when a trace is active" do
       let(:trace) do
