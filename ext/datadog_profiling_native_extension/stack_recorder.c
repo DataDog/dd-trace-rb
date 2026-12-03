@@ -721,7 +721,7 @@ static bool add_heap_sample_to_active_profile_without_gvl(heap_recorder_iteratio
   }
   labels[label_offset++] = (ddog_prof_Label) {
     .key_id = context->state->label_key_gc_gen_age,
-    .num = object_data->gen_age,
+    .num = (int64_t) uint64_min_of(object_data->gen_age, INT64_MAX),
   };
 
   ddog_prof_Profile_Result result = ddog_prof_Profile_add(

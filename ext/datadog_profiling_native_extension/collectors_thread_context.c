@@ -1027,6 +1027,8 @@ VALUE thread_context_collector_sample_after_gc(VALUE self_instance) {
 
   // The end_timestamp_ns is treated specially by libdatadog and that's why it's not added as a ddog_prof_Label
   int64_t end_timestamp_ns = monotonic_to_system_epoch_ns(&state->time_converter_state, state->gc_tracking.wall_time_at_previous_gc_ns);
+  int64_t cpu_time_ns = (int64_t) uint64_min_of(state->gc_tracking.accumulated_cpu_time_ns, INT64_MAX);
+  int64_t wall_time_ns = (int64_t) uint64_min_of(state->gc_tracking.accumulated_wall_time_ns, INT64_MAX);
 
   record_placeholder_stack(
     state->recorder_instance,
@@ -1036,10 +1038,10 @@ VALUE thread_context_collector_sample_after_gc(VALUE self_instance) {
       // This is done to enable two use-cases:
       // * regular cpu/wall-time makes this event show up as a regular stack in the flamegraph
       // * the timeline duration is used when the event shows up in the timeline
-      .cpu_time_ns = state->gc_tracking.accumulated_cpu_time_ns,
+      .cpu_time_ns = cpu_time_ns,
       .cpu_or_wall_samples = 1,
-      .wall_time_ns = state->gc_tracking.accumulated_wall_time_ns,
-      .timeline_wall_time_ns = state->gc_tracking.accumulated_wall_time_ns,
+      .wall_time_ns = wall_time_ns,
+      .timeline_wall_time_ns = wall_time_ns,
     },
     (sample_labels) {.labels = slice_labels, .state_label = NULL, .end_timestamp_ns = end_timestamp_ns},
     DDOG_CHARSLICE_C("Garbage Collection")
