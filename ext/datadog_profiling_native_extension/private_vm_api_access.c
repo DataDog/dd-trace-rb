@@ -452,17 +452,6 @@ calc_pos(const rb_iseq_t *iseq, const VALUE *pc, uint32_t *lineno, int *node_id)
     ptrdiff_t n = pc - ISEQ_BODY(iseq)->iseq_encoded;
     VM_ASSERT(n <= ISEQ_BODY(iseq)->iseq_size);
     VM_ASSERT(n >= 0);
-    size_t pos = n; /* no overflow */
-    if (LIKELY(pos)) {
-      /* use pos-1 because PC points next instruction at the beginning of instruction */
-      pos--;
-    } else {
-#if VMDEBUG && defined(HAVE_BUILTIN___BUILTIN_TRAP)
-      /* SDR() is not possible; that causes infinite loop. */
-      rb_print_backtrace();
-      __builtin_trap();
-#endif
-    }
 
     // In PROF-11475 we spotted a crash when calling `rb_iseq_line_no` from this method.
     // We were only able to reproduce this issue on Ruby 2.6 and 2.7, not 2.5 or the 3.x series (tried 3.0, 3.2 and 3.4).
@@ -475,6 +464,18 @@ calc_pos(const rb_iseq_t *iseq, const VALUE *pc, uint32_t *lineno, int *node_id)
     // To work around this and any other potential issues, we validate here that the bytecode position is sane.
     if (RB_UNLIKELY(n < 0 || n > ISEQ_BODY(iseq)->iseq_size)) {
       return 0;
+    }
+
+    size_t pos = (size_t) n; /* no overflow */
+    if (LIKELY(pos)) {
+      /* use pos-1 because PC points next instruction at the beginning of instruction */
+      pos--;
+    } else {
+#if VMDEBUG && defined(HAVE_BUILTIN___BUILTIN_TRAP)
+      /* SDR() is not possible; that causes infinite loop. */
+      rb_print_backtrace();
+      __builtin_trap();
+#endif
     }
 
     if (lineno) {
