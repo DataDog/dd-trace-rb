@@ -30,9 +30,30 @@
 
 #include "miteruby/pprof/pb_common.c"
 #include "miteruby/pprof/pb_encode.c"
-#include "miteruby/pprof/pprof_fragments.pb.c"
 
+#ifdef __clang__
+  #pragma clang diagnostic push
+  #if __has_warning("-Wtentative-definition-compat")
+    #pragma clang diagnostic ignored "-Wtentative-definition-compat"
+  #endif
+#endif
+#include "miteruby/pprof/pprof_fragments.pb.c"
+#ifdef __clang__
+  #pragma clang diagnostic pop
+#endif
+
+#ifdef __clang__
+  #pragma clang diagnostic push
+  #pragma clang diagnostic ignored "-Wcomma"
+  #pragma clang diagnostic ignored "-Wcovered-switch-default"
+  #pragma clang diagnostic ignored "-Wsign-conversion"
+  #pragma clang diagnostic ignored "-Wswitch-default"
+  #pragma clang diagnostic ignored "-Wused-but-marked-unused"
+#endif
 #include "miteruby/pprof/zstd.c" // Needs to come before serializer.c (serializer uses definitions from this file)
+#ifdef __clang__
+  #pragma clang diagnostic pop
+#endif
 
 #include "miteruby/serializer.c"
 
