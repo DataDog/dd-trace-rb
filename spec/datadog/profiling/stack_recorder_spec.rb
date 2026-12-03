@@ -674,6 +674,17 @@ RSpec.describe Datadog::Profiling::StackRecorder do
             expect(heap_sample.labels[:"allocation class"]).to eq("Array")
             expect(heap_sample.values[:"heap-live-samples"]).to eq(sample_rate * heap_sample_every)
           end
+
+          context "when the effective heap weight exceeds 32 bits" do
+            let(:sample_rate) { 1 << 31 }
+
+            it "caps the number of objects represented by the sample" do
+              sample = heap_samples.fetch(0)
+              capped_weight = (1 << 32) - 1
+              expect(sample.values[:"heap-live-samples"]).to eq(capped_weight)
+              expect(sample.values[:"heap-live-size"]).to eq(ObjectSpace.memsize_of(an_array) * capped_weight)
+            end
+          end
         end
 
         # NOTE: This is a regression test that exceptions raised by the heap recorder while recording a sample are

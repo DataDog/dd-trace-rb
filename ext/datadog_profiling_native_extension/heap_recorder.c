@@ -492,10 +492,12 @@ void heap_recorder_record_allocation(
 
   heap_recorder->num_recordings_skipped = 0;
 
+  uint64_t effective_weight = (uint64_t) weight * heap_recorder->sample_rate;
+
   // Note: Everything that can raise happens before we add the recording to `pending_recordings` below, so that a
   // failure never leaves a half-built entry behind
   live_object_data object_data = {
-    .weight = weight * heap_recorder->sample_rate,
+    .weight = effective_weight > UINT32_MAX ? UINT32_MAX : (uint32_t) effective_weight,
     .klass = intern_or_raise(heap_recorder->string_storage, alloc_class),
     .alloc_gen = rb_gc_count(),
   };
