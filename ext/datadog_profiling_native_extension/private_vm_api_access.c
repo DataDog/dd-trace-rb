@@ -1126,7 +1126,8 @@ static bool has_permanent_classpath(VALUE mod, VALUE mod_name) {
   return RCLASS_EXT(mod)->permanent_classpath;
 #else // 3.2 and older
   (void) mod;
-  return memchr(RSTRING_PTR(mod_name), '#', RSTRING_LEN(mod_name)) == NULL;
+  size_t name_len = (size_t) RSTRING_LEN(mod_name);
+  return memchr(RSTRING_PTR(mod_name), '#', name_len) == NULL;
 #endif
 }
 
