@@ -30,6 +30,7 @@ static void *test_allocator_alloc(size_t size, const char *name) {
 
 #undef NDEBUG
 #include <assert.h>
+#include "c_test_helpers.h"
 #include <stdio.h>
 
 static bool testing_consumer_mark;
@@ -1202,10 +1203,7 @@ static void test_compressed_stack_storage(void) {
   reset_stacks();
 }
 
-int main(int argc, char **argv) {
-  ruby_sysinit(&argc, &argv);
-  RUBY_INIT_STACK;
-  ruby_init();
+C_TEST_MAIN(miteruby_consumer_test) {
   miteruby_allocator_init();
   setup_signal_handler_init(rb_module_new());
   test_raw_events_queue_internal_error();
@@ -1267,5 +1265,4 @@ int main(int argc, char **argv) {
   assert(miteruby_allocator_currently_allocated_bytes_stat() == 0);
   assert(pthread_mutex_destroy(&consumer_state.mutex) == 0);
   puts("Miteruby consumer tests passed");
-  return ruby_cleanup(0);
 }

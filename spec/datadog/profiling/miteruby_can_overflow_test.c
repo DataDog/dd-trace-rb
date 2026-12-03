@@ -4,6 +4,7 @@
 
 #undef NDEBUG
 #include <assert.h>
+#include "c_test_helpers.h"
 #include <pthread.h>
 #include <stdint.h>
 
@@ -16,11 +17,11 @@ static void *check_guarded_stack(void *unused) {
   return NULL;
 }
 
-int main(void) {
+C_TEST_MAIN(miteruby_can_overflow_test) {
   assert(!miteruby_can_overflow(SIZE_MAX));
   if (!miteruby_init_can_overflow()) {
     assert(!miteruby_can_overflow(SIZE_MAX));
-    return 0;
+    return;
   }
   assert(miteruby_can_overflow(SIZE_MAX));
 
@@ -31,5 +32,4 @@ int main(void) {
   assert(pthread_create(&thread, &attr, check_guarded_stack, NULL) == 0);
   assert(pthread_attr_destroy(&attr) == 0);
   assert(pthread_join(thread, NULL) == 0);
-  return 0;
 }

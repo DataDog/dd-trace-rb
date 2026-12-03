@@ -220,10 +220,7 @@ static void expect_abort(void (*test)(void)) {
   assert(WTERMSIG(status) == SIGABRT);
 }
 
-int main(int argc, char **argv) {
-  ruby_sysinit(&argc, &argv);
-  RUBY_INIT_STACK;
-  ruby_init();
+C_TEST_MAIN(miteruby_allocator_test) {
   miteruby_allocator_init();
   assert(miteruby_allocator_currently_allocated_bytes_stat() == 0);
   struct rlimit core_limit = {0, 0};
@@ -299,5 +296,4 @@ int main(int argc, char **argv) {
   expect_abort(corrupt_magic);
   expect_abort(alloc_size_with_corrupt_magic);
   expect_abort(invalid_mapping_size);
-  return ruby_cleanup(0);
 }

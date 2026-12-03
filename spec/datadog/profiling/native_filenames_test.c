@@ -172,10 +172,7 @@ static void test_ruby_filenames(void) {
   assert(miteruby_allocator_currently_allocated_bytes_stat() == 0);
 }
 
-int main(int argc, char **argv) {
-  ruby_sysinit(&argc, &argv);
-  RUBY_INIT_STACK;
-  ruby_init();
+C_TEST_MAIN(native_filenames_test) {
   miteruby_allocator_init();
 
   test_hits_and_misses();
@@ -184,5 +181,4 @@ int main(int argc, char **argv) {
   test_fork();
   test_ruby_filenames();
 
-  return ruby_cleanup(0);
 }

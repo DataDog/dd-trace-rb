@@ -6,6 +6,7 @@
 
 #undef NDEBUG
 #include <assert.h>
+#include "c_test_helpers.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -120,7 +121,7 @@ static void assert_invalid(uint20_t previous, const uint8_t *bytes, size_t size)
   assert(reader >= bytes && reader <= bytes + size);
 }
 
-int main(void) {
+C_TEST_MAIN(miteruby_compressed_deltas_test) {
   test_sint32();
   assert(UINT20_MAX == (UINT32_C(1) << 20) - 1);
   uint32_t values[] = {0, 1, 63, 64, 127, 128, 8191, 8192, 16383, 16384, UINT16_MAX, 65536, UINT20_MAX - 1, UINT20_MAX};
@@ -137,5 +138,4 @@ int main(void) {
   assert_invalid((uint20_t) {0}, (uint8_t[]) {1}, 1);
   assert_invalid((uint20_t) {.value = UINT20_MAX}, (uint8_t[]) {2}, 1);
   puts("Miteruby compressed deltas tests passed");
-  return 0;
 }

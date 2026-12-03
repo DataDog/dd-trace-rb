@@ -799,14 +799,8 @@ static void test_batch_handoff(VALUE profiling) {
   snapshot_serializer = Qnil;
 }
 
-int main(int argc, char **argv) {
-  ruby_sysinit(&argc, &argv);
-  RUBY_INIT_STACK;
-  ruby_init();
+C_TEST_MAIN(miteruby_serializer_test) {
   miteruby_allocator_init();
-  char program[] = "miteruby-serializer", disable[] = "--disable=gems,rubyopt", eval[] = "-e", script[] = "";
-  char *ruby_args[] = {program, disable, eval, script};
-  assert(ruby_exec_node(ruby_options(4, ruby_args)) == 0);
   VALUE datadog = rb_define_module("Datadog");
   VALUE profiling = rb_define_module_under(datadog, "Profiling");
   encoded_profile_init(profiling);
@@ -825,10 +819,7 @@ int main(int argc, char **argv) {
   test_missing_thread_context();
   test_compressed_buffer_lifecycle();
   test_batch_handoff(profiling);
-  miteruby_raw_events_queue_t *raw_events_queue = test_no_gvl_completion();
+  // The consumer stays rooted and marks this queue until the process exits, so it isn't freed here.
+  test_no_gvl_completion();
   puts("Miteruby serializer tests passed");
-  int result = ruby_cleanup(0);
-  miteruby_raw_events_queue_destroy(raw_events_queue);
-  miteruby_allocator_free(raw_events_queue);
-  return result;
 }

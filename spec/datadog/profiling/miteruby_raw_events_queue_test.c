@@ -4,6 +4,7 @@
 #include <ruby.h>
 #undef NDEBUG
 #include <assert.h>
+#include "c_test_helpers.h"
 #include <pthread.h>
 #include <signal.h>
 #include <stdint.h>
@@ -186,11 +187,7 @@ static void test_internal_errors(void)
     miteruby_raw_events_queue_destroy(&raw_events_queue);
 }
 
-int main(int argc, char **argv)
-{
-    ruby_sysinit(&argc, &argv);
-    RUBY_INIT_STACK;
-    ruby_init();
+C_TEST_MAIN(miteruby_raw_events_queue_test) {
     alarm(10);
     assert(miteruby_raw_events_queue_init(&raw_events_queue) == 0);
     sigset_t mask, original_mask, current_mask;
@@ -257,5 +254,4 @@ int main(int argc, char **argv)
     miteruby_raw_events_queue_destroy(&raw_events_queue);
     test_internal_errors();
     alarm(0);
-    return ruby_cleanup(0);
 }
