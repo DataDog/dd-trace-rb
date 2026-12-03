@@ -57,6 +57,41 @@ RSpec.describe Datadog::OpenFeature::Configuration::AgentlessEndpoint do
           expect(endpoint.uri.query).to eq("dd_env=staging%2Feast&cap_dependent-flags-variant-key=v1")
         end
       end
+
+      context "near the request URL limit without a flag selection" do
+        let(:managed_url_prefix) do
+          "https://ufc-server.ff-cdn.datadoghq.com/api/v2/feature-flagging/config/rules-based/server?dd_env="
+        end
+        let(:capability_query) { "&cap_dependent-flags-variant-key=v1" }
+        let(:environment) do
+          "\u00E9" + "x" * (url_bytes - managed_url_prefix.bytesize - capability_query.bytesize - "%C3%A9".bytesize)
+        end
+
+        context "when the capability makes the encoded URL exactly 8192 bytes" do
+          let(:url_bytes) { 8192 }
+
+          it "keeps the capability and the encoded environment without warning" do
+            expect(endpoint.uri.to_s).to eq("#{managed_url_prefix}%C3%A9#{environment[1..-1]}#{capability_query}")
+            expect(endpoint.uri.to_s.bytesize).to eq(8192)
+            expect(logger).not_to have_received(:warn)
+          end
+        end
+
+        context "when the capability would make the encoded URL 8193 bytes" do
+          let(:url_bytes) { 8193 }
+
+          it "keeps the base managed endpoint and warns that dependent flags are disabled" do
+            expect(endpoint.uri.to_s).to eq("#{managed_url_prefix}%C3%A9#{environment[1..-1]}")
+            expect(endpoint.uri.to_s.bytesize).to eq(8193 - capability_query.bytesize)
+            expect(endpoint).to be_managed
+            expect(endpoint).not_to be_flag_selection_sent
+            expect(logger).to have_received(:warn).with(
+              "Feature Flags capability negotiation would make the agentless request URL too long; " \
+                "dependent flags are disabled",
+            )
+          end
+        end
+      end
     end
 
     invalid_utf8_site = (+"datadoghq.\xFFcom").force_encoding(Encoding::UTF_8)

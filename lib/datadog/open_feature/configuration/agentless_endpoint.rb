@@ -66,16 +66,25 @@ module Datadog
             end
 
             query = environment.nil? ? nil : URI.encode_www_form(dd_env: environment)
-            if EvaluatorCapabilities.dependent_flags?
-              capability = "cap_dependent-flags-variant-key=v1"
-              query = query ? "#{query}&#{capability}" : capability
-            end
-
             uri = URI::HTTPS.build(
               host: "#{AGENTLESS_SUBDOMAIN}.#{normalized_site}",
               path: CONFIGURATION_PATH,
               query: query,
             )
+            if EvaluatorCapabilities.dependent_flags?
+              capable_uri = uri.dup
+              capability = "cap_dependent-flags-variant-key=v1"
+              capable_uri.query = query ? "#{query}&#{capability}" : capability
+              if capable_uri.to_s.bytesize <= FlagSelection::MAX_URL_BYTES
+                uri = capable_uri
+              else
+                logger.warn(
+                  "Feature Flags capability negotiation would make the agentless request URL too long; " \
+                    "dependent flags are disabled",
+                )
+              end
+            end
+
             new(uri, managed: true)
           rescue URI::InvalidComponentError
             logger.warn("Feature Flags site is invalid; agentless delivery is disabled")
