@@ -237,10 +237,11 @@ uint64_t native_thread_id_for(VALUE thread) {
       if (native_thread == NULL) {
         return 0;
       }
-      return native_thread->tid;
+      int tid = native_thread->tid;
     #else
-      return thread_struct_from_object(thread)->tid;
+      int tid = thread_struct_from_object(thread)->tid;
     #endif
+    return tid > 0 ? (uint64_t) tid : 0;
   #else
     rb_nativethread_id_t pthread_id = pthread_id_for(thread);
 
