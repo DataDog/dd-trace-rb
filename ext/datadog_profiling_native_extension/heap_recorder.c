@@ -1042,7 +1042,18 @@ static VALUE object_record_inspect(heap_recorder_t *recorder, object_record *rec
     if (ruby_inspect != Qnil) {
       rb_str_catf(inspect, "object=%"PRIsVALUE, ruby_inspect);
     } else {
+      #ifdef __clang__
+        // Remove this rb_type workaround once we drop Ruby 2.7 support.
+        #pragma clang diagnostic push
+        #pragma clang diagnostic ignored "-Wsign-conversion"
+        #if __has_warning("-Wimplicit-int-enum-cast")
+          #pragma clang diagnostic ignored "-Wimplicit-int-enum-cast"
+        #endif
+      #endif
       rb_str_catf(inspect, "object=%s", ruby_value_type_to_string(rb_type(ref)));
+      #ifdef __clang__
+        #pragma clang diagnostic pop
+      #endif
     }
   }
 

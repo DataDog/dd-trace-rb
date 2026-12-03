@@ -1701,7 +1701,18 @@ bool thread_context_collector_sample_allocation(VALUE self_instance, per_thread_
   thread_context_collector_state *state;
   TypedData_Get_Struct(self_instance, thread_context_collector_state, &thread_context_collector_typed_data, state);
 
+  #ifdef __clang__
+    // rb_type returned int before Ruby 3.0. Remove these pragmas once we drop Ruby 2.7 support.
+    #pragma clang diagnostic push
+    #pragma clang diagnostic ignored "-Wsign-conversion"
+    #if __has_warning("-Wimplicit-int-enum-cast")
+      #pragma clang diagnostic ignored "-Wimplicit-int-enum-cast"
+    #endif
+  #endif
   enum ruby_value_type type = rb_type(new_object);
+  #ifdef __clang__
+    #pragma clang diagnostic pop
+  #endif
 
   // Tag samples with the VM internal types
   ddog_CharSlice ruby_vm_type = ruby_value_type_to_char_slice(type);
