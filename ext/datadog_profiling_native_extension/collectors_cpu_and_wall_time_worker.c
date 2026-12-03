@@ -529,6 +529,9 @@ static VALUE _native_initialize(int argc, VALUE *argv, DDTRACE_UNUSED VALUE _sel
   ENFORCE_TYPE(cpu_sampling_interval_ms, T_FIXNUM);
   ENFORCE_TYPE(waiting_for_gvl_threshold_ns, T_FIXNUM);
 
+  int sampling_interval_ms = NUM2INT(cpu_sampling_interval_ms);
+  if (sampling_interval_ms < 1) raise_error(rb_eArgError, "cpu_sampling_interval_ms must be a positive integer");
+
   cpu_and_wall_time_worker_state *state;
   TypedData_Get_Struct(self_instance, cpu_and_wall_time_worker_state, &cpu_and_wall_time_worker_typed_data, state);
 
@@ -541,7 +544,7 @@ static VALUE _native_initialize(int argc, VALUE *argv, DDTRACE_UNUSED VALUE _sel
   state->skip_idle_samples_for_testing = (skip_idle_samples_for_testing == Qtrue);
   state->sighandler_sampling_enabled = (sighandler_sampling_enabled == Qtrue);
   state->miteruby_enabled = (miteruby_enabled == Qtrue);
-  state->cpu_sampling_interval_ms = NUM2INT(cpu_sampling_interval_ms);
+  state->cpu_sampling_interval_ms = (uint32_t) sampling_interval_ms;
   state->waiting_for_gvl_threshold_ns = NUM2UINT(waiting_for_gvl_threshold_ns);
 
   // These hooks record exclusively through ThreadContext and StackRecorder.
