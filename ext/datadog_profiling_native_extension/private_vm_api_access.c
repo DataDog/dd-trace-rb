@@ -986,7 +986,10 @@ void *objspace_ptr_for_gc_finalize_deferred_workaround(void) {
 // so we are sure the addresses fit in Fixnums.
 per_thread_context *get_per_thread_context(VALUE thread) {
   VALUE current_value = thread_struct_from_object(thread)->stat_insn_usage;
-  return RB_FIXNUM_P(current_value) ? (per_thread_context *) FIX2LONG(current_value) : NULL;
+  if (!RB_FIXNUM_P(current_value)) return NULL;
+
+  intptr_t address = FIX2LONG(current_value);
+  return (per_thread_context *) address;
 }
 
 void set_per_thread_context(VALUE thread, per_thread_context *value) {
