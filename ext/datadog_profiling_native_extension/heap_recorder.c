@@ -405,7 +405,7 @@ void heap_recorder_set_sample_rate(heap_recorder_t *heap_recorder, int sample_ra
     raise_error(rb_eArgError, "Heap sample rate must be a positive integer value but was %d", sample_rate);
   }
 
-  heap_recorder->sample_rate = sample_rate;
+  heap_recorder->sample_rate = (uint) sample_rate;
   heap_recorder->num_recordings_skipped = 0;
 }
 
@@ -1242,19 +1242,20 @@ void heap_recorder_testonly_benchmark_intern(heap_recorder_t *heap_recorder, ddo
   if (heap_recorder == NULL) raise_error(rb_eArgError, "heap profiling must be enabled");
   if (times < 0) raise_error(rb_eArgError, "times must be non-negative");
   if (times > REUSABLE_FRAME_DETAILS_SIZE) raise_error(rb_eArgError, "times cannot be > than REUSABLE_FRAME_DETAILS_SIZE");
+  size_t count = (size_t) times;
 
   if (use_all) {
     ddog_CharSlice *strings = heap_recorder->reusable_char_slices;
 
-    for (int i = 0; i < times; i++) strings[i] = string;
+    for (size_t i = 0; i < count; i++) strings[i] = string;
 
     intern_all_or_raise(
       heap_recorder->string_storage,
-      (ddog_prof_Slice_CharSlice) { .ptr = strings, .len = times },
+      (ddog_prof_Slice_CharSlice) { .ptr = strings, .len = count },
       heap_recorder->reusable_ids,
-      times
+      count
     );
   } else {
-    for (int i = 0; i < times; i++) intern_or_raise(heap_recorder->string_storage, string);
+    for (size_t i = 0; i < count; i++) intern_or_raise(heap_recorder->string_storage, string);
   }
 }
