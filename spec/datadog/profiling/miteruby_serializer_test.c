@@ -695,19 +695,19 @@ static void check_detached_batch(void) {
   assert(state->status == SERIALIZER_PREPARE);
   assert(state->interned_events_pos > 0 && state->mark_function_array.count > 0 && state->location_array.count > 0);
   assert(verstable_mark_threads_set_size(&state->threads_set) == 1);
-  assert(state->mark_function_array.entries != consumer_state.mark_function_array.entries);
-  assert(state->location_array.entries != consumer_state.location_array.entries);
+  assert(state->mark_function_array.entries != consumer_state.mark_function_set.array.entries);
+  assert(state->location_array.entries != consumer_state.location_set.array.entries);
   assert(state->interned_events_queue != consumer_state.interned_events_queue);
-  assert(consumer_state.interned_events_pos == 0 && consumer_state.mark_function_array.count == 0);
-  assert(consumer_state.mark_function_set.ctx == &consumer_state.mark_function_array);
-  assert(consumer_state.location_set.ctx == &consumer_state.location_array);
+  assert(consumer_state.interned_events_pos == 0 && consumer_state.mark_function_set.array.count == 0);
+  assert(consumer_state.mark_function_set.index.ctx == &consumer_state.mark_function_set.array);
+  assert(consumer_state.location_set.index.ctx == &consumer_state.location_set.array);
 
   rb_eval_string("Class.new { def next_batch; Datadog::Profiling.capture_snapshot_sample; end }.new.next_batch");
   pthread_t consumer;
   assert(pthread_create(&consumer, NULL, consume_snapshot_sample, NULL) == 0);
   void *result;
   assert(pthread_join(consumer, &result) == 0 && result == NULL);
-  assert(consumer_state.interned_events_pos > 0 && consumer_state.mark_function_array.count > 0);
+  assert(consumer_state.interned_events_pos > 0 && consumer_state.mark_function_set.array.count > 0);
 
   int error = 0;
   rb_protect(check_available, snapshot_serializer, &error);
@@ -765,8 +765,8 @@ static void test_batch_handoff(VALUE profiling) {
     assert(error != 0);
     rb_set_errinfo(Qnil);
     assert(miteruby_allocator_currently_allocated_bytes_stat() == bytes);
-    assert(consumer_state.interned_events_pos == 0 && consumer_state.mark_function_array.count == 0);
-    assert(consumer_state.location_array.count == 0 && verstable_mark_threads_set_size(&consumer_state.mark_threads_set) == 0);
+    assert(consumer_state.interned_events_pos == 0 && consumer_state.mark_function_set.array.count == 0);
+    assert(consumer_state.location_set.array.count == 0 && verstable_mark_threads_set_size(&consumer_state.mark_threads_set) == 0);
     assert(state->status == SERIALIZER_EMPTY && state->interned_events_queue == NULL);
     rb_eval_string("Datadog::Profiling.capture_snapshot_sample");
     pthread_t consumer;
@@ -791,7 +791,7 @@ static void test_batch_handoff(VALUE profiling) {
     assert(state->mark_function_array.entries == NULL && state->mark_function_array.count == 0);
     assert(state->location_array.entries == NULL && state->location_array.count == 0);
     assert(state->threads_set.buckets == NULL && state->interned_events_queue == NULL);
-    assert(consumer_state.interned_events_pos > 0 && consumer_state.mark_function_array.count > 0);
+    assert(consumer_state.interned_events_pos > 0 && consumer_state.mark_function_set.array.count > 0);
     if (!failure) native_serialize(Qnil, snapshot_serializer);
     assert(check_available(snapshot_serializer) == Qnil);
     miteruby_consumer_prepare_serialize(snapshot_serializer);

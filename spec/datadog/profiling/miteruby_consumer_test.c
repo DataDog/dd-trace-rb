@@ -132,24 +132,24 @@ static size_t mapped_allocation_size(const void *allocation) {
 }
 
 static void assert_allocation_accounting(void) {
-  assert(consumer_state.location_array.count == verstable_location_set_size(&consumer_state.location_set));
-  assert(consumer_state.mark_function_array.count == verstable_mark_function_set_size(&consumer_state.mark_function_set));
+  assert(consumer_state.location_set.array.count == location_interning_set_index_size(&consumer_state.location_set.index));
+  assert(consumer_state.mark_function_set.array.count == function_interning_set_index_size(&consumer_state.mark_function_set.index));
   assert(miteruby_allocator_currently_allocated_bytes_stat() ==
     mapped_allocation_size(consumer_state.raw_events_queue) +
     mapped_allocation_size(consumer_state.mark_threads_set.buckets) +
-    mapped_allocation_size(consumer_state.mark_function_set.buckets) +
-    mapped_allocation_size(consumer_state.mark_function_array.entries) +
-    mapped_allocation_size(consumer_state.location_set.buckets) +
-    mapped_allocation_size(consumer_state.location_array.entries) +
+    mapped_allocation_size(consumer_state.mark_function_set.index.buckets) +
+    mapped_allocation_size(consumer_state.mark_function_set.array.entries) +
+    mapped_allocation_size(consumer_state.location_set.index.buckets) +
+    mapped_allocation_size(consumer_state.location_set.array.entries) +
     mapped_allocation_size(stack_dedup_state.unique_stacks.buckets) +
     mapped_allocation_size(consumer_state.interned_events_queue));
   assert(consumer_size(&consumer_state) == sizeof(consumer_state) + sizeof(stack_dedup_state.unique_stacks) +
     miteruby_allocator_alloc_size(consumer_state.raw_events_queue) +
     miteruby_allocator_alloc_size(consumer_state.mark_threads_set.buckets) +
-    miteruby_allocator_alloc_size(consumer_state.mark_function_set.buckets) +
-    miteruby_allocator_alloc_size(consumer_state.mark_function_array.entries) +
-    miteruby_allocator_alloc_size(consumer_state.location_set.buckets) +
-    miteruby_allocator_alloc_size(consumer_state.location_array.entries) +
+    miteruby_allocator_alloc_size(consumer_state.mark_function_set.index.buckets) +
+    miteruby_allocator_alloc_size(consumer_state.mark_function_set.array.entries) +
+    miteruby_allocator_alloc_size(consumer_state.location_set.index.buckets) +
+    miteruby_allocator_alloc_size(consumer_state.location_set.array.entries) +
     miteruby_allocator_alloc_size(stack_dedup_state.unique_stacks.buckets) +
     miteruby_allocator_alloc_size(consumer_state.interned_events_queue));
 }
@@ -201,13 +201,13 @@ static void test_reset_failure(const char *allocation, const char *message) {
   storage.event.frames[0].iseq = (const rb_iseq_t *)&storage.words[15];
   assert(buffer_event(&storage.event.header) == MITERUBY_CONSUMER_OK);
 
-  miteruby_location_t *locations = consumer_state.location_array.entries;
+  miteruby_location_t *locations = consumer_state.location_set.array.entries;
   uint8_t *queue = consumer_state.interned_events_queue;
-  miteruby_mark_function_array_t *array = &consumer_state.mark_function_array;
+  miteruby_mark_function_array_t *array = &consumer_state.mark_function_set.array;
   miteruby_function_t *entries = array->entries;
   size_t events_count = buffered_event_count();
   size_t capacity = consumer_state.interned_events_capacity;
-  size_t function_count = verstable_mark_function_set_size(&consumer_state.mark_function_set);
+  size_t function_count = function_interning_set_index_size(&consumer_state.mark_function_set.index);
   size_t threads_count = verstable_mark_threads_set_size(&consumer_state.mark_threads_set);
   size_t stacks_count = verstable_unique_stacks_map_size(&stack_dedup_state.unique_stacks);
   size_t allocated_bytes = miteruby_allocator_currently_allocated_bytes_stat();
@@ -217,9 +217,9 @@ static void test_reset_failure(const char *allocation, const char *message) {
   assert_runtime_error(reset_consumer, message);
   failed_allocation_name = NULL;
 
-  assert(consumer_state.location_array.entries == locations && consumer_state.location_array.count == 1);
-  assert(consumer_state.location_array.capacity == LOCATION_ARRAY_CAPACITY);
-  assert(consumer_state.location_set.ctx == &consumer_state.location_array);
+  assert(consumer_state.location_set.array.entries == locations && consumer_state.location_set.array.count == 1);
+  assert(consumer_state.location_set.array.capacity == LOCATION_ARRAY_CAPACITY);
+  assert(consumer_state.location_set.index.ctx == &consumer_state.location_set.array);
   assert(consumer_state.interned_events_queue == queue);
   assert(array->entries == entries && array->count == 1);
   assert(array->capacity == MARK_FUNCTION_ARRAY_CAPACITY);
@@ -227,7 +227,7 @@ static void test_reset_failure(const char *allocation, const char *message) {
   assert(buffered_event_count() == 0);
   assert(consumer_state.interned_events_capacity == capacity);
   assert(verstable_mark_threads_set_size(&consumer_state.mark_threads_set) == threads_count);
-  assert(verstable_mark_function_set_size(&consumer_state.mark_function_set) == function_count);
+  assert(function_interning_set_index_size(&consumer_state.mark_function_set.index) == function_count);
   assert(consumer_state.interned_events_pos == 0);
   assert(verstable_unique_stacks_map_size(&stack_dedup_state.unique_stacks) == 0);
   assert(miteruby_allocator_currently_allocated_bytes_stat() == allocated_bytes);
@@ -241,8 +241,8 @@ static void test_reset_failure(const char *allocation, const char *message) {
   assert(buffered_event_count() == 1);
   miteruby_stack_t stack = get_stack(event_at(0)->stack_id);
   assert(stack.frame_count == 1);
-  miteruby_location_t location = consumer_state.location_array.entries[stack_location_id(stack, 0).value.value];
-  miteruby_function_t function = consumer_state.mark_function_array.entries[location.function_id.value];
+  miteruby_location_t location = consumer_state.location_set.array.entries[stack_location_id(stack, 0).value.value];
+  miteruby_function_t function = consumer_state.mark_function_set.array.entries[location.function_id.value];
   assert(function.cme == storage.event.frames[0].cme && function.iseq == storage.event.frames[0].iseq);
   assert(location.bytecode_pos.value == bytecode_positions_for(&storage.event)[0].value);
 
@@ -251,7 +251,7 @@ static void test_reset_failure(const char *allocation, const char *message) {
   assert(array->count == 0 && array->capacity == MARK_FUNCTION_ARRAY_CAPACITY);
   assert(verstable_unique_stacks_map_size(&stack_dedup_state.unique_stacks) == 0);
   assert(verstable_mark_threads_set_size(&consumer_state.mark_threads_set) == 0);
-  assert(verstable_mark_function_set_size(&consumer_state.mark_function_set) == 0);
+  assert(function_interning_set_index_size(&consumer_state.mark_function_set.index) == 0);
   assert_allocation_accounting();
 }
 
@@ -498,16 +498,16 @@ static void test_dedup_errors(void) {
   assert(buffered_event_count() == events_count);
   assert(consumer_state.interned_events_pos == stacks_pos);
   assert(verstable_unique_stacks_map_size(&stack_dedup_state.unique_stacks) == 7);
-  size_t retained_count = consumer_state.mark_function_array.count;
+  size_t retained_count = consumer_state.mark_function_set.array.count;
   miteruby_function_id_t retained_id;
   assert(retain_function(event->frames[0], &retained_id, &(bool) {0}) == MITERUBY_CONSUMER_OK);
-  assert(consumer_state.mark_function_array.count == retained_count);
+  assert(consumer_state.mark_function_set.array.count == retained_count);
   failed_allocation_name = NULL;
   assert(buffer_event(&event->header) == MITERUBY_CONSUMER_OK);
   miteruby_stack_dedup_id_t stack_id = event_at(events_count)->stack_id;
   assert(stack_id.offset == stacks_pos);
   miteruby_stack_t stack = get_stack(stack_id);
-  miteruby_location_t location = consumer_state.location_array.entries[stack_location_id(stack, 0).value.value];
+  miteruby_location_t location = consumer_state.location_set.array.entries[stack_location_id(stack, 0).value.value];
   assert(location.function_id.value == retained_id.value);
   assert(location.bytecode_pos.value == 7);
   assert(verstable_unique_stacks_map_size(&stack_dedup_state.unique_stacks) == 8);
@@ -583,12 +583,12 @@ static void test_fixed_array_capacity(void) {
   sample_storage storage = {0};
   storage.event.thread.value = Qtrue;
   size_t previous_events_count = buffered_event_count();
-  size_t previous_function_count = verstable_mark_function_set_size(&consumer_state.mark_function_set);
+  size_t previous_function_count = function_interning_set_index_size(&consumer_state.mark_function_set.index);
   size_t previous_threads_count = verstable_mark_threads_set_size(&consumer_state.mark_threads_set);
   assert(buffer_event(&storage.event.header) == MITERUBY_CONSUMER_INTERNED_EVENTS_QUEUE_FULL);
   assert(buffered_event_count() == previous_events_count);
   assert(verstable_mark_threads_set_size(&consumer_state.mark_threads_set) == previous_threads_count);
-  assert(verstable_mark_function_set_size(&consumer_state.mark_function_set) == previous_function_count);
+  assert(function_interning_set_index_size(&consumer_state.mark_function_set.index) == previous_function_count);
   assert_allocation_accounting();
   assert_consumer_storage_full();
 
@@ -613,7 +613,7 @@ static void test_compact_events_and_reset(void) {
   event->frames[0].cme = (const rb_callable_method_entry_t *)&storage.words[14];
   event->frames[0].iseq = (const rb_iseq_t *)&storage.words[15];
   event->frames[1] = event->frames[0];
-  miteruby_location_t *locations = consumer_state.location_array.entries;
+  miteruby_location_t *locations = consumer_state.location_set.array.entries;
   uint8_t *queue = consumer_state.interned_events_queue;
   size_t capacity = consumer_state.interned_events_capacity / sizeof(miteruby_event_deduped_sample_t);
   assert(capacity == (16U * 1024U * 1024U) / sizeof(miteruby_event_deduped_sample_t));
@@ -623,12 +623,12 @@ static void test_compact_events_and_reset(void) {
   }
   assert(verstable_unique_stacks_map_size(&stack_dedup_state.unique_stacks) == 1);
   assert(verstable_mark_threads_set_size(&consumer_state.mark_threads_set) == 1);
-  assert(verstable_mark_function_set_size(&consumer_state.mark_function_set) == 1);
+  assert(function_interning_set_index_size(&consumer_state.mark_function_set.index) == 1);
   assert(buffered_event_count() == capacity);
   assert(consumer_state.interned_events_capacity == INTERNED_EVENTS_QUEUE_MAX_SIZE);
-  assert(consumer_state.location_array.entries == locations && consumer_state.location_array.count == 1);
-  assert(consumer_state.location_array.capacity == LOCATION_ARRAY_CAPACITY);
-  assert(consumer_state.location_set.ctx == &consumer_state.location_array);
+  assert(consumer_state.location_set.array.entries == locations && consumer_state.location_set.array.count == 1);
+  assert(consumer_state.location_set.array.capacity == LOCATION_ARRAY_CAPACITY);
+  assert(consumer_state.location_set.index.ctx == &consumer_state.location_set.array);
   assert(consumer_state.interned_events_queue == queue);
   assert(miteruby_allocator_alloc_size(consumer_state.mark_threads_set.buckets) > 0);
   assert_allocation_accounting();
@@ -639,14 +639,14 @@ static void test_compact_events_and_reset(void) {
   assert(buffer_event(&event->header) == MITERUBY_CONSUMER_INTERNED_EVENTS_QUEUE_FULL);
   assert(buffered_event_count() == capacity);
   assert(consumer_state.interned_events_capacity == INTERNED_EVENTS_QUEUE_MAX_SIZE);
-  assert(consumer_state.location_array.entries == locations && consumer_state.location_array.count == 1);
-  assert(consumer_state.location_array.capacity == LOCATION_ARRAY_CAPACITY);
-  assert(consumer_state.location_set.ctx == &consumer_state.location_array);
+  assert(consumer_state.location_set.array.entries == locations && consumer_state.location_set.array.count == 1);
+  assert(consumer_state.location_set.array.capacity == LOCATION_ARRAY_CAPACITY);
+  assert(consumer_state.location_set.index.ctx == &consumer_state.location_set.array);
   assert(consumer_state.interned_events_queue == queue);
   assert(verstable_unique_stacks_map_size(&stack_dedup_state.unique_stacks) == 1);
   assert(consumer_state.interned_events_pos == stacks_pos);
   assert(verstable_mark_threads_set_size(&consumer_state.mark_threads_set) == 1);
-  assert(verstable_mark_function_set_size(&consumer_state.mark_function_set) == 1);
+  assert(function_interning_set_index_size(&consumer_state.mark_function_set.index) == 1);
   assert(miteruby_allocator_currently_allocated_bytes_stat() == allocated_bytes);
   bytecode_positions_for(event)[0].value--;
 
@@ -668,20 +668,20 @@ static void test_compact_events_and_reset(void) {
   assert(buffer_event(&event->header) == MITERUBY_CONSUMER_OK);
   assert(verstable_unique_stacks_map_size(&stack_dedup_state.unique_stacks) == 1);
   assert(verstable_mark_threads_set_size(&consumer_state.mark_threads_set) == 2);
-  assert(verstable_mark_function_set_size(&consumer_state.mark_function_set) == 1);
+  assert(function_interning_set_index_size(&consumer_state.mark_function_set.index) == 1);
 
   miteruby_consumer_reset();
   assert_allocation_accounting();
   assert(buffered_event_count() == 0 && consumer_state.interned_events_pos == 0);
   assert(miteruby_allocator_alloc_size(consumer_state.interned_events_queue) == INTERNED_EVENTS_QUEUE_MAX_SIZE && consumer_state.interned_events_queue != NULL);
-  assert(consumer_state.mark_function_array.entries != NULL);
-  assert(consumer_state.mark_function_array.count == 0);
-  assert(consumer_state.mark_function_array.capacity == UINT16_MAX);
-  assert(miteruby_allocator_alloc_size(consumer_state.mark_function_array.entries) ==
-    consumer_state.mark_function_array.capacity * sizeof(miteruby_function_t));
+  assert(consumer_state.mark_function_set.array.entries != NULL);
+  assert(consumer_state.mark_function_set.array.count == 0);
+  assert(consumer_state.mark_function_set.array.capacity == UINT16_MAX);
+  assert(miteruby_allocator_alloc_size(consumer_state.mark_function_set.array.entries) ==
+    consumer_state.mark_function_set.array.capacity * sizeof(miteruby_function_t));
   assert(verstable_unique_stacks_map_size(&stack_dedup_state.unique_stacks) == 0);
   assert(verstable_mark_threads_set_size(&consumer_state.mark_threads_set) == 0);
-  assert(verstable_mark_function_set_size(&consumer_state.mark_function_set) == 0);
+  assert(function_interning_set_index_size(&consumer_state.mark_function_set.index) == 0);
   assert(buffer_event(&event->header) == MITERUBY_CONSUMER_OK);
   assert(verstable_unique_stacks_map_size(&stack_dedup_state.unique_stacks) == 1);
   assert(event_at(0)->stack_id.offset == 0);
@@ -698,23 +698,23 @@ static void assert_allocator_limit(void *(*allocate)(size_t), void (*release)(vo
 
 static void assert_function_id(miteruby_function_t function, uint32_t expected_id) {
   miteruby_function_id_t id = {.value = (uint16_t) expected_id};
-  verstable_mark_function_set_itr entry = verstable_mark_function_set_get(&consumer_state.mark_function_set, id);
-  assert(!verstable_mark_function_set_is_end(entry));
+  function_interning_set_index_itr entry = function_interning_set_index_get(&consumer_state.mark_function_set.index, id);
+  assert(!function_interning_set_index_is_end(entry));
   assert(entry.data->key.value == expected_id);
-  miteruby_function_t resolved = consumer_state.mark_function_array.entries[id.value];
+  miteruby_function_t resolved = consumer_state.mark_function_set.array.entries[id.value];
   assert(resolved.cme == function.cme && resolved.iseq == function.iseq);
 }
 
 static void assert_location_id(miteruby_function_t function, miteruby_bytecode_pos_t bytecode_pos, uint32_t expected_id) {
-  size_t retained_count = consumer_state.mark_function_array.count;
+  size_t retained_count = consumer_state.mark_function_set.array.count;
   miteruby_function_id_t function_id;
   assert(retain_function(function, &function_id, &(bool) {0}) == MITERUBY_CONSUMER_OK);
-  assert(consumer_state.mark_function_array.count == retained_count);
+  assert(consumer_state.mark_function_set.array.count == retained_count);
   miteruby_location_id_t id = {.value = {.value = expected_id}};
-  verstable_location_set_itr entry = verstable_location_set_get(&consumer_state.location_set, id);
-  assert(!verstable_location_set_is_end(entry));
+  location_interning_set_index_itr entry = location_interning_set_index_get(&consumer_state.location_set.index, id);
+  assert(!location_interning_set_index_is_end(entry));
   assert(entry.data->key.value.value == expected_id);
-  miteruby_location_t location = consumer_state.location_array.entries[id.value.value];
+  miteruby_location_t location = consumer_state.location_set.array.entries[id.value.value];
   assert(location.function_id.value == function_id.value);
   assert(location.bytecode_pos.value == bytecode_pos.value);
 }
@@ -738,7 +738,7 @@ static void test_function_identity(void) {
   for (size_t i = 0; i < count; i++) {
     event->frames[0] = pairs[i];
     assert(buffer_event(&event->header) == MITERUBY_CONSUMER_OK);
-    assert(verstable_mark_function_set_size(&consumer_state.mark_function_set) == i + 1);
+    assert(function_interning_set_index_size(&consumer_state.mark_function_set.index) == i + 1);
     assert_function_id(pairs[i], i);
     assert_location_id(pairs[i], bytecode_positions_for(event)[0], i);
     miteruby_stack_t stack = get_stack(event_at(i)->stack_id);
@@ -749,20 +749,20 @@ static void test_function_identity(void) {
   for (size_t i = 0; i < count; i++) {
     event->frames[0] = pairs[i];
     assert(buffer_event(&event->header) == MITERUBY_CONSUMER_OK);
-    assert(verstable_mark_function_set_size(&consumer_state.mark_function_set) == count);
+    assert(function_interning_set_index_size(&consumer_state.mark_function_set.index) == count);
     assert_location_id(pairs[i], bytecode_positions_for(event)[0], count + i);
     miteruby_stack_t stack = get_stack(event_at(count + i)->stack_id);
     assert(stack.frame_count == 1 && stack_location_id(stack, 0).value.value == count + i);
   }
 
-  assert(verstable_location_set_size(&consumer_state.location_set) == count * 2);
+  assert(location_interning_set_index_size(&consumer_state.location_set.index) == count * 2);
   assert(buffer_event(&event->header) == MITERUBY_CONSUMER_OK);
   event->header.frame_count = 2;
   event->frames[1] = event->frames[0];
   bytecode_positions_for(event)[0].value = 1;
   bytecode_positions_for(event)[1].value = 1;
   assert(buffer_event(&event->header) == MITERUBY_CONSUMER_OK);
-  assert(verstable_location_set_size(&consumer_state.location_set) == count * 2);
+  assert(location_interning_set_index_size(&consumer_state.location_set.index) == count * 2);
   assert_location_id(event->frames[0], bytecode_positions_for(event)[0], count * 2 - 1);
   miteruby_stack_t repeated = get_stack(event_at(buffered_event_count() - 1)->stack_id);
   assert(repeated.frame_count == 2);
@@ -771,7 +771,7 @@ static void test_function_identity(void) {
 
   event->frames[0] = (miteruby_function_t) {0};
   assert(buffer_event(&event->header) == MITERUBY_CONSUMER_INVALID_FUNCTION);
-  assert(verstable_mark_function_set_size(&consumer_state.mark_function_set) == count);
+  assert(function_interning_set_index_size(&consumer_state.mark_function_set.index) == count);
   for (size_t i = 0; i < count; i++) {
     assert_function_id(pairs[i], i);
   }
@@ -781,7 +781,7 @@ static void test_function_identity(void) {
   assert(buffer_event(&event->header) == MITERUBY_CONSUMER_OK);
   assert_function_id(event->frames[0], 0);
   assert_location_id(event->frames[0], bytecode_positions_for(event)[0], 0);
-  assert(verstable_location_set_size(&consumer_state.location_set) == 1);
+  assert(location_interning_set_index_size(&consumer_state.location_set.index) == 1);
 }
 
 static void test_function_context(void) {
@@ -795,26 +795,26 @@ static void test_function_context(void) {
     {.entries = first_entries, .capacity = 3},
     {.entries = second_entries, .capacity = 3},
   };
-  assert(sizeof(verstable_mark_function_set_bucket) == 2);
+  assert(sizeof(function_interning_set_index_bucket) == 2);
   for (size_t i = 0; i < 2; i++) {
-    verstable_mark_function_set set;
-    verstable_mark_function_set_init(&set, &arrays[i]);
-    verstable_mark_function_set_itr entry = verstable_mark_function_set_get_or_insert(&set, (miteruby_function_id_t) {.value = 0});
-    assert(!verstable_mark_function_set_is_end(entry) && entry.data->key.value == 0);
-    assert(verstable_mark_function_set_is_end(verstable_mark_function_set_get(&set, (miteruby_function_id_t) {.value = 1})));
-    assert(verstable_mark_function_set_reserve(&set, 32));
+    function_interning_set_index set;
+    function_interning_set_index_init(&set, &arrays[i]);
+    function_interning_set_index_itr entry = function_interning_set_index_get_or_insert(&set, (miteruby_function_id_t) {.value = 0});
+    assert(!function_interning_set_index_is_end(entry) && entry.data->key.value == 0);
+    assert(function_interning_set_index_is_end(function_interning_set_index_get(&set, (miteruby_function_id_t) {.value = 1})));
+    assert(function_interning_set_index_reserve(&set, 32));
     assert(set.ctx == &arrays[i]);
-    entry = verstable_mark_function_set_get_or_insert(&set, (miteruby_function_id_t) {.value = 2});
-    assert(!verstable_mark_function_set_is_end(entry) && entry.data->key.value == 0);
-    assert(verstable_mark_function_set_size(&set) == 1);
-    verstable_mark_function_set_cleanup(&set);
+    entry = function_interning_set_index_get_or_insert(&set, (miteruby_function_id_t) {.value = 2});
+    assert(!function_interning_set_index_is_end(entry) && entry.data->key.value == 0);
+    assert(function_interning_set_index_size(&set) == 1);
+    function_interning_set_index_cleanup(&set);
   }
   assert_allocation_accounting();
 }
 
 static void test_function_bulk_marking(void) {
   miteruby_consumer_reset();
-  miteruby_mark_function_array_t *array = &consumer_state.mark_function_array;
+  miteruby_mark_function_array_t *array = &consumer_state.mark_function_set.array;
   marked_start = marked_end = NULL;
   testing_consumer_mark = true;
   consumer_mark(&consumer_state);
@@ -841,7 +841,7 @@ static void test_function_bulk_marking(void) {
 static void test_retention_failure(bool fail_threads, size_t retained_objects, uint16_t frame_count) {
   miteruby_consumer_reset();
   verstable_mark_threads_set_cleanup(&consumer_state.mark_threads_set);
-  verstable_mark_function_set_cleanup(&consumer_state.mark_function_set);
+  function_interning_set_index_cleanup(&consumer_state.mark_function_set.index);
   sample_storage storage = {0};
   miteruby_event_stack_sample_t *event = &storage.event;
   event->thread.value = Qnil;
@@ -870,7 +870,7 @@ static void test_retention_failure(bool fail_threads, size_t retained_objects, u
   assert(verstable_unique_stacks_map_size(&stack_dedup_state.unique_stacks) == 1);
   assert(consumer_state.interned_events_pos == stacks_pos);
   assert(verstable_mark_threads_set_size(&consumer_state.mark_threads_set) == (fail_threads ? 7U : 2U));
-  assert(verstable_mark_function_set_size(&consumer_state.mark_function_set) == (fail_threads ? 0U : 7U));
+  assert(function_interning_set_index_size(&consumer_state.mark_function_set.index) == (fail_threads ? 0U : 7U));
   assert_allocation_accounting();
   assert(assert_dedup(&(miteruby_event_stack_sample_t) {0}, false).offset == 0);
   pthread_t thread;
@@ -885,7 +885,7 @@ static void test_retention_failure(bool fail_threads, size_t retained_objects, u
     assert_function_id(event->frames[i], (fail_threads ? 0 : retained_objects) + i);
     miteruby_stack_t stack = get_stack(event_at(1)->stack_id);
     assert(stack_location_id(stack, i).value.value == i);
-    miteruby_location_t location = consumer_state.location_array.entries[stack_location_id(stack, i).value.value];
+    miteruby_location_t location = consumer_state.location_set.array.entries[stack_location_id(stack, i).value.value];
     assert(location.function_id.value == (fail_threads ? 0 : retained_objects) + i);
     assert(location.bytecode_pos.value == bytecode_positions_for(event)[i].value);
   }
@@ -908,14 +908,14 @@ static void test_mark_threads_capacity(void) {
 }
 
 static void test_function_capacity(void) {
-  size_t initial_size = miteruby_allocator_alloc_size(consumer_state.mark_function_set.buckets);
+  size_t initial_size = miteruby_allocator_alloc_size(consumer_state.mark_function_set.index.buckets);
   size_t count = 0;
   size_t upper_bound = (size_t) UINT16_MAX + 2;
   while (count < upper_bound && retain_function((miteruby_function_t) {.cme = (const rb_callable_method_entry_t *)(count + 1)}, &(miteruby_function_id_t) {0}, &(bool) {0}) == MITERUBY_CONSUMER_OK) count++;
   assert(count == MARK_FUNCTION_ARRAY_CAPACITY);
-  assert(miteruby_allocator_alloc_size(consumer_state.mark_function_set.buckets) > initial_size);
-  assert(miteruby_allocator_alloc_size(consumer_state.mark_function_set.buckets) <= MARK_FUNCTION_MAX_SIZE);
-  assert(verstable_mark_function_set_size(&consumer_state.mark_function_set) == count);
+  assert(miteruby_allocator_alloc_size(consumer_state.mark_function_set.index.buckets) > initial_size);
+  assert(miteruby_allocator_alloc_size(consumer_state.mark_function_set.index.buckets) <= MARK_FUNCTION_MAX_SIZE);
+  assert(function_interning_set_index_size(&consumer_state.mark_function_set.index) == count);
   assert_allocation_accounting();
   size_t allocated_bytes = miteruby_allocator_currently_allocated_bytes_stat();
   for (size_t i = 0; i < count; i++) {
@@ -935,7 +935,7 @@ static void test_function_capacity(void) {
   assert(buffered_event_count() == 0);
   assert(verstable_unique_stacks_map_size(&stack_dedup_state.unique_stacks) == 0);
   assert(consumer_state.interned_events_pos == 0);
-  assert(verstable_mark_function_set_size(&consumer_state.mark_function_set) == count);
+  assert(function_interning_set_index_size(&consumer_state.mark_function_set.index) == count);
 
   storage.event.frames[0].cme = (const rb_callable_method_entry_t *)count;
   bytecode_positions_for(&storage.event)[0].value = UINT16_MAX;
@@ -1002,7 +1002,7 @@ static void test_invalid_function(void) {
   assert(buffer_event(&storage.event.header) == MITERUBY_CONSUMER_INVALID_FUNCTION);
   assert(consumer_state.interned_events_pos == 0);
   assert(verstable_unique_stacks_map_size(&stack_dedup_state.unique_stacks) == 0);
-  assert(verstable_mark_function_set_size(&consumer_state.mark_function_set) == 1);
+  assert(function_interning_set_index_size(&consumer_state.mark_function_set.index) == 1);
   assert_function_id(storage.event.frames[0], 0);
   assert(verstable_mark_threads_set_size(&consumer_state.mark_threads_set) == 1);
   assert(buffered_event_count() == 0);
@@ -1026,27 +1026,27 @@ static void test_invalid_function(void) {
 
 static void test_location_set(void) {
   miteruby_consumer_reset();
-  verstable_location_set *set = &consumer_state.location_set;
-  miteruby_location_array_t *array = &consumer_state.location_array;
-  assert(verstable_location_set_size(set) == 0 && array->count == 0);
+  location_interning_set_index *set = &consumer_state.location_set.index;
+  miteruby_location_array_t *array = &consumer_state.location_set.array;
+  assert(location_interning_set_index_size(set) == 0 && array->count == 0);
   assert(sizeof(*set->buckets) == 4);
   assert(sizeof(*array->entries) == 4);
   assert(set->ctx == array);
   miteruby_location_t location = {.function_id = {.value = UINT16_MAX}, .bytecode_pos = {.value = UINT16_MAX}};
   miteruby_location_id_t id;
   assert(intern_location(location, true, &id) == MITERUBY_CONSUMER_OK && id.value.value == 0);
-  miteruby_location_t resolved = consumer_state.location_array.entries[id.value.value];
+  miteruby_location_t resolved = consumer_state.location_set.array.entries[id.value.value];
   assert(resolved.function_id.value == UINT16_MAX && resolved.bytecode_pos.value == UINT16_MAX);
 
   assert(intern_location(location, true, &id) == MITERUBY_CONSUMER_OK && id.value.value == 0);
-  assert(array->count == 1 && verstable_location_set_size(set) == 1);
+  assert(array->count == 1 && location_interning_set_index_size(set) == 1);
   location.bytecode_pos.value--;
   assert(intern_location(location, true, &id) == MITERUBY_CONSUMER_OK && id.value.value == 1);
   location.bytecode_pos.value++;
   location.function_id.value--;
   assert(intern_location(location, true, &id) == MITERUBY_CONSUMER_OK && id.value.value == 2);
   assert(array->count == 3);
-  assert(verstable_location_set_reserve(set, 1024));
+  assert(location_interning_set_index_reserve(set, 1024));
   assert(set->ctx == array);
   for (unsigned int i = 0; i < array->count; i++) {
     assert(intern_location(array->entries[i], true, &id) == MITERUBY_CONSUMER_OK && id.value.value == i);
@@ -1054,7 +1054,7 @@ static void test_location_set(void) {
   assert_allocation_accounting();
 
   miteruby_consumer_reset();
-  assert(verstable_location_set_size(set) == 0 && array->count == 0);
+  assert(location_interning_set_index_size(set) == 0 && array->count == 0);
   assert(set->ctx == array);
   assert(intern_location(location, true, &id) == MITERUBY_CONSUMER_OK && id.value.value == 0);
   assert_allocation_accounting();
@@ -1062,7 +1062,7 @@ static void test_location_set(void) {
 
 static void test_location_interning_failure(void) {
   miteruby_consumer_reset();
-  verstable_location_set_cleanup(&consumer_state.location_set);
+  location_interning_set_index_cleanup(&consumer_state.location_set.index);
   sample_storage storage = {0};
   miteruby_event_stack_sample_t *event = &storage.event;
   event->header.frame_count = 1;
@@ -1074,7 +1074,7 @@ static void test_location_interning_failure(void) {
   assert(consumer_state.interned_events_pos == 0);
   assert(verstable_unique_stacks_map_size(&stack_dedup_state.unique_stacks) == 0);
   assert_function_id(event->frames[0], 0);
-  assert(verstable_location_set_size(&consumer_state.location_set) == 0 && consumer_state.location_array.count == 0);
+  assert(location_interning_set_index_size(&consumer_state.location_set.index) == 0 && consumer_state.location_set.array.count == 0);
   failed_allocation_name = NULL;
 
   for (uint16_t i = 0; i < 6; i++) {
@@ -1092,12 +1092,12 @@ static void test_location_interning_failure(void) {
   assert(buffered_event_count() == 6);
   assert(consumer_state.interned_events_pos == stacks_pos);
   assert(verstable_unique_stacks_map_size(&stack_dedup_state.unique_stacks) == 6);
-  assert(verstable_location_set_size(&consumer_state.location_set) == 7 && consumer_state.location_array.count == 7);
+  assert(location_interning_set_index_size(&consumer_state.location_set.index) == 7 && consumer_state.location_set.array.count == 7);
   assert_location_id(event->frames[0], bytecode_positions_for(event)[0], 6);
 
   bytecode_positions_for(event)[1].value = 6;
   assert(buffer_event(&event->header) == MITERUBY_CONSUMER_OK);
-  assert(verstable_location_set_size(&consumer_state.location_set) == 7 && consumer_state.location_array.count == 7);
+  assert(location_interning_set_index_size(&consumer_state.location_set.index) == 7 && consumer_state.location_set.array.count == 7);
   failed_allocation_name = NULL;
   bytecode_positions_for(event)[1].value = 7;
   assert(buffer_event(&event->header) == MITERUBY_CONSUMER_OK);
@@ -1108,7 +1108,7 @@ static void test_location_interning_failure(void) {
 
 static void test_location_array_capacity(void) {
   miteruby_consumer_reset();
-  miteruby_location_array_t *array = &consumer_state.location_array;
+  miteruby_location_array_t *array = &consumer_state.location_set.array;
   for (unsigned int i = 0; i < LOCATION_ARRAY_CAPACITY; i++) {
     miteruby_location_t location = {
       .function_id = {.value = (uint16_t) i},
@@ -1118,14 +1118,14 @@ static void test_location_array_capacity(void) {
     assert(intern_location(location, true, &id) == MITERUBY_CONSUMER_OK && id.value.value == i);
   }
   assert(array->count == LOCATION_ARRAY_CAPACITY);
-  assert(verstable_location_set_size(&consumer_state.location_set) == array->count);
-  assert(miteruby_allocator_alloc_size(consumer_state.location_set.buckets) <= LOCATION_SET_MAX_SIZE);
+  assert(location_interning_set_index_size(&consumer_state.location_set.index) == array->count);
+  assert(miteruby_allocator_alloc_size(consumer_state.location_set.index.buckets) <= LOCATION_SET_MAX_SIZE);
   for (unsigned int i = 0; i < array->count; i++) {
     miteruby_location_id_t id = {.value = {.value = i}};
-    miteruby_location_t location = consumer_state.location_array.entries[id.value.value];
+    miteruby_location_t location = consumer_state.location_set.array.entries[id.value.value];
     assert(location.function_id.value == (uint16_t) i && location.bytecode_pos.value == (uint16_t) (i >> 16));
-    verstable_location_set_itr entry = verstable_location_set_get(&consumer_state.location_set, id);
-    assert(!verstable_location_set_is_end(entry) && entry.data->key.value.value == i);
+    location_interning_set_index_itr entry = location_interning_set_index_get(&consumer_state.location_set.index, id);
+    assert(!location_interning_set_index_is_end(entry) && entry.data->key.value.value == i);
   }
   miteruby_location_id_t id = {.value = {.value = UINT20_MAX}};
   assert(intern_location((miteruby_location_t) {0}, true, &id) == MITERUBY_CONSUMER_LOCATION_STORAGE_FULL);
@@ -1225,8 +1225,8 @@ int main(int argc, char **argv) {
   test_reset_failure("mark_function_array", "Failed to allocate miteruby.mark_function_array");
   test_reset_failure("location_array", "Failed to allocate miteruby.location_array");
   assert_allocator_limit(mark_threads_calloc, miteruby_allocator_free_sized, MARK_THREADS_MAX_SIZE);
-  assert_allocator_limit(mark_function_calloc, miteruby_allocator_free_sized, MARK_FUNCTION_MAX_SIZE);
-  assert_allocator_limit(location_calloc, miteruby_allocator_free_sized, LOCATION_SET_MAX_SIZE);
+  assert_allocator_limit(function_interning_set_index_alloc, miteruby_allocator_free_sized, MARK_FUNCTION_MAX_SIZE);
+  assert_allocator_limit(location_interning_set_index_alloc, miteruby_allocator_free_sized, LOCATION_SET_MAX_SIZE);
   assert_allocator_limit(unique_stacks_calloc, miteruby_allocator_free_sized, UNIQUE_STACKS_MAP_MAX_SIZE);
   test_retention_failure(true, 7, 0);
   test_retention_failure(true, 7, 1);
@@ -1239,14 +1239,14 @@ int main(int argc, char **argv) {
   test_function_capacity();
   verstable_unique_stacks_map_cleanup(&stack_dedup_state.unique_stacks);
   verstable_mark_threads_set_cleanup(&consumer_state.mark_threads_set);
-  verstable_mark_function_set_cleanup(&consumer_state.mark_function_set);
-  verstable_location_set_cleanup(&consumer_state.location_set);
+  function_interning_set_index_cleanup(&consumer_state.mark_function_set.index);
+  location_interning_set_index_cleanup(&consumer_state.location_set.index);
   assert(miteruby_allocator_alloc_size(stack_dedup_state.unique_stacks.buckets) == 0);
   assert(miteruby_allocator_alloc_size(consumer_state.mark_threads_set.buckets) == 0);
-  assert(miteruby_allocator_alloc_size(consumer_state.mark_function_set.buckets) == 0);
+  assert(miteruby_allocator_alloc_size(consumer_state.mark_function_set.index.buckets) == 0);
   miteruby_allocator_free(consumer_state.interned_events_queue);
-  miteruby_allocator_free(consumer_state.mark_function_array.entries);
-  miteruby_allocator_free(consumer_state.location_array.entries);
+  miteruby_allocator_free(consumer_state.mark_function_set.array.entries);
+  miteruby_allocator_free(consumer_state.location_set.array.entries);
   miteruby_raw_events_queue_destroy(consumer_state.raw_events_queue);
   miteruby_allocator_free(consumer_state.raw_events_queue);
   assert(miteruby_allocator_currently_allocated_bytes_stat() == 0);

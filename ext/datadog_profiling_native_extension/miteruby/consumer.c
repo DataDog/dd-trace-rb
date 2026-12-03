@@ -26,33 +26,34 @@
 #define LOCATION_SET_MAX_SIZE MiB_AS_BYTES(13)
 #define LOCATION_ARRAY_CAPACITY UINT20_MAX // ~4 MiB total
 
-static void *mark_function_calloc(size_t size);
-static uint64_t function_hash(miteruby_function_id_t id, const miteruby_mark_function_array_t *array);
-static bool function_equal(miteruby_function_id_t left, miteruby_function_id_t right, const miteruby_mark_function_array_t *array);
-static void *location_calloc(size_t size);
-static uint64_t location_hash(miteruby_location_id_t id, const miteruby_location_array_t *array);
-static bool location_equal(miteruby_location_id_t left, miteruby_location_id_t right, const miteruby_location_array_t *array);
+static uint64_t function_hash(miteruby_function_t function);
+static bool function_equal(miteruby_function_t left, miteruby_function_t right);
+static uint64_t location_hash(miteruby_location_t location);
+static bool location_equal(miteruby_location_t left, miteruby_location_t right);
 
-#define NAME verstable_mark_function_set
-#define KEY_TY miteruby_function_id_t
-#define CTX_TY miteruby_mark_function_array_t *
-// Tiny hack: rely on Verstable's internal parameter name `table` to pass per-table context to hash/equality
-// without changing Verstable
-#define HASH_FN(key) function_hash((key), table->ctx)
-#define CMPR_FN(left, right) function_equal((left), (right), table->ctx)
-#define MALLOC_FN(size, ctx) mark_function_calloc(size)
-#define FREE_FN(ptr, size, ctx) miteruby_allocator_free_sized((ptr), (size))
-#include "hashtable/verstable.h"
+#define INTERNING_SET_NAME function_interning_set
+#define INTERNING_SET_ELEMENT_TY miteruby_function_t
+#define INTERNING_SET_ARRAY_TY miteruby_mark_function_array_t
+#define INTERNING_SET_ID_TY miteruby_function_id_t
+#define INTERNING_SET_ID_FROM_INDEX(index) ((miteruby_function_id_t) {.value = (uint16_t) (index)})
+#define INTERNING_SET_ID_TO_INDEX(id) ((id).value)
+#define INTERNING_SET_HASH_FN function_hash
+#define INTERNING_SET_CMPR_FN function_equal
+#define INTERNING_SET_INDEX_MAX_SIZE MARK_FUNCTION_MAX_SIZE
+#define INTERNING_SET_INDEX_ALLOC_NAME "mark_function"
+#include "interning_set.h"
 
-#define NAME verstable_location_set
-#define KEY_TY miteruby_location_id_t
-#define CTX_TY miteruby_location_array_t *
-// Use the same context workaround as mark_function_set above to look up each ID's location.
-#define HASH_FN(key) location_hash((key), table->ctx)
-#define CMPR_FN(left, right) location_equal((left), (right), table->ctx)
-#define MALLOC_FN(size, ctx) location_calloc(size)
-#define FREE_FN(ptr, size, ctx) miteruby_allocator_free_sized((ptr), (size))
-#include "hashtable/verstable.h"
+#define INTERNING_SET_NAME location_interning_set
+#define INTERNING_SET_ELEMENT_TY miteruby_location_t
+#define INTERNING_SET_ARRAY_TY miteruby_location_array_t
+#define INTERNING_SET_ID_TY miteruby_location_id_t
+#define INTERNING_SET_ID_FROM_INDEX(index) ((miteruby_location_id_t) {.value = {.value = (unsigned int) (index)}})
+#define INTERNING_SET_ID_TO_INDEX(id) ((id).value.value)
+#define INTERNING_SET_HASH_FN location_hash
+#define INTERNING_SET_CMPR_FN location_equal
+#define INTERNING_SET_INDEX_MAX_SIZE LOCATION_SET_MAX_SIZE
+#define INTERNING_SET_INDEX_ALLOC_NAME "location_set"
+#include "interning_set.h"
 
 #define INTERNED_EVENTS_QUEUE_MAX_SIZE MiB_AS_BYTES(16)
 _Static_assert(INTERNED_EVENTS_QUEUE_MAX_SIZE <= UINT32_MAX, "Stack offsets must fit in uint32_t");
@@ -60,10 +61,8 @@ _Static_assert(INTERNED_EVENTS_QUEUE_MAX_SIZE <= UINT32_MAX, "Stack offsets must
 typedef struct {
   miteruby_raw_events_queue_t *raw_events_queue;
   verstable_mark_threads_set mark_threads_set;
-  verstable_mark_function_set mark_function_set;
-  miteruby_mark_function_array_t mark_function_array;
-  verstable_location_set location_set;
-  miteruby_location_array_t location_array;
+  function_interning_set mark_function_set;
+  location_interning_set location_set;
 
   // Ruby exceptions during reset or handoff can re-enter marking and memory accounting, so this must be recursive.
   pthread_mutex_t mutex;
@@ -116,35 +115,20 @@ static VALUE handoff_batch_ensure(VALUE args);
 static void reset_serialization_metadata(void);
 static miteruby_consumer_exit_reason_t buffer_event(const miteruby_event_header_t *header);
 
-static void *mark_function_calloc(size_t size) {
-  if (size > MARK_FUNCTION_MAX_SIZE) return NULL;
-  return miteruby_allocator_alloc(size, "mark_function");
+static uint64_t function_hash(miteruby_function_t function) {
+  return vt_wyhash(&function, sizeof(miteruby_function_t));
 }
 
-static uint64_t function_hash(miteruby_function_id_t id, const miteruby_mark_function_array_t *array) {
-  return vt_wyhash(&array->entries[id.value], sizeof(miteruby_function_t));
+static bool function_equal(miteruby_function_t left, miteruby_function_t right) {
+  return left.cme == right.cme && left.iseq == right.iseq;
 }
 
-static bool function_equal(miteruby_function_id_t left, miteruby_function_id_t right, const miteruby_mark_function_array_t *array) {
-  miteruby_function_t left_function = array->entries[left.value];
-  miteruby_function_t right_function = array->entries[right.value];
-  return left_function.cme == right_function.cme && left_function.iseq == right_function.iseq;
+static uint64_t location_hash(miteruby_location_t location) {
+  return vt_hash_integer(((uint32_t) location.function_id.value << 16) | location.bytecode_pos.value);
 }
 
-static void *location_calloc(size_t size) {
-  if (size > LOCATION_SET_MAX_SIZE) return NULL;
-  return miteruby_allocator_alloc(size, "location_set");
-}
-
-static uint64_t location_hash(miteruby_location_id_t id, const miteruby_location_array_t *array) {
-  miteruby_location_t key = array->entries[id.value.value];
-  return vt_hash_integer(((uint32_t) key.function_id.value << 16) | key.bytecode_pos.value);
-}
-
-static bool location_equal(miteruby_location_id_t left, miteruby_location_id_t right, const miteruby_location_array_t *array) {
-  miteruby_location_t left_location = array->entries[left.value.value];
-  miteruby_location_t right_location = array->entries[right.value.value];
-  return left_location.function_id.value == right_location.function_id.value && left_location.bytecode_pos.value == right_location.bytecode_pos.value;
+static bool location_equal(miteruby_location_t left, miteruby_location_t right) {
+  return left.function_id.value == right.function_id.value && left.bytecode_pos.value == right.bytecode_pos.value;
 }
 
 static void mutex_lock(pthread_mutex_t *mutex) {
@@ -192,11 +176,8 @@ static void consumer_mark(void *data) {
   // points to, remember that we're marking **and pinning** so we really need to tell Ruby here to mark && pin both to
   // make sure Ruby doesn't move the iseq.
   //
-  // Note 3: We temporarily place the pair we're looking up at entries[count], but only advance count when we
-  // retain a new pair. A duplicate lookup or failed insertion can leave that slot populated, so we must exclude
-  // it from marking: those references aren't owned by the array and, after a failed insertion, could become stale
-  // once nothing else keeps them alive.
-  const miteruby_mark_function_array_t *array = &state->mark_function_array;
+  // Note 3: Only entries[0..count) are owned by the set, see interning_set.h.
+  const miteruby_mark_function_array_t *array = &state->mark_function_set.array;
   miteruby_mark_functions(array->entries, array->count);
 
   mutex_unlock(&consumer_state.mutex);
@@ -210,10 +191,10 @@ static size_t consumer_size(const void *data) {
   size_t size = sizeof(miteruby_consumer_state_t) + sizeof(miteruby_raw_events_queue_t) +
     miteruby_allocator_alloc_size(state->interned_events_queue) +
     miteruby_allocator_alloc_size(state->mark_threads_set.buckets) +
-    miteruby_allocator_alloc_size(state->mark_function_set.buckets) +
-    miteruby_allocator_alloc_size(state->mark_function_array.entries) +
-    miteruby_allocator_alloc_size(state->location_set.buckets) +
-    miteruby_allocator_alloc_size(state->location_array.entries) +
+    miteruby_allocator_alloc_size(state->mark_function_set.index.buckets) +
+    miteruby_allocator_alloc_size(state->mark_function_set.array.entries) +
+    miteruby_allocator_alloc_size(state->location_set.index.buckets) +
+    miteruby_allocator_alloc_size(state->location_set.array.entries) +
     miteruby_stack_dedup_size();
 
   mutex_unlock(&consumer_state.mutex);
@@ -235,8 +216,8 @@ void miteruby_consumer_stats(VALUE stats_as_hash) {
   size_t allocator_currently_allocated_bytes_stat = miteruby_allocator_currently_allocated_bytes_stat();
   size_t interned_events_used_size = consumer_state.interned_events_pos;
   size_t mark_threads_entries = verstable_mark_threads_set_size(&consumer_state.mark_threads_set);
-  size_t mark_function_entries = consumer_state.mark_function_array.count;
-  size_t location_entries = consumer_state.location_array.count;
+  size_t mark_function_entries = consumer_state.mark_function_set.array.count;
+  size_t location_entries = consumer_state.location_set.array.count;
   miteruby_stack_dedup_stats_t stack_dedup = miteruby_stack_dedup_stats();
   mutex_unlock(&consumer_state.mutex);
 
@@ -264,8 +245,8 @@ miteruby_raw_events_queue_t *miteruby_consumer_init(void) {
 
   consumer_state.raw_events_queue = raw_events_queue;
   verstable_mark_threads_set_init(&consumer_state.mark_threads_set);
-  verstable_mark_function_set_init(&consumer_state.mark_function_set, &consumer_state.mark_function_array);
-  verstable_location_set_init(&consumer_state.location_set, &consumer_state.location_array);
+  function_interning_set_init(&consumer_state.mark_function_set);
+  location_interning_set_init(&consumer_state.location_set);
 
   miteruby_stack_dedup_init();
 
@@ -314,18 +295,18 @@ void miteruby_consumer_reset(void) {
   consumer_state.interned_events_capacity = INTERNED_EVENTS_QUEUE_MAX_SIZE;
 
   verstable_mark_threads_set_clear(&consumer_state.mark_threads_set);
-  verstable_mark_function_set_clear(&consumer_state.mark_function_set);
-  verstable_location_set_clear(&consumer_state.location_set);
+  function_interning_set_clear(&consumer_state.mark_function_set);
+  location_interning_set_clear(&consumer_state.location_set);
 
-  miteruby_allocator_free(consumer_state.mark_function_array.entries);
-  consumer_state.mark_function_array = (miteruby_mark_function_array_t) {
+  miteruby_allocator_free(consumer_state.mark_function_set.array.entries);
+  consumer_state.mark_function_set.array = (miteruby_mark_function_array_t) {
     .entries = new_entries,
     .count = 0,
     .capacity = MARK_FUNCTION_ARRAY_CAPACITY,
   };
 
-  miteruby_allocator_free(consumer_state.location_array.entries);
-  consumer_state.location_array = (miteruby_location_array_t) {
+  miteruby_allocator_free(consumer_state.location_set.array.entries);
+  consumer_state.location_set.array = (miteruby_location_array_t) {
     .entries = new_locations,
     .count = 0,
     .capacity = LOCATION_ARRAY_CAPACITY,
@@ -421,8 +402,6 @@ static VALUE handoff_batch_locked(VALUE args_pointer) {
   // batch after the handoff; a serialization failure won't discard those new samples.
   consumer_state.interned_events_pos = 0;
   miteruby_stack_dedup_reset();
-  verstable_mark_function_set_clear(&consumer_state.mark_function_set);
-  verstable_location_set_clear(&consumer_state.location_set);
   miteruby_serializer_check_available(args->serializer);
 
   args->new_queue = miteruby_allocator_alloc(INTERNED_EVENTS_QUEUE_MAX_SIZE, "interned_events_queue");
@@ -435,16 +414,16 @@ static VALUE handoff_batch_locked(VALUE args_pointer) {
   // Transfer GC ownership before any Ruby call can observe the detached references.
   miteruby_serializer_raise_if_failed(serializer_step1_serialize_with_gvl_with_consumer_lock(
     args->serializer, consumer_state.interned_events_queue, interned_events_pos,
-    &consumer_state.mark_function_array, &consumer_state.location_array, &consumer_state.mark_threads_set
+    &consumer_state.mark_function_set.array, &consumer_state.location_set.array, &consumer_state.mark_threads_set
   ));
   consumer_state.interned_events_queue = args->new_queue;
   args->new_queue = NULL;
   consumer_state.interned_events_capacity = INTERNED_EVENTS_QUEUE_MAX_SIZE;
-  consumer_state.mark_function_array = (miteruby_mark_function_array_t) {
+  consumer_state.mark_function_set.array = (miteruby_mark_function_array_t) {
     .entries = args->new_functions, .capacity = MARK_FUNCTION_ARRAY_CAPACITY,
   };
   args->new_functions = NULL;
-  consumer_state.location_array = (miteruby_location_array_t) {
+  consumer_state.location_set.array = (miteruby_location_array_t) {
     .entries = args->new_locations, .capacity = LOCATION_ARRAY_CAPACITY,
   };
   args->new_locations = NULL;
@@ -464,9 +443,8 @@ static VALUE handoff_batch_ensure(VALUE args_pointer) {
 
 static void reset_serialization_metadata(void) {
   verstable_mark_threads_set_clear(&consumer_state.mark_threads_set);
-  consumer_state.mark_function_array.count = 0;
-
-  consumer_state.location_array.count = 0;
+  function_interning_set_clear(&consumer_state.mark_function_set);
+  location_interning_set_clear(&consumer_state.location_set);
 }
 
 static bool retain_thread(VALUE thread) {
@@ -476,50 +454,24 @@ static bool retain_thread(VALUE thread) {
 static miteruby_consumer_exit_reason_t retain_function(miteruby_function_t function, miteruby_function_id_t *id, bool *known_function) {
   if (function.cme == NULL && function.iseq == NULL) return MITERUBY_CONSUMER_INVALID_FUNCTION;
 
-  miteruby_mark_function_array_t *array = &consumer_state.mark_function_array;
-  if (array->count >= array->capacity) return MITERUBY_CONSUMER_MARK_FUNCTION_FULL;
-
-  // The set stores array indices, so its hash and equality functions need an index to find the cme/iseq pair.
-  // Put the pair in the next unused slot so we can look it up using that slot's index. If the pair is already
-  // in the set, we get its existing index back and can reuse this slot on the next lookup. Otherwise, the set
-  // keeps the new index and we advance count to keep the pair in the array.
-  array->entries[array->count] = function;
-  verstable_mark_function_set_itr entry = verstable_mark_function_set_get_or_insert(
-    &consumer_state.mark_function_set, (miteruby_function_id_t) {.value = (uint16_t) array->count}
-  );
-  if (verstable_mark_function_set_is_end(entry)) return MITERUBY_CONSUMER_MARK_FUNCTION_FULL;
-  *id = entry.data->key;
-  *known_function = id->value < array->count;
-  if (!*known_function) array->count++;
+  miteruby_interning_set_result_t result = function_interning_set_intern(&consumer_state.mark_function_set, function, id);
+  if (result == MITERUBY_INTERNING_SET_FULL) return MITERUBY_CONSUMER_MARK_FUNCTION_FULL;
+  *known_function = result == MITERUBY_INTERNING_SET_EXISTING;
   return MITERUBY_CONSUMER_OK;
 }
 
-static miteruby_consumer_exit_reason_t insert_location(miteruby_location_array_t *array, miteruby_location_id_t candidate, miteruby_location_id_t *id) {
-  verstable_location_set_itr entry = verstable_location_set_get_or_insert(&consumer_state.location_set, candidate);
-  if (verstable_location_set_is_end(entry)) return MITERUBY_CONSUMER_LOCATION_STORAGE_FULL;
-  *id = entry.data->key;
-  array->count++;
+static miteruby_consumer_exit_reason_t insert_location(miteruby_location_t location, miteruby_location_id_t *id) {
+  if (location_interning_set_intern(&consumer_state.location_set, location, id) == MITERUBY_INTERNING_SET_FULL) {
+    return MITERUBY_CONSUMER_LOCATION_STORAGE_FULL;
+  }
   return MITERUBY_CONSUMER_OK;
 }
 
 static miteruby_consumer_exit_reason_t intern_location(miteruby_location_t location, bool known_function, miteruby_location_id_t *id) {
-  miteruby_location_array_t *array = &consumer_state.location_array;
-  if (array->count >= array->capacity) return MITERUBY_CONSUMER_LOCATION_STORAGE_FULL;
-
-  // Like retain_function, put the pair in the next unused slot so the set can hash and compare it using an index.
-  // A duplicate reuses its existing index; only a new entry keeps this slot and advances count.
-  array->entries[array->count] = location;
-  miteruby_location_id_t candidate = (miteruby_location_id_t) {.value = {.value = (unsigned int) array->count}};
-  if (known_function) {
-    verstable_location_set_itr entry = verstable_location_set_get(&consumer_state.location_set, candidate);
-    if (!verstable_location_set_is_end(entry)) {
-      *id = entry.data->key;
-      return MITERUBY_CONSUMER_OK;
-    }
-  }
+  if (known_function && location_interning_set_find(&consumer_state.location_set, location, id)) return MITERUBY_CONSUMER_OK;
   // Keeping insertion separate makes the common lookup path small enough to inline.
   // A new function can skip that lookup because its ID is part of every location key.
-  return insert_location(array, candidate, id);
+  return insert_location(location, id);
 }
 
 static miteruby_consumer_exit_reason_t buffer_event(const miteruby_event_header_t *header) {
