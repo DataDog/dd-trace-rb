@@ -2,6 +2,7 @@
 
 #include <datadog/profiling.h>
 #include <ruby.h>
+#include <stdint.h>
 
 // A heap recorder keeps track of a collection of live heap objects.
 //
@@ -25,7 +26,7 @@ typedef struct {
   //
   // Example: If we were sampling every 50 objects, then each sampled object
   //          could be seen as being representative of 50 objects.
-  unsigned int weight;
+  uint32_t weight;
 
   // Size of this object in memory.
   // NOTE: This only gets updated during heap_recorder_prepare_iteration and only

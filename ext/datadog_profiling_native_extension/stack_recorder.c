@@ -693,6 +693,12 @@ typedef struct heap_recorder_iteration_context {
   char error_msg[MAX_LEN_HEAP_ITERATION_ERROR_MSG];
 } heap_recorder_iteration_context;
 
+static uint32_t weighted_heap_size(size_t size, uint32_t weight) {
+  uint64_t capped_size = size > UINT32_MAX ? UINT32_MAX : size;
+  uint64_t weighted_bytes = capped_size * weight;
+  return weighted_bytes > UINT32_MAX ? UINT32_MAX : (uint32_t) weighted_bytes;
+}
+
 static bool add_heap_sample_to_active_profile_without_gvl(heap_recorder_iteration_data iteration_data, void *extra_arg) {
   heap_recorder_iteration_context *context = (heap_recorder_iteration_context*) extra_arg;
 
@@ -701,7 +707,7 @@ static bool add_heap_sample_to_active_profile_without_gvl(heap_recorder_iteratio
   int64_t metric_values[ALL_VALUE_TYPES_COUNT] = {0};
 
   metric_values[context->state->position_for[HEAP_SAMPLES_VALUE_ID]] = object_data->weight;
-  metric_values[context->state->position_for[HEAP_SIZE_VALUE_ID]] = object_data->size * object_data->weight;
+  metric_values[context->state->position_for[HEAP_SIZE_VALUE_ID]] = weighted_heap_size(object_data->size, object_data->weight);
 
   ddog_prof_Label labels[2];
   size_t label_offset = 0;

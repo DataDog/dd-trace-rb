@@ -678,11 +678,10 @@ RSpec.describe Datadog::Profiling::StackRecorder do
           context "when the effective heap weight exceeds 32 bits" do
             let(:sample_rate) { 1 << 31 }
 
-            it "caps the number of objects represented by the sample" do
+            it "caps both the number of objects and the bytes represented by the sample" do
               sample = heap_samples.fetch(0)
-              capped_weight = (1 << 32) - 1
-              expect(sample.values[:"heap-live-samples"]).to eq(capped_weight)
-              expect(sample.values[:"heap-live-size"]).to eq(ObjectSpace.memsize_of(an_array) * capped_weight)
+              expect(sample.values[:"heap-live-samples"]).to eq((1 << 32) - 1)
+              expect(sample.values[:"heap-live-size"]).to eq((1 << 32) - 1)
             end
           end
         end
