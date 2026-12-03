@@ -86,11 +86,11 @@ static inline void rb_hash_bulk_insert(long argc, const VALUE *argv, VALUE hash)
 
 // Raises a SysErr exception with the formatted string as its message.
 // See `raise_error` for details about telemetry messages.
-#define raise_syserr(syserr_errno, fmt, ...) \
-  private_raise_syserr(syserr_errno, "" fmt, ##__VA_ARGS__)
+#define raise_syserr(syserr_errno, ...) \
+  private_raise_syserr(syserr_errno, "" __VA_ARGS__)
 
-#define grab_gvl_and_raise(exception_class, fmt, ...) \
-  private_grab_gvl_and_raise(exception_class, 0, "" fmt, ##__VA_ARGS__)
+#define grab_gvl_and_raise(exception_class, ...) \
+  private_grab_gvl_and_raise(exception_class, 0, "" __VA_ARGS__)
 
 NORETURN(
   void private_raise_syserr(int syserr_errno, const char *fmt, ...)

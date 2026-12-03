@@ -52,8 +52,8 @@ NORETURN(void raise_unexpected_type(VALUE value, const char *value_name, const c
 // This macro ensures that the literal string is sent for telemetry, while the formatted
 // message is the default `Exception#message`.
 // *Ruby exceptions not raised through this function will not be reported via telemetry.*
-#define raise_error(exception_class, fmt, ...) \
-  private_raise_error(exception_class, "" fmt, ##__VA_ARGS__)
+#define raise_error(exception_class, ...) \
+  private_raise_error(exception_class, "" __VA_ARGS__)
 
 NORETURN(
   void private_raise_error(VALUE exception_class, const char *fmt, ...)
