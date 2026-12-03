@@ -70,7 +70,7 @@ uint64_t dynamic_sampling_rate_get_sleep(dynamic_sampling_rate_state *state, lon
     // Instead, here we sleep for at most this time. Worst case, the profiler will still try to sample before
     // `next_sample_after_monotonic_wall_time_ns`, BUT `dynamic_sampling_rate_should_sample()` will still be false
     // so we still get the intended behavior.
-    return uint64_min_of(delta_ns, MAX_SLEEP_TIME_NS);
+    return (uint64_t) long_min_of(delta_ns, MAX_SLEEP_TIME_NS);
   } else {
     return 0;
   }
@@ -92,7 +92,7 @@ void dynamic_sampling_rate_after_sample(dynamic_sampling_rate_state *state, long
   // value so it doesn't get too crazy
   double time_to_sleep_ns = double_min_of(requested_sleep_ns, MAX_TIME_UNTIL_NEXT_SAMPLE_NS);
 
-  atomic_store(&state->next_sample_after_monotonic_wall_time_ns, wall_time_ns_after_sample + (uint64_t) time_to_sleep_ns);
+  atomic_store(&state->next_sample_after_monotonic_wall_time_ns, wall_time_ns_after_sample + (long) time_to_sleep_ns);
 }
 
 // ---
