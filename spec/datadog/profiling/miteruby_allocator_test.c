@@ -110,14 +110,19 @@ static void test_allocation(size_t size, size_t expected_pages) {
   miteruby_allocator_free(NULL);
   assert(miteruby_allocator_currently_allocated_bytes_stat() == before);
 
-  unsigned char residency;
-  long page_size = sysconf(_SC_PAGESIZE);
-  assert(page_size > 0);
-  for (size_t offset = 0; offset < size + 16; offset += page_size) {
-    errno = 0;
-    assert(mincore((void *)(mapping_address + offset), 1, (void *)&residency) == -1);
-    assert(errno == ENOMEM);
-  }
+  #ifdef __linux__
+    // macOS's mincore succeeds for unmapped addresses, so only Linux can confirm the mapping is gone this way.
+    unsigned char residency;
+    long page_size = sysconf(_SC_PAGESIZE);
+    assert(page_size > 0);
+    for (size_t offset = 0; offset < size + 16; offset += page_size) {
+      errno = 0;
+      assert(mincore((void *)(mapping_address + offset), 1, (void *)&residency) == -1);
+      assert(errno == ENOMEM);
+    }
+  #else
+    (void) mapping_address;
+  #endif
 }
 
 static void test_free_with_enomem(void) {

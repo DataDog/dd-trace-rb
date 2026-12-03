@@ -51,6 +51,8 @@ RSpec.describe "profiling native extension C tests" do
     it name do
       extension = build(test, name)
       output, status = Open3.capture2e(RbConfig.ruby, "--disable=gems,rubyopt", "-e", "require ARGV[0]", extension)
+      # A failed assert aborts Ruby, which then prints a long crash report after the assertion message.
+      output = output[/\A.*?(?=^-- )/m] || output
       expect(status).to be_success, "#{name} failed (#{status}):\n#{output}"
     end
   end
