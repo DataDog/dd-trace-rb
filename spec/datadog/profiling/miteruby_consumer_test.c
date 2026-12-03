@@ -300,22 +300,22 @@ static void test_empty_stack_before_nonempty(void) {
   event->header.frame_count = 1;
   bytecode_positions_for(event)[0].value = 7;
   assert(assert_dedup(event, true).offset == 40);
-  assert(consumer_state.interned_events_queue->pos == 88);
+  assert(consumer_state.interned_events_queue->pos == 80);
   miteruby_stack_t stored = get_stack((miteruby_stack_dedup_offset_t) {.offset = 40});
   assert(stored.frame_count == 1);
   assert(stack_location_id(stored, 0).value.value == 7);
   assert(assert_dedup(&(miteruby_event_stack_sample_t) {0}, false).offset == 0);
   assert(get_stack((miteruby_stack_dedup_offset_t) {.offset = 0}).frame_count == 0);
   assert(assert_dedup(event, false).offset == 40);
-  assert(consumer_state.interned_events_queue->pos == 88);
+  assert(consumer_state.interned_events_queue->pos == 80);
   assert(verstable_unique_stacks_map_size(&stack_dedup_state.unique_stacks) == 2);
   event->header.frame_count = 2;
   bytecode_positions_for(event)[0].value = 9;
   bytecode_positions_for(event)[1].value = 8;
-  assert(assert_dedup(event, true).offset == 88);
-  stored = get_stack((miteruby_stack_dedup_offset_t) {.offset = 88});
+  assert(assert_dedup(event, true).offset == 80);
+  stored = get_stack((miteruby_stack_dedup_offset_t) {.offset = 80});
   assert(stack_location_id(stored, 0).value.value == 9 && stack_location_id(stored, 1).value.value == 9);
-  assert(consumer_state.interned_events_queue->pos == 136);
+  assert(consumer_state.interned_events_queue->pos == 120);
   reset_stacks();
 }
 
@@ -332,7 +332,7 @@ static void test_stack_identity(void) {
   miteruby_stack_dedup_offset_t first = assert_dedup(event, true);
   assert(first.offset == 0);
   size_t used = consumer_state.interned_events_queue->pos;
-  assert(used == 48);
+  assert(used == 40);
   size_t data_size = 2 * (sizeof(miteruby_function_t) + sizeof(miteruby_bytecode_pos_t));
   assert(stack_location_id(get_stack(first), 0).value.value == 12 && stack_location_id(get_stack(first), 1).value.value == UINT16_MAX + 1U);
   sample_storage duplicate = storage;
@@ -658,7 +658,7 @@ static void test_compact_events_and_reset(void) {
     pos += deduped->header.size_bytes;
     assert(deduped->stack.frame_count == (i == 0 ? 2 : 0));
     assert(deduped->stack.ids_size == (i == 0 ? 2 : 0));
-    assert(deduped->header.size_bytes == (i == 0 ? 48 : 40));
+    assert(deduped->header.size_bytes == 40);
     assert(deduped->header.frame_count == 2);
     assert(deduped->header.stack_truncated == event->header.stack_truncated);
     assert(deduped->header.timestamp.ns == (long)(123 + i));
@@ -1186,7 +1186,7 @@ static void test_compressed_stack_storage(void) {
   assert(miteruby_compressed_deltas_write((uint20_t) {0}, (uint20_t) {.value = 1}, &cursor, result.ok.stack.end));
   assert(commit_stack(result.ok.id, hash, cursor));
   assert(stack_location_id(get_stack(result.ok.id), 0).value.value == 1);
-  assert(consumer_state.interned_events_queue->pos == 104);
+  assert(consumer_state.interned_events_queue->pos == 96);
   assert(stack_location_id(stored, 6).value.value == 8192);
   size_t pos = consumer_state.interned_events_queue->pos;
   size_t capacity = consumer_state.interned_events_queue->capacity;

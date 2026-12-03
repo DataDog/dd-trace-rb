@@ -41,13 +41,13 @@ _Static_assert(sizeof(verstable_unique_stacks_map_bucket) == 12, "Stack map buck
 //   * Event 3: [A, B, C, D, 0, 1, 2, 3] (frame_count: 4)
 //
 // * Interned events queue (assuming these locations get IDs 0 through 5):
-//   [ Event 1 | stack_id: 0  | frame_count: 4 | ids_size: 4 | 00 02 02 02 | padding ]
-//   [ Event 2 | stack_id: 48 | frame_count: 2 | ids_size: 2 | 08 02 | padding ]
+//   [ Event 1 | stack_id: 0  | frame_count: 4 | ids_size: 4 | 00 02 02 02 ]
+//   [ Event 2 | stack_id: 40 | frame_count: 2 | ids_size: 2 | 08 02 | padding ]
 //   [ Event 3 | stack_id: 0  | frame_count: 0 | ids_size: 0 ]
 //
 //   Conceptually, those bytes represent:
 //   [ Event 1 | stack_id: 0  | (A, 0) (B, 1) (C, 2) (D, 3) ]
-//   [ Event 2 | stack_id: 48 | (E, 0) (F, 1) ]
+//   [ Event 2 | stack_id: 40 | (E, 0) (F, 1) ]
 //   [ Event 3 | stack_id: 0  |              ]
 //
 // * Unique stacks map:

@@ -28,15 +28,13 @@ typedef struct __attribute__((packed)) {
 __extension__ typedef struct {
   miteruby_event_header_t header;
   miteruby_thread_id_t thread_id;
-  // Keeps stack IDs at a 40-byte offset, as when this held the thread VALUE; free for future fields.
-  uint8_t unused[6];
   miteruby_stack_dedup_offset_t stack_id;
   miteruby_stored_stack_t stack;
 } miteruby_event_deduped_sample_t;
 
 _Static_assert(sizeof(miteruby_stack_dedup_offset_t) == 4, "miteruby_stack_dedup_offset_t must be 4 bytes");
 _Static_assert(offsetof(miteruby_stored_stack_t, ids) == 4, "miteruby_stored_stack_t IDs must start after a 4-byte prefix");
-_Static_assert(offsetof(miteruby_event_deduped_sample_t, stack.ids) == 40, "miteruby_event_deduped_sample_t IDs must start after a 40-byte prefix");
+_Static_assert(offsetof(miteruby_event_deduped_sample_t, stack.ids) == 36, "miteruby_event_deduped_sample_t IDs must start after a 36-byte prefix");
 _Static_assert(8 % _Alignof(miteruby_event_deduped_sample_t) == 0, "Queue offsets must preserve event alignment");
 _Static_assert(sizeof(miteruby_event_deduped_sample_t) == 40, "miteruby_event_deduped_sample_t must be 40 bytes");
 
