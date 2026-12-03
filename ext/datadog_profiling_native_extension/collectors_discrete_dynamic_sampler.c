@@ -182,9 +182,9 @@ void discrete_dynamic_sampler_readjust(discrete_dynamic_sampler *sampler, long n
   //       If we didn't do this, whenever a big spike caused target_overhead_adjustment to equal target_overhead, we'd get stuck
   //       in a "probability = 0" state.
   unsigned long sampled_time_ns = sampler->sampling_time_since_last_readjustment_ns;
-  unsigned long target_time_ns = (unsigned long) (this_window_time_ns * (sampler->target_overhead / 100.));
+  unsigned long this_window_sampling_target_time_ns = (unsigned long) (this_window_time_ns * (sampler->target_overhead / 100.));
   // Overshoot by definition is always >= 0. < 0 would be undershooting!
-  unsigned long overshoot_ns = sampled_time_ns > target_time_ns ? sampled_time_ns - target_time_ns : 0;
+  unsigned long overshoot_ns = sampled_time_ns > this_window_sampling_target_time_ns ? sampled_time_ns - this_window_sampling_target_time_ns : 0;
   // Our overhead adjustment should always be between [-target_overhead, 0]. Higher adjustments would lead to negative overhead targets
   // which don't make much sense.
   double last_target_overhead_adjustment = -double_min_of(sampler->target_overhead, (double) overshoot_ns * 100. / this_window_time_ns);
@@ -281,7 +281,7 @@ void discrete_dynamic_sampler_readjust(discrete_dynamic_sampler *sampler, long n
     fprintf(stderr, "this_window_time=%ld\n", elapsed_ns);
     fprintf(stderr, "this_window_sampling_time=%ld\n", sampler->sampling_time_since_last_readjustment_ns);
     fprintf(stderr, "this_working_window_time=%ld\n", elapsed_ns - sampler->sampling_time_since_last_readjustment_ns);
-    fprintf(stderr, "this_window_sampling_target_time=%lu\n", target_time_ns);
+    fprintf(stderr, "this_window_sampling_target_time=%lu\n", this_window_sampling_target_time_ns);
     fprintf(stderr, "this_window_sampling_overshoot_time=%lu\n", overshoot_ns);
     fprintf(stderr, "\n");
     fprintf(stderr, "target_overhead=%f\n", sampler->target_overhead);
