@@ -41,8 +41,8 @@ typedef struct {
 } miteruby_sample_values;
 
 typedef struct {
-  int64_t thread_name_string_id;
-  int64_t thread_id_string_id;
+  uint32_t thread_name_string_id;
+  uint32_t thread_id_string_id;
   bool has_previous_sample;
   cpu_time_t cpu_time_at_previous_sample;
   monotonic_time_t monotonic_time_at_previous_sample;
@@ -169,7 +169,7 @@ typedef struct {
   miteruby_location_array_t location_array;
   verstable_mark_threads_set threads_set;
   size_t function_count;
-  size_t thread_count;
+  uint32_t thread_count;
   ZSTD_CCtx *compression_context; // Backed by compression_workspace
   pb_ostream_t stream; // Backed by uncompressed_serialization_buffer
 
@@ -427,8 +427,8 @@ static miteruby_sample_values sample_values_for(
 
 // Fixed strings are followed by thread name/ID pairs in set order, then function name/filename
 // pairs in CME/ISEQ array order. Every thread reserves two strings, including fallback names.
-static int64_t string_table_id_for(uint64_t function_id, size_t thread_count) {
-  return PPROF_STRING_FIRST_DYNAMIC + thread_count * 2 + function_id * 2;
+static uint32_t string_table_id_for(uint32_t function_index, uint32_t thread_count) {
+  return PPROF_STRING_FIRST_DYNAMIC + thread_count * 2 + function_index * 2;
 }
 
 static uint64_t function_id_for(uint64_t function_index) {
@@ -694,7 +694,7 @@ static miteruby_serializer_exit_reason_t prepare_serialize_with_gvl(
   }
 
   // 2. Emit FragmentStringTable: From profile data - threads (Requires GVL, depends: 1)
-  int64_t thread_string_id = PPROF_STRING_FIRST_DYNAMIC;
+  uint32_t thread_string_id = PPROF_STRING_FIRST_DYNAMIC;
   for (
     verstable_mark_threads_set_itr entry = verstable_mark_threads_set_first(threads_set);
     !verstable_mark_threads_set_is_end(entry);
@@ -710,7 +710,8 @@ static miteruby_serializer_exit_reason_t prepare_serialize_with_gvl(
     RETURN_IF_ERROR(emit_thread_id(stream, thread));
     RETURN_IF_ERROR(flush_if_needed(state));
   }
-  state->thread_count = verstable_mark_threads_set_size(threads_set);
+  size_t thread_count = verstable_mark_threads_set_size(threads_set);
+  state->thread_count = thread_count > UINT32_MAX ? UINT32_MAX : (uint32_t) thread_count;
 
   for (
     verstable_serializer_thread_contexts_map_itr entry = verstable_serializer_thread_contexts_map_first(&state->thread_contexts);
@@ -814,7 +815,7 @@ static miteruby_serializer_exit_reason_t serialize_no_gvl(miteruby_serializer_pe
   uint8_t *interned_events_queue = state->interned_events_queue;
   size_t interned_events_pos = state->interned_events_pos;
   size_t function_count = state->function_count;
-  size_t thread_count = state->thread_count;
+  uint32_t thread_count = state->thread_count;
   long finish_time_ns = state->finish_time_ns;
   monotonic_to_system_epoch_state time_converter = MONOTONIC_TO_SYSTEM_EPOCH_INITIALIZER;
 
@@ -833,8 +834,8 @@ static miteruby_serializer_exit_reason_t serialize_no_gvl(miteruby_serializer_pe
   }
 
   // 8. Emit FragmentFunction: From profile data (Does not require GVL)
-  for (size_t i = 0; i < function_count; i++) {
-    int64_t name_id = string_table_id_for(i, thread_count);
+  for (uint32_t i = 0; i < function_count; i++) {
+    uint32_t name_id = string_table_id_for(i, thread_count);
     miteruby_pprof_fragment_function_function_t function = {.id = function_id_for(i), .name = name_id, .filename = name_id + 1};
     RETURN_IF_ERROR(emit_function_fragment(stream, function));
     RETURN_IF_ERROR(flush_if_needed(state));

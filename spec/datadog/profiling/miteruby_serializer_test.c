@@ -230,10 +230,15 @@ static void test_safe_line_lookup(void) {
   RB_GC_GUARD(negative_line_proc);
 }
 
+static void test_string_table_ids(void) {
+  assert(string_table_id_for(0, 3) == PPROF_STRING_FIRST_DYNAMIC + 6);
+  assert(string_table_id_for(32768, 3) == PPROF_STRING_FIRST_DYNAMIC + 6 + 65536);
+}
+
 static void test_sample_values(void) {
   verstable_serializer_thread_contexts_map contexts;
   const struct {
-    int thread;
+    uint32_t thread;
     long cpu, monotonic, expected_cpu, expected_wall;
   } samples[] = {
     {1, -1, 100, 1000000, 1000000},
@@ -250,9 +255,9 @@ static void test_sample_values(void) {
   for (int serialization = 0; serialization < 2; serialization++) {
     verstable_serializer_thread_contexts_map_clear(&contexts);
     if (serialization == 1) {
-      for (int thread = 1; thread <= 2; thread++) {
+      for (uint32_t thread = 1; thread <= 2; thread++) {
         serializer_thread_context *context;
-        assert(thread_context_for(&contexts, INT2FIX(thread), true, &context) == MITERUBY_SERIALIZER_OK);
+        assert(thread_context_for(&contexts, UINT2NUM(thread), true, &context) == MITERUBY_SERIALIZER_OK);
         context->thread_name_string_id = 22 + thread * 2;
         context->thread_id_string_id = context->thread_name_string_id + 1;
         assert(!context->has_previous_sample);
@@ -263,7 +268,7 @@ static void test_sample_values(void) {
         .header = {.cpu_time = {.ns = samples[i].cpu}, .timestamp = {.ns = samples[i].monotonic}},
       };
       serializer_thread_context *context;
-      assert(thread_context_for(&contexts, INT2FIX(samples[i].thread), serialization == 0, &context) == MITERUBY_SERIALIZER_OK);
+      assert(thread_context_for(&contexts, UINT2NUM(samples[i].thread), serialization == 0, &context) == MITERUBY_SERIALIZER_OK);
       miteruby_sample_values values = sample_values_for(context, &event);
       assert(values.cpu_time_ns == samples[i].expected_cpu);
       assert(values.wall_time_ns == samples[i].expected_wall);
@@ -816,6 +821,7 @@ int main(int argc, char **argv) {
   test_packed_varints();
   test_sample_label_wire_encoding();
   test_safe_line_lookup();
+  test_string_table_ids();
   test_sample_values();
   test_reuse_after_error();
   test_retained_preparation_state();
