@@ -933,7 +933,7 @@ static void inc_tracked_objects_or_fail(heap_record_t *heap_record) {
 static void commit_recording(heap_recorder_t *heap_recorder, pending_recording pending) {
   object_record *new_record = object_record_new(pending);
 
-  int existing = st_insert(heap_recorder->object_records, new_record->record_id, (st_data_t) new_record);
+  int existing = st_insert(heap_recorder->object_records, (st_data_t) new_record->record_id, (st_data_t) new_record);
   if (existing) {
     raise_error(rb_eRuntimeError, "Unexpected record with the same record_id in heap_recorder->object_records");
   }
@@ -1177,7 +1177,7 @@ VALUE heap_recorder_testonly_is_object_recorded(heap_recorder_t *heap_recorder, 
   }
 
   // Check if object records contains an object with this record_id
-  return st_is_member(heap_recorder->object_records, record_id) ? Qtrue : Qfalse;
+  return st_is_member(heap_recorder->object_records, (st_data_t) record_id) ? Qtrue : Qfalse;
 }
 
 typedef struct {
