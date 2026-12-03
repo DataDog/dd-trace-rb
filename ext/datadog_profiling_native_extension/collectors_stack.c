@@ -122,7 +122,7 @@ static VALUE _native_sample(int argc, VALUE *argv, DDTRACE_UNUSED VALUE _self) {
   numeric_labels_array = rb_ary_dup(numeric_labels_array);
   long string_count = RARRAY_LEN(labels_array);
   long numeric_count = RARRAY_LEN(numeric_labels_array);
-  long labels_count = string_count + numeric_count;
+  size_t labels_count = (size_t) string_count + (size_t) numeric_count;
   ddog_prof_Label labels[labels_count > 0 ? labels_count : 1];
   ddog_prof_Label *state_label = NULL;
 
@@ -348,6 +348,8 @@ void sample_thread(
     return;
   }
 
+  if (captured_frames < 0) raise_error(rb_eRuntimeError, "Unexpected negative captured frame count: %d", captured_frames);
+
   // if (captured_frames > 0) {
   //   int cache_hits = 0;
   //   for (int i = 0; i < captured_frames; i++) {
@@ -473,7 +475,7 @@ void sample_thread(
 
   record_sample(
     recorder_instance,
-    (ddog_prof_Slice_Location) {.ptr = locations.ptr, .len = captured_frames},
+    (ddog_prof_Slice_Location) {.ptr = locations.ptr, .len = (size_t) captured_frames},
     values,
     labels
   );
