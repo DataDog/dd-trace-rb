@@ -145,7 +145,8 @@ static VALUE _native_sample(int argc, VALUE *argv, DDTRACE_UNUSED VALUE _self) {
 
     labels[string_count + i] = (ddog_prof_Label) {
       .key = char_slice_from_ruby_string(rb_ary_entry(key_str_pair, 0)),
-      .num = NUM2ULL(rb_ary_entry(key_str_pair, 1))
+      // Span IDs can exceed INT64_MAX, so read them as unsigned before casting to pprof's signed field.
+      .num = (int64_t) NUM2ULL(rb_ary_entry(key_str_pair, 1))
     };
   }
 
