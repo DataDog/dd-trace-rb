@@ -108,7 +108,9 @@ static ID at_kind_id;     // id of :@kind in Ruby
 static ID at_name_id;     // id of :@name in Ruby
 static ID server_id;      // id of :server in Ruby
 static ID otel_context_storage_id; // id of :__opentelemetry_context_storage__ in Ruby
-static ID otel_fiber_context_storage_id; // id of :@opentelemetry_context in Ruby
+#ifndef NO_CURRENT_FIBER_FOR
+  static ID otel_fiber_context_storage_id; // id of :@opentelemetry_context in Ruby
+#endif
 
 // This is mutable and gets set last-writer-wins style by
 // `thread_context_collector_reset_all_per_thread_contexts`, which is called whenever
@@ -462,7 +464,9 @@ void collectors_thread_context_init(VALUE profiling_module) {
   at_name_id = rb_intern_const("@name");
   server_id = rb_intern_const("server");
   otel_context_storage_id = rb_intern_const("__opentelemetry_context_storage__");
-  otel_fiber_context_storage_id = rb_intern_const("@opentelemetry_context");
+  #ifndef NO_CURRENT_FIBER_FOR
+    otel_fiber_context_storage_id = rb_intern_const("@opentelemetry_context");
+  #endif
 
   dd_per_thread_context_id = rb_intern_const("dd_per_thread_context");
 
