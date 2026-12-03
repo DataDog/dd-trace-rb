@@ -744,32 +744,55 @@ module Datadog
           o.type :hash, nilable: true
           # Note: Alias (OTEL_RESOURCE_ATTRIBUTES) defined in supported-configurations.json
           o.env Core::Environment::Ext::ENV_TAGS
-          o.env_parser do |env_value|
-            # Parses a string containing key-value pairs and returns a hash.
-            # Key-value pairs are delimited by ':' OR `=`, and pairs are separated by whitespace, comma, OR BOTH.
-            result = {}
-            unless env_value.nil? || env_value.empty?
-              # falling back to comma as separator
-              sep = env_value.include?(",") ? "," : " "
-              # split by separator
-              env_value.split(sep).each do |tag|
-                tag.strip!
-                next if tag.empty?
+          o.env_parser do |env_value, env_name|
+            pairs = if env_name == Core::Environment::Ext::ENV_OTEL_RESOURCE_ATTRIBUTES
+              # OpenTelemetry format: `key1=value1,key2=value2`. Any malformed member discards the whole value.
+              members = env_value.split(",", -1).map(&:strip)
 
-                # tag by : or = (for OpenTelemetry)
-                key, val = tag.split(/[:=]/, 2).map(&:strip)
-                val ||= ""
-                # maps OpenTelemetry semantic attributes to Datadog tags
-                key = case key.downcase
-                when "deployment.environment.name"
-                  result["env"] = val
-                  nil
-                when "deployment.environment" then "env" unless result.key?("env")
-                when "service.version" then "version"
-                when "service.name" then "service"
-                else key
+              pairs = []
+              members.each_with_index do |member, index|
+                reason = if member.empty? then "is empty"
+                elsif !member.include?("=") then "has no '='"
+                elsif member.count("=") > 1 then "has more than one '='"
+                elsif member.start_with?("=") then "has an empty key"
                 end
-                result[key] = val unless key.nil? || key.empty?
+
+                if reason
+                  # The global configuration is still being built here, so Datadog.logger would recurse into this option.
+                  Datadog.config_init_logger.warn(
+                    "#{env_name} ignored: member #{index + 1} #{reason}. " \
+                    "No resource attributes from this variable were applied.",
+                  )
+                  pairs = nil
+                  break
+                end
+
+                pairs << member.split("=", 2).map(&:strip)
+              end
+              # nil keeps the option unset, so lower-precedence sources still apply
+              next if pairs.nil?
+
+              pairs
+            else
+              # Datadog format: key-value pairs are delimited by ':' OR '=', and pairs are separated by commas,
+              # or by whitespace when there is no comma.
+              tags = env_value.split(env_value.include?(",") ? "," : " ")
+              tags.map(&:strip).reject(&:empty?).map do |tag|
+                key, val = tag.split(/[:=]/, 2).map(&:strip)
+                [key, val || ""]
+              end
+            end
+
+            result = {}
+            pairs.each do |key, val|
+              # Map OpenTelemetry semantic attributes to Datadog tags.
+              # `deployment.environment.name` wins over `deployment.environment`, whatever their order.
+              case key.downcase
+              when "deployment.environment.name" then result["env"] = val
+              when "deployment.environment" then result["env"] = val unless result.key?("env")
+              when "service.version" then result["version"] = val
+              when "service.name" then result["service"] = val
+              else result[key] = val unless key.empty?
               end
             end
             result
