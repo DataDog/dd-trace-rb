@@ -43,6 +43,8 @@ typedef struct {
 typedef struct {
   uint32_t thread_name_string_id;
   uint32_t thread_id_string_id;
+  // Last preparation whose batch had samples for this thread; see batch_generation.
+  uint64_t last_batch_generation;
   bool has_previous_sample;
   cpu_time_t cpu_time_at_previous_sample;
   monotonic_time_t monotonic_time_at_previous_sample;
@@ -161,12 +163,16 @@ typedef struct {
 
   serializer_status status; // Always updated/accessed using GVL, serves to ensure no clobbering across threads
   long start_time_ns;
+  // Incremented by each preparation, starting from 1, so contexts can tell whether the current batch has their thread.
+  uint64_t batch_generation;
 
   // Per-profile state; interned_functions/locations/threads are released after preparation.
   miteruby_interned_events_queue_t *interned_events_queue;
   miteruby_interned_functions_array_t interned_functions;
   miteruby_interned_locations_array_t interned_locations;
-  verstable_interned_threads_set interned_threads;
+  miteruby_interned_threads_array_t interned_threads;
+  // Indexed by miteruby_thread_id_t. Filled once preparation stops changing thread_contexts, whose entries can move.
+  serializer_thread_context **thread_contexts_by_id;
   size_t function_count;
   uint32_t thread_count;
   ZSTD_CCtx *compression_context; // Backed by compression_workspace
@@ -192,7 +198,7 @@ static miteruby_serializer_exit_reason_t serialize_no_gvl(
 );
 static miteruby_serializer_exit_reason_t prepare_serialize_with_gvl(
   miteruby_serializer_persistent_state_t *state, const miteruby_interned_functions_array_t *interned_functions,
-  const miteruby_interned_locations_array_t *interned_locations, const verstable_interned_threads_set *interned_threads
+  const miteruby_interned_locations_array_t *interned_locations, const miteruby_interned_threads_array_t *interned_threads
 );
 
 #define RETURN_IF_ERROR(expression) do { \
@@ -204,13 +210,7 @@ static void serializer_mark(void *data) {
   miteruby_serializer_persistent_state_t *state = data;
   const miteruby_interned_functions_array_t *functions = &state->interned_functions;
   miteruby_mark_functions(functions->entries, functions->count);
-  for (
-    verstable_interned_threads_set_itr entry = verstable_interned_threads_set_first(&state->interned_threads);
-    !verstable_interned_threads_set_is_end(entry);
-    entry = verstable_interned_threads_set_next(entry)
-  ) {
-    rb_gc_mark(entry.data->key);
-  }
+  miteruby_mark_threads(&state->interned_threads);
 
   // Keep threads valid for is_thread_alive and prevent VALUE reuse from assigning old contexts to new threads.
   // Non-movable marking also keeps the map's VALUE keys stable during compaction.
@@ -228,7 +228,16 @@ static void release_preparation_metadata(miteruby_serializer_persistent_state_t 
   state->interned_functions = (miteruby_interned_functions_array_t) {0};
   miteruby_allocator_free(state->interned_locations.entries);
   state->interned_locations = (miteruby_interned_locations_array_t) {0};
-  verstable_interned_threads_set_cleanup(&state->interned_threads);
+  miteruby_allocator_free(state->interned_threads.entries);
+  state->interned_threads = (miteruby_interned_threads_array_t) {0};
+}
+
+// Releases what serialize_no_gvl reads, which outlives the preparation metadata.
+static void release_batch(miteruby_serializer_persistent_state_t *state) {
+  miteruby_allocator_free(state->interned_events_queue);
+  state->interned_events_queue = NULL;
+  miteruby_allocator_free(state->thread_contexts_by_id);
+  state->thread_contexts_by_id = NULL;
 }
 
 static void serializer_free(void *data) {
@@ -236,7 +245,7 @@ static void serializer_free(void *data) {
   release_preparation_metadata(state);
   miteruby_allocator_free(state->uncompressed_serialization_buffer);
   miteruby_allocator_free(state->compressed_serialization_buffer);
-  miteruby_allocator_free(state->interned_events_queue);
+  release_batch(state);
   miteruby_allocator_free(state->compression_workspace);
   verstable_serializer_thread_contexts_map_cleanup(&state->thread_contexts);
   native_filenames_cache_cleanup(&state->native_filenames_cache);
@@ -250,7 +259,8 @@ static size_t serializer_size(const void *data) {
     miteruby_allocator_alloc_size(state->interned_events_queue) +
     miteruby_allocator_alloc_size(state->interned_functions.entries) +
     miteruby_allocator_alloc_size(state->interned_locations.entries) +
-    miteruby_allocator_alloc_size(state->interned_threads.buckets) +
+    miteruby_allocator_alloc_size(state->interned_threads.entries) +
+    miteruby_allocator_alloc_size(state->thread_contexts_by_id) +
     miteruby_allocator_alloc_size(state->compression_workspace) +
     miteruby_allocator_alloc_size(state->thread_contexts.buckets) : 0;
 }
@@ -289,6 +299,7 @@ MITERUBY_INTERNAL void miteruby_serializer_raise_if_failed(miteruby_serializer_e
     case MITERUBY_SERIALIZER_COMPRESSION_INIT_ERROR: rb_raise(rb_eRuntimeError, "Failed to initialize zstd stream");
     case MITERUBY_SERIALIZER_THREAD_CONTEXTS_FULL: rb_raise(rb_eRuntimeError, "Miteruby streaming thread contexts map is full");
     case MITERUBY_SERIALIZER_THREAD_CONTEXT_MISSING: rb_raise(rb_eRuntimeError, "Miteruby streaming sample has no prepared thread context");
+    case MITERUBY_SERIALIZER_THREAD_CONTEXTS_BY_ID_ALLOCATION_ERROR: rb_raise(rb_eRuntimeError, "Failed to allocate miteruby.serializer_thread_contexts_by_id");
     case MITERUBY_SERIALIZER_INVALID_COMPRESSED_STACK: rb_raise(rb_eRuntimeError, "Miteruby invalid compressed stack");
     case MITERUBY_SERIALIZER_STRING_TABLE_ENCODING_ERROR: rb_raise(rb_eRuntimeError, "Failed to encode streaming string table");
     case MITERUBY_SERIALIZER_LOCATION_ENCODING_ERROR: rb_raise(rb_eRuntimeError, "Failed to encode streaming location");
@@ -356,7 +367,6 @@ static VALUE serializer_new(VALUE klass) {
   VALUE serializer = TypedData_Make_Struct(klass, miteruby_serializer_persistent_state_t, &serializer_type, state);
   verstable_serializer_thread_contexts_map_init(&state->thread_contexts);
   native_filenames_cache_init(&state->native_filenames_cache);
-  verstable_interned_threads_set_init(&state->interned_threads);
 
   state->uncompressed_serialization_buffer = miteruby_allocator_alloc(MAX_UNCOMPRESSED_BUFFER_BYTES, "uncompressed_serialization_buffer");
   if (state->uncompressed_serialization_buffer == NULL) {
@@ -613,7 +623,7 @@ static miteruby_serializer_exit_reason_t emit_sample_fragment(
 MITERUBY_INTERNAL miteruby_serializer_exit_reason_t serializer_step1_serialize_with_gvl_with_consumer_lock(
   VALUE serializer, miteruby_interned_events_queue_t *interned_events_queue,
   miteruby_interned_functions_array_t *interned_functions, miteruby_interned_locations_array_t *interned_locations,
-  verstable_interned_threads_set *interned_threads
+  miteruby_interned_threads_array_t *interned_threads
 ) {
   miteruby_serializer_persistent_state_t *state = get_state(serializer);
   if (state->status == SERIALIZER_PREPARE || state->status == SERIALIZER_NO_GVL) return MITERUBY_SERIALIZER_ALREADY_WORKING;
@@ -625,7 +635,7 @@ MITERUBY_INTERNAL miteruby_serializer_exit_reason_t serializer_step1_serialize_w
   state->interned_locations = *interned_locations;
   *interned_locations = (miteruby_interned_locations_array_t) {0};
   state->interned_threads = *interned_threads;
-  verstable_interned_threads_set_init(interned_threads);
+  *interned_threads = (miteruby_interned_threads_array_t) {0};
   state->status = SERIALIZER_PREPARE;
   return MITERUBY_SERIALIZER_OK;
 }
@@ -652,16 +662,13 @@ static VALUE prepare_serialize_ensure(VALUE args_pointer) {
   miteruby_serializer_persistent_state_t *state = args->state;
   release_preparation_metadata(state);
   state->status = args->exit_reason == MITERUBY_SERIALIZER_OK ? SERIALIZER_NO_GVL : SERIALIZER_EMPTY;
-  if (state->status == SERIALIZER_EMPTY) {
-    miteruby_allocator_free(state->interned_events_queue);
-    state->interned_events_queue = NULL;
-  }
+  if (state->status == SERIALIZER_EMPTY) release_batch(state);
   return Qnil;
 }
 
 static miteruby_serializer_exit_reason_t prepare_serialize_with_gvl(
   miteruby_serializer_persistent_state_t *state, const miteruby_interned_functions_array_t *interned_functions,
-  const miteruby_interned_locations_array_t *interned_locations, const verstable_interned_threads_set *interned_threads
+  const miteruby_interned_locations_array_t *interned_locations, const miteruby_interned_threads_array_t *interned_threads
 ) {
   state->finish_time_ns = system_epoch_time_now_ns();
   RETURN_IF_ERROR(initialize_compression(state));
@@ -693,14 +700,12 @@ static miteruby_serializer_exit_reason_t prepare_serialize_with_gvl(
 
   // 2. Emit FragmentStringTable: From profile data - threads (Requires GVL, depends: 1)
   uint32_t thread_string_id = PPROF_STRING_FIRST_DYNAMIC;
-  for (
-    verstable_interned_threads_set_itr entry = verstable_interned_threads_set_first(interned_threads);
-    !verstable_interned_threads_set_is_end(entry);
-    entry = verstable_interned_threads_set_next(entry)
-  ) {
-    VALUE thread = entry.data->key;
+  uint64_t batch_generation = ++state->batch_generation;
+  for (size_t i = 0; i < interned_threads->count; i++) {
+    VALUE thread = interned_threads->entries[i];
     serializer_thread_context *context;
     RETURN_IF_ERROR(thread_context_for(&state->thread_contexts, thread, true, &context));
+    context->last_batch_generation = batch_generation;
     context->thread_name_string_id = thread_string_id++;
     context->thread_id_string_id = thread_string_id++;
     // Upcall into Ruby: Thread metadata (name, id, etc)
@@ -708,7 +713,7 @@ static miteruby_serializer_exit_reason_t prepare_serialize_with_gvl(
     RETURN_IF_ERROR(emit_thread_id(stream, thread));
     RETURN_IF_ERROR(flush_if_needed(state));
   }
-  size_t thread_count = verstable_interned_threads_set_size(interned_threads);
+  size_t thread_count = interned_threads->count;
   state->thread_count = thread_count > UINT32_MAX ? UINT32_MAX : (uint32_t) thread_count;
 
   for (
@@ -717,10 +722,21 @@ static miteruby_serializer_exit_reason_t prepare_serialize_with_gvl(
   ) {
     VALUE thread = entry.data->key;
     // Once a thread dies + we have no more samples for it, we can clear it up
-    if (verstable_interned_threads_set_is_end(verstable_interned_threads_set_get(interned_threads, thread)) && !is_thread_alive(thread)) {
+    if (entry.data->val.last_batch_generation != batch_generation && !is_thread_alive(thread)) {
       entry = verstable_serializer_thread_contexts_map_erase_itr(&state->thread_contexts, entry);
     } else {
       entry = verstable_serializer_thread_contexts_map_next(entry);
+    }
+  }
+
+  // thread_contexts doesn't change after this, so pointers into it stay valid until serialization finishes.
+  miteruby_allocator_free(state->thread_contexts_by_id);
+  state->thread_contexts_by_id = NULL;
+  if (thread_count > 0) {
+    state->thread_contexts_by_id = miteruby_allocator_alloc(thread_count * sizeof(serializer_thread_context *), "serializer_thread_contexts_by_id");
+    if (state->thread_contexts_by_id == NULL) return MITERUBY_SERIALIZER_THREAD_CONTEXTS_BY_ID_ALLOCATION_ERROR;
+    for (size_t i = 0; i < thread_count; i++) {
+      RETURN_IF_ERROR(thread_context_for(&state->thread_contexts, interned_threads->entries[i], false, &state->thread_contexts_by_id[i]));
     }
   }
 
@@ -780,9 +796,8 @@ MITERUBY_INTERNAL miteruby_serializer_exit_reason_t serializer_step3_serialize_n
 
   rb_ensure(release_gvl_and_serialize, (VALUE) &args, serialize_no_gvl_ensure, (VALUE) &args);
 
-  // Free and clear under the GVL so the size callback and fork cannot observe a dangling queue pointer.
-  miteruby_allocator_free(state->interned_events_queue);
-  state->interned_events_queue = NULL;
+  // Free and clear under the GVL so the size callback and fork cannot observe dangling pointers.
+  release_batch(state);
 
   return args.exit_reason;
 }
@@ -863,8 +878,8 @@ static miteruby_serializer_exit_reason_t serialize_no_gvl(miteruby_serializer_pe
       RETURN_IF_ERROR(read_location_ids(stack, location_ids));
       if (event->header.stack_truncated) location_ids[0] = PPROF_LOCATION_TRUNCATED;
     }
-    serializer_thread_context *context;
-    RETURN_IF_ERROR(thread_context_for(&state->thread_contexts, event->thread.value, false, &context));
+    if (event->thread_id.value >= thread_count) return MITERUBY_SERIALIZER_THREAD_CONTEXT_MISSING;
+    serializer_thread_context *context = state->thread_contexts_by_id[event->thread_id.value];
     miteruby_sample_values values = sample_values_for(context, event);
     int64_t end_timestamp_ns = monotonic_to_system_epoch_ns(&time_converter, event->header.timestamp.ns);
     RETURN_IF_ERROR(emit_sample_fragment(stream, location_ids, location_count, values, context, end_timestamp_ns));
@@ -903,8 +918,7 @@ static VALUE native_reset_after_fork(DDTRACE_UNUSED VALUE klass, VALUE serialize
   state->status = SERIALIZER_EMPTY;
   release_preparation_metadata(state);
   verstable_serializer_thread_contexts_map_clear(&state->thread_contexts);
-  miteruby_allocator_free(state->interned_events_queue);
-  state->interned_events_queue = NULL;
+  release_batch(state);
   reset_compressed_buffer(state);
   state->start_time_ns = system_epoch_time_now_ns();
   state->finish_time_ns = state->start_time_ns;

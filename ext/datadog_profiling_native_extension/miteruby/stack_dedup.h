@@ -2,6 +2,7 @@
 
 #include <ruby.h>
 
+#include "consumer.h"
 #include "event.h"
 #include "interned_events_queue.h"
 
@@ -26,7 +27,9 @@ typedef struct __attribute__((packed)) {
 // __extension__ suppresses the warning for this declaration so we can keep the IDs inline.
 __extension__ typedef struct {
   miteruby_event_header_t header;
-  value_thread_t thread;
+  miteruby_thread_id_t thread_id;
+  // Keeps stack IDs at a 40-byte offset, as when this held the thread VALUE; free for future fields.
+  uint8_t unused[6];
   miteruby_stack_dedup_id_t stack_id;
   miteruby_stored_stack_t stack;
 } miteruby_event_deduped_sample_t;

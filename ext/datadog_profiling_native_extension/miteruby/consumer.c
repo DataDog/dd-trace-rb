@@ -25,11 +25,16 @@
 // All 1,048,575 array entries fit in 2,097,152 set buckets; 4-byte IDs plus metadata need just over 12 MiB.
 #define INTERNED_LOCATIONS_INDEX_MAX_SIZE MiB_AS_BYTES(13)
 #define INTERNED_LOCATIONS_ARRAY_CAPACITY UINT20_MAX // ~4 MiB total
+// All 8,192 array entries fit in 16,384 set buckets; 2-byte IDs plus metadata need just over 64 KiB.
+#define INTERNED_THREADS_INDEX_MAX_SIZE KiB_AS_BYTES(100)
+#define INTERNED_THREADS_ARRAY_CAPACITY 8192 // 64 KiB total
 
 static uint64_t function_hash(miteruby_function_t function);
 static bool function_equal(miteruby_function_t left, miteruby_function_t right);
 static uint64_t location_hash(miteruby_location_t location);
 static bool location_equal(miteruby_location_t left, miteruby_location_t right);
+static uint64_t thread_hash(VALUE thread);
+static bool thread_equal(VALUE left, VALUE right);
 
 #define INTERNING_SET_NAME interned_functions_set
 #define INTERNING_SET_ELEMENT_TY miteruby_function_t
@@ -55,6 +60,18 @@ static bool location_equal(miteruby_location_t left, miteruby_location_t right);
 #define INTERNING_SET_INDEX_ALLOC_NAME "interned_locations.index"
 #include "interning_set.h"
 
+#define INTERNING_SET_NAME interned_threads_set
+#define INTERNING_SET_ELEMENT_TY VALUE
+#define INTERNING_SET_ARRAY_TY miteruby_interned_threads_array_t
+#define INTERNING_SET_ID_TY miteruby_thread_id_t
+#define INTERNING_SET_ID_FROM_INDEX(index) ((miteruby_thread_id_t) {.value = (uint16_t) (index)})
+#define INTERNING_SET_ID_TO_INDEX(id) ((id).value)
+#define INTERNING_SET_HASH_FN thread_hash
+#define INTERNING_SET_CMPR_FN thread_equal
+#define INTERNING_SET_INDEX_MAX_SIZE INTERNED_THREADS_INDEX_MAX_SIZE
+#define INTERNING_SET_INDEX_ALLOC_NAME "interned_threads.index"
+#include "interning_set.h"
+
 #define INTERNED_EVENTS_QUEUE_MAX_SIZE MiB_AS_BYTES(16)
 _Static_assert(INTERNED_EVENTS_QUEUE_MAX_SIZE <= UINT32_MAX, "Stack offsets must fit in uint32_t");
 
@@ -64,8 +81,8 @@ typedef struct {
   // Filled by the SIGPROF handler and drained by the consume loop; has its own synchronization. Lives as long as the
   // process, and protects the references in its events from GC until the consumer reads past them.
   miteruby_raw_events_queue_t *raw_events_queue;
-  // Threads of the batch's samples, marked and pinned by consumer_mark; moved to the serializer on handoff.
-  verstable_interned_threads_set interned_threads;
+  // Threads of the batch's samples, marked and pinned by consumer_mark; deduped samples store these IDs.
+  interned_threads_set interned_threads;
   // <cme, iseq> pairs of the batch's stacks, marked and pinned by consumer_mark; IDs are referenced by interned_locations.
   interned_functions_set interned_functions;
   // (function ID, bytecode position) pairs; deduped stacks in interned_events_queue store these IDs, delta-encoded.
@@ -109,6 +126,7 @@ typedef struct {
   miteruby_interned_events_queue_t *new_queue;
   miteruby_function_t *new_functions;
   miteruby_location_t *new_locations;
+  VALUE *new_threads;
 } batch_handoff_args;
 
 static VALUE consume_loop_body(VALUE args);
@@ -135,6 +153,14 @@ static uint64_t location_hash(miteruby_location_t location) {
 
 static bool location_equal(miteruby_location_t left, miteruby_location_t right) {
   return left.function_id.value == right.function_id.value && left.bytecode_pos.value == right.bytecode_pos.value;
+}
+
+static uint64_t thread_hash(VALUE thread) {
+  return vt_hash_integer(thread);
+}
+
+static bool thread_equal(VALUE left, VALUE right) {
+  return left == right;
 }
 
 #define INTERNED_EVENTS_QUEUE_ALLOC_SIZE (offsetof(miteruby_interned_events_queue_t, data) + INTERNED_EVENTS_QUEUE_MAX_SIZE)
@@ -166,20 +192,14 @@ static void consumer_mark(void *data) {
   // (Holding the consumer mutex while blocking production is safe: publishers never acquire it, and queue marking
   // masks SIGPROF before taking the producer lock.)
   //
-  // Every VALUE held by the consumer is protected by the queue, thread set, or function array; other buffers hold copies.
+  // Every VALUE held by the consumer is protected by the queue, or the thread or function arrays; other buffers hold copies.
   miteruby_raw_events_queue_mark(state->raw_events_queue);
 
-  // Use rb_gc_mark, not rb_gc_mark_movable: references held elsewhere are neither marked nor updated there,
-  // so these objects must stay pinned at their current addresses.
-
-  // Mark the verstable_interned_threads_set
-  for (
-    verstable_interned_threads_set_itr itr = verstable_interned_threads_set_first(&state->interned_threads);
-    !verstable_interned_threads_set_is_end(itr);
-    itr = verstable_interned_threads_set_next(itr)
-  ) {
-    rb_gc_mark(itr.data->key);
-  }
+  // Mark with pinning functions, not rb_gc_mark_movable: references held elsewhere are neither marked nor updated
+  // there, so these objects must stay pinned at their current addresses.
+  //
+  // Like for interned_functions below, only entries[0..count) are owned by the set, see interning_set.h.
+  miteruby_mark_threads(&state->interned_threads.array);
 
   // Mark the interned_functions array
   //
@@ -206,7 +226,8 @@ static size_t consumer_size(const void *data) {
 
   size_t size = sizeof(miteruby_consumer_state_t) + sizeof(miteruby_raw_events_queue_t) +
     miteruby_allocator_alloc_size(state->interned_events_queue) +
-    miteruby_allocator_alloc_size(state->interned_threads.buckets) +
+    miteruby_allocator_alloc_size(state->interned_threads.index.buckets) +
+    miteruby_allocator_alloc_size(state->interned_threads.array.entries) +
     miteruby_allocator_alloc_size(state->interned_functions.index.buckets) +
     miteruby_allocator_alloc_size(state->interned_functions.array.entries) +
     miteruby_allocator_alloc_size(state->interned_locations.index.buckets) +
@@ -231,7 +252,7 @@ void miteruby_consumer_stats(VALUE stats_as_hash) {
   mutex_lock(&consumer_state.mutex);
   size_t allocator_currently_allocated_bytes_stat = miteruby_allocator_currently_allocated_bytes_stat();
   size_t interned_events_used_size = consumer_state.interned_events_queue != NULL ? consumer_state.interned_events_queue->pos : 0;
-  size_t interned_threads_entries = verstable_interned_threads_set_size(&consumer_state.interned_threads);
+  size_t interned_threads_entries = consumer_state.interned_threads.array.count;
   size_t interned_functions_entries = consumer_state.interned_functions.array.count;
   size_t interned_locations_entries = consumer_state.interned_locations.array.count;
   miteruby_stack_dedup_stats_t stack_dedup = miteruby_stack_dedup_stats();
@@ -258,7 +279,7 @@ miteruby_raw_events_queue_t *miteruby_consumer_init(void) {
   }
 
   consumer_state.raw_events_queue = raw_events_queue;
-  verstable_interned_threads_set_init(&consumer_state.interned_threads);
+  interned_threads_set_init(&consumer_state.interned_threads);
   interned_functions_set_init(&consumer_state.interned_functions);
   interned_locations_set_init(&consumer_state.interned_locations);
 
@@ -304,12 +325,28 @@ void miteruby_consumer_reset(void) {
     rb_raise(rb_eRuntimeError, "Failed to allocate miteruby.interned_locations.array");
   }
 
+  VALUE *new_threads = miteruby_allocator_alloc(INTERNED_THREADS_ARRAY_CAPACITY * sizeof(VALUE), "interned_threads.array");
+  if (new_threads == NULL) {
+    miteruby_allocator_free(new_locations);
+    miteruby_allocator_free(new_entries);
+    miteruby_allocator_free(new_queue);
+    mutex_unlock(&consumer_state.mutex);
+    rb_raise(rb_eRuntimeError, "Failed to allocate miteruby.interned_threads.array");
+  }
+
   miteruby_allocator_free(consumer_state.interned_events_queue);
   consumer_state.interned_events_queue = new_queue;
 
-  verstable_interned_threads_set_clear(&consumer_state.interned_threads);
+  interned_threads_set_clear(&consumer_state.interned_threads);
   interned_functions_set_clear(&consumer_state.interned_functions);
   interned_locations_set_clear(&consumer_state.interned_locations);
+
+  miteruby_allocator_free(consumer_state.interned_threads.array.entries);
+  consumer_state.interned_threads.array = (miteruby_interned_threads_array_t) {
+    .entries = new_threads,
+    .count = 0,
+    .capacity = INTERNED_THREADS_ARRAY_CAPACITY,
+  };
 
   miteruby_allocator_free(consumer_state.interned_functions.array.entries);
   consumer_state.interned_functions.array = (miteruby_interned_functions_array_t) {
@@ -421,11 +458,13 @@ static VALUE handoff_batch_locked(VALUE args_pointer) {
   if (args->new_functions == NULL) rb_raise(rb_eRuntimeError, "Failed to allocate miteruby.interned_functions.array");
   args->new_locations = miteruby_allocator_alloc(INTERNED_LOCATIONS_ARRAY_CAPACITY * sizeof(miteruby_location_t), "interned_locations.array");
   if (args->new_locations == NULL) rb_raise(rb_eRuntimeError, "Failed to allocate miteruby.interned_locations.array");
+  args->new_threads = miteruby_allocator_alloc(INTERNED_THREADS_ARRAY_CAPACITY * sizeof(VALUE), "interned_threads.array");
+  if (args->new_threads == NULL) rb_raise(rb_eRuntimeError, "Failed to allocate miteruby.interned_threads.array");
 
   // Transfer GC ownership before any Ruby call can observe the detached references.
   miteruby_serializer_raise_if_failed(serializer_step1_serialize_with_gvl_with_consumer_lock(
     args->serializer, consumer_state.interned_events_queue,
-    &consumer_state.interned_functions.array, &consumer_state.interned_locations.array, &consumer_state.interned_threads
+    &consumer_state.interned_functions.array, &consumer_state.interned_locations.array, &consumer_state.interned_threads.array
   ));
   consumer_state.interned_events_queue = args->new_queue;
   args->new_queue = NULL;
@@ -437,6 +476,10 @@ static VALUE handoff_batch_locked(VALUE args_pointer) {
     .entries = args->new_locations, .capacity = INTERNED_LOCATIONS_ARRAY_CAPACITY,
   };
   args->new_locations = NULL;
+  consumer_state.interned_threads.array = (miteruby_interned_threads_array_t) {
+    .entries = args->new_threads, .capacity = INTERNED_THREADS_ARRAY_CAPACITY,
+  };
+  args->new_threads = NULL;
 
   return Qnil;
 }
@@ -448,19 +491,23 @@ static VALUE handoff_batch_ensure(VALUE args_pointer) {
   miteruby_allocator_free(args->new_queue);
   miteruby_allocator_free(args->new_functions);
   miteruby_allocator_free(args->new_locations);
+  miteruby_allocator_free(args->new_threads);
   return Qnil;
 }
 
 static void reset_serialization_metadata(void) {
   // After a successful handoff this is the new, empty queue; after a failed one, this discards the batch.
   if (consumer_state.interned_events_queue != NULL) consumer_state.interned_events_queue->pos = 0;
-  verstable_interned_threads_set_clear(&consumer_state.interned_threads);
+  interned_threads_set_clear(&consumer_state.interned_threads);
   interned_functions_set_clear(&consumer_state.interned_functions);
   interned_locations_set_clear(&consumer_state.interned_locations);
 }
 
-static bool retain_thread(VALUE thread) {
-  return !verstable_interned_threads_set_is_end(verstable_interned_threads_set_get_or_insert(&consumer_state.interned_threads, thread));
+static miteruby_consumer_exit_reason_t retain_thread(VALUE thread, miteruby_thread_id_t *id) {
+  if (interned_threads_set_intern(&consumer_state.interned_threads, thread, id) == MITERUBY_INTERNING_SET_FULL) {
+    return MITERUBY_CONSUMER_INTERNED_THREADS_FULL;
+  }
+  return MITERUBY_CONSUMER_OK;
 }
 
 static miteruby_consumer_exit_reason_t retain_function(miteruby_function_t function, miteruby_function_id_t *id, bool *known_function) {
@@ -496,9 +543,9 @@ static miteruby_consumer_exit_reason_t buffer_event(const miteruby_event_header_
   bool new_stack = result.ok.reserved;
 
   // Retain references before the next queue read releases the record's GC protection.
-  if (!retain_thread(event->thread.value)) {
-    return MITERUBY_CONSUMER_INTERNED_THREADS_FULL;
-  }
+  miteruby_thread_id_t thread_id;
+  miteruby_consumer_exit_reason_t thread_reason = retain_thread(event->thread.value, &thread_id);
+  if (thread_reason != MITERUBY_CONSUMER_OK) return thread_reason;
 
   if (new_stack) {
     miteruby_stack_t stack = result.ok.stack;
@@ -526,7 +573,7 @@ static miteruby_consumer_exit_reason_t buffer_event(const miteruby_event_header_
   miteruby_event_deduped_sample_t *deduped = miteruby_deduped_event_at(queue, queue->pos);
   uint16_t size_bytes = deduped->header.size_bytes;
   deduped->header = *header;
-  deduped->thread = event->thread;
+  deduped->thread_id = thread_id;
   deduped->stack_id = result.ok.id;
   deduped->header.size_bytes = size_bytes;
   queue->pos += size_bytes;

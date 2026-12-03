@@ -132,11 +132,13 @@ static size_t mapped_allocation_size(const void *allocation) {
 }
 
 static void assert_allocation_accounting(void) {
+  assert(consumer_state.interned_threads.array.count == interned_threads_set_index_size(&consumer_state.interned_threads.index));
   assert(consumer_state.interned_locations.array.count == interned_locations_set_index_size(&consumer_state.interned_locations.index));
   assert(consumer_state.interned_functions.array.count == interned_functions_set_index_size(&consumer_state.interned_functions.index));
   assert(miteruby_allocator_currently_allocated_bytes_stat() ==
     mapped_allocation_size(consumer_state.raw_events_queue) +
-    mapped_allocation_size(consumer_state.interned_threads.buckets) +
+    mapped_allocation_size(consumer_state.interned_threads.index.buckets) +
+    mapped_allocation_size(consumer_state.interned_threads.array.entries) +
     mapped_allocation_size(consumer_state.interned_functions.index.buckets) +
     mapped_allocation_size(consumer_state.interned_functions.array.entries) +
     mapped_allocation_size(consumer_state.interned_locations.index.buckets) +
@@ -145,7 +147,8 @@ static void assert_allocation_accounting(void) {
     mapped_allocation_size(consumer_state.interned_events_queue));
   assert(consumer_size(&consumer_state) == sizeof(consumer_state) + sizeof(stack_dedup_state.unique_stacks) +
     miteruby_allocator_alloc_size(consumer_state.raw_events_queue) +
-    miteruby_allocator_alloc_size(consumer_state.interned_threads.buckets) +
+    miteruby_allocator_alloc_size(consumer_state.interned_threads.index.buckets) +
+    miteruby_allocator_alloc_size(consumer_state.interned_threads.array.entries) +
     miteruby_allocator_alloc_size(consumer_state.interned_functions.index.buckets) +
     miteruby_allocator_alloc_size(consumer_state.interned_functions.array.entries) +
     miteruby_allocator_alloc_size(consumer_state.interned_locations.index.buckets) +
@@ -208,7 +211,7 @@ static void test_reset_failure(const char *allocation, const char *message) {
   size_t events_count = buffered_event_count();
   size_t capacity = consumer_state.interned_events_queue->capacity;
   size_t function_count = interned_functions_set_index_size(&consumer_state.interned_functions.index);
-  size_t threads_count = verstable_interned_threads_set_size(&consumer_state.interned_threads);
+  size_t threads_count = consumer_state.interned_threads.array.count;
   size_t stacks_count = verstable_unique_stacks_map_size(&stack_dedup_state.unique_stacks);
   size_t allocated_bytes = miteruby_allocator_currently_allocated_bytes_stat();
   assert(events_count > 0 && stacks_count > 0 && threads_count > 0 && function_count > 0);
@@ -226,7 +229,7 @@ static void test_reset_failure(const char *allocation, const char *message) {
   assert(array->entries[0].cme == storage.event.frames[0].cme && array->entries[0].iseq == storage.event.frames[0].iseq);
   assert(buffered_event_count() == 0);
   assert(consumer_state.interned_events_queue->capacity == capacity);
-  assert(verstable_interned_threads_set_size(&consumer_state.interned_threads) == threads_count);
+  assert(consumer_state.interned_threads.array.count == threads_count);
   assert(interned_functions_set_index_size(&consumer_state.interned_functions.index) == function_count);
   assert(consumer_state.interned_events_queue->pos == 0);
   assert(verstable_unique_stacks_map_size(&stack_dedup_state.unique_stacks) == 0);
@@ -250,7 +253,7 @@ static void test_reset_failure(const char *allocation, const char *message) {
   assert(buffered_event_count() == 0);
   assert(array->count == 0 && array->capacity == INTERNED_FUNCTIONS_ARRAY_CAPACITY);
   assert(verstable_unique_stacks_map_size(&stack_dedup_state.unique_stacks) == 0);
-  assert(verstable_interned_threads_set_size(&consumer_state.interned_threads) == 0);
+  assert(consumer_state.interned_threads.array.count == 0);
   assert(interned_functions_set_index_size(&consumer_state.interned_functions.index) == 0);
   assert_allocation_accounting();
 }
@@ -584,10 +587,10 @@ static void test_fixed_array_capacity(void) {
   storage.event.thread.value = Qtrue;
   size_t previous_events_count = buffered_event_count();
   size_t previous_function_count = interned_functions_set_index_size(&consumer_state.interned_functions.index);
-  size_t previous_threads_count = verstable_interned_threads_set_size(&consumer_state.interned_threads);
+  size_t previous_threads_count = consumer_state.interned_threads.array.count;
   assert(buffer_event(&storage.event.header) == MITERUBY_CONSUMER_INTERNED_EVENTS_QUEUE_FULL);
   assert(buffered_event_count() == previous_events_count);
-  assert(verstable_interned_threads_set_size(&consumer_state.interned_threads) == previous_threads_count);
+  assert(consumer_state.interned_threads.array.count == previous_threads_count);
   assert(interned_functions_set_index_size(&consumer_state.interned_functions.index) == previous_function_count);
   assert_allocation_accounting();
   assert_consumer_storage_full();
@@ -622,7 +625,7 @@ static void test_compact_events_and_reset(void) {
     assert(buffer_event(&event->header) == MITERUBY_CONSUMER_OK);
   }
   assert(verstable_unique_stacks_map_size(&stack_dedup_state.unique_stacks) == 1);
-  assert(verstable_interned_threads_set_size(&consumer_state.interned_threads) == 1);
+  assert(consumer_state.interned_threads.array.count == 1);
   assert(interned_functions_set_index_size(&consumer_state.interned_functions.index) == 1);
   assert(buffered_event_count() == capacity);
   assert(consumer_state.interned_events_queue->capacity == INTERNED_EVENTS_QUEUE_MAX_SIZE);
@@ -630,7 +633,7 @@ static void test_compact_events_and_reset(void) {
   assert(consumer_state.interned_locations.array.capacity == INTERNED_LOCATIONS_ARRAY_CAPACITY);
   assert(consumer_state.interned_locations.index.ctx == &consumer_state.interned_locations.array);
   assert(consumer_state.interned_events_queue == queue);
-  assert(miteruby_allocator_alloc_size(consumer_state.interned_threads.buckets) > 0);
+  assert(miteruby_allocator_alloc_size(consumer_state.interned_threads.index.buckets) > 0);
   assert_allocation_accounting();
   size_t allocated_bytes = miteruby_allocator_currently_allocated_bytes_stat();
   size_t stacks_pos = consumer_state.interned_events_queue->pos;
@@ -645,7 +648,7 @@ static void test_compact_events_and_reset(void) {
   assert(consumer_state.interned_events_queue == queue);
   assert(verstable_unique_stacks_map_size(&stack_dedup_state.unique_stacks) == 1);
   assert(consumer_state.interned_events_queue->pos == stacks_pos);
-  assert(verstable_interned_threads_set_size(&consumer_state.interned_threads) == 1);
+  assert(consumer_state.interned_threads.array.count == 1);
   assert(interned_functions_set_index_size(&consumer_state.interned_functions.index) == 1);
   assert(miteruby_allocator_currently_allocated_bytes_stat() == allocated_bytes);
   bytecode_positions_for(event)[0].value--;
@@ -660,14 +663,14 @@ static void test_compact_events_and_reset(void) {
     assert(deduped->header.stack_truncated == event->header.stack_truncated);
     assert(deduped->header.timestamp.ns == (long)(123 + i));
     assert(deduped->header.cpu_time.ns == 456);
-    assert(deduped->thread.value == Qnil && deduped->stack_id.offset == 0);
+    assert(deduped->thread_id.value == 0 && deduped->stack_id.offset == 0);
   }
 
   reset_stacks();
   event->thread.value = Qtrue;
   assert(buffer_event(&event->header) == MITERUBY_CONSUMER_OK);
   assert(verstable_unique_stacks_map_size(&stack_dedup_state.unique_stacks) == 1);
-  assert(verstable_interned_threads_set_size(&consumer_state.interned_threads) == 2);
+  assert(consumer_state.interned_threads.array.count == 2);
   assert(interned_functions_set_index_size(&consumer_state.interned_functions.index) == 1);
 
   miteruby_consumer_reset();
@@ -680,7 +683,7 @@ static void test_compact_events_and_reset(void) {
   assert(miteruby_allocator_alloc_size(consumer_state.interned_functions.array.entries) ==
     consumer_state.interned_functions.array.capacity * sizeof(miteruby_function_t));
   assert(verstable_unique_stacks_map_size(&stack_dedup_state.unique_stacks) == 0);
-  assert(verstable_interned_threads_set_size(&consumer_state.interned_threads) == 0);
+  assert(consumer_state.interned_threads.array.count == 0);
   assert(interned_functions_set_index_size(&consumer_state.interned_functions.index) == 0);
   assert(buffer_event(&event->header) == MITERUBY_CONSUMER_OK);
   assert(verstable_unique_stacks_map_size(&stack_dedup_state.unique_stacks) == 1);
@@ -840,14 +843,14 @@ static void test_function_bulk_marking(void) {
 
 static void test_retention_failure(bool fail_threads, size_t retained_objects, uint16_t frame_count) {
   miteruby_consumer_reset();
-  verstable_interned_threads_set_cleanup(&consumer_state.interned_threads);
+  interned_threads_set_index_cleanup(&consumer_state.interned_threads.index);
   interned_functions_set_index_cleanup(&consumer_state.interned_functions.index);
   sample_storage storage = {0};
   miteruby_event_stack_sample_t *event = &storage.event;
   event->thread.value = Qnil;
   assert(buffer_event(&event->header) == MITERUBY_CONSUMER_OK);
   if (fail_threads) {
-    for (size_t i = 0; i < retained_objects - 1; i++) assert(retain_thread(LONG2FIX(i)));
+    for (size_t i = 0; i < retained_objects - 1; i++) assert(retain_thread(LONG2FIX(i), &(miteruby_thread_id_t) {0}) == MITERUBY_CONSUMER_OK);
   } else {
     for (size_t i = 0; i < retained_objects; i++) {
       assert(retain_function((miteruby_function_t) {.cme = (const rb_callable_method_entry_t *)LONG2FIX(i)}, &(miteruby_function_id_t) {0}, &(bool) {0}) == MITERUBY_CONSUMER_OK);
@@ -860,16 +863,16 @@ static void test_retention_failure(bool fail_threads, size_t retained_objects, u
   event->frames[0].cme = (const rb_callable_method_entry_t *)&storage.words[14];
   event->frames[0].iseq = (const rb_iseq_t *)&storage.words[15];
   if (frame_count > 1) event->frames[1].cme = event->frames[0].cme;
-  failed_allocation_name = fail_threads ? "interned_threads" : "interned_functions.index";
+  failed_allocation_name = fail_threads ? "interned_threads.index" : "interned_functions.index";
   assert(buffer_event(&event->header) ==
     (fail_threads ? MITERUBY_CONSUMER_INTERNED_THREADS_FULL : MITERUBY_CONSUMER_INTERNED_FUNCTIONS_FULL));
   failed_allocation_name = NULL;
 
   assert(buffered_event_count() == 1);
-  assert(event_at(0)->thread.value == Qnil);
+  assert(event_at(0)->thread_id.value == 0);
   assert(verstable_unique_stacks_map_size(&stack_dedup_state.unique_stacks) == 1);
   assert(consumer_state.interned_events_queue->pos == stacks_pos);
-  assert(verstable_interned_threads_set_size(&consumer_state.interned_threads) == (fail_threads ? 7U : 2U));
+  assert(consumer_state.interned_threads.array.count == (fail_threads ? 7U : 2U));
   assert(interned_functions_set_index_size(&consumer_state.interned_functions.index) == (fail_threads ? 0U : 7U));
   assert_allocation_accounting();
   assert(assert_dedup(&(miteruby_event_stack_sample_t) {0}, false).offset == 0);
@@ -880,7 +883,9 @@ static void test_retention_failure(bool fail_threads, size_t retained_objects, u
   assert(buffer_event(&event->header) == MITERUBY_CONSUMER_OK);
   assert(buffered_event_count() == 2);
   assert(verstable_unique_stacks_map_size(&stack_dedup_state.unique_stacks) == (frame_count ? 2U : 1U));
-  assert(!verstable_interned_threads_set_is_end(verstable_interned_threads_set_get(&consumer_state.interned_threads, event->thread.value)));
+  miteruby_thread_id_t thread_id;
+  assert(interned_threads_set_find(&consumer_state.interned_threads, event->thread.value, &thread_id));
+  assert(event_at(1)->thread_id.value == thread_id.value);
   for (uint16_t i = 0; i < frame_count; i++) {
     assert_function_id(event->frames[i], (fail_threads ? 0 : retained_objects) + i);
     miteruby_stack_t stack = get_stack(event_at(1)->stack_id);
@@ -893,17 +898,21 @@ static void test_retention_failure(bool fail_threads, size_t retained_objects, u
 }
 
 static void test_interned_threads_capacity(void) {
-  size_t initial_size = miteruby_allocator_alloc_size(consumer_state.interned_threads.buckets);
+  size_t initial_size = miteruby_allocator_alloc_size(consumer_state.interned_threads.index.buckets);
   size_t count = 0;
-  size_t upper_bound = INTERNED_THREADS_MAX_SIZE / sizeof(VALUE);
-  while (count < upper_bound && retain_thread((VALUE)count)) count++;
-  assert(count > 1000 && count < upper_bound);
-  assert(miteruby_allocator_alloc_size(consumer_state.interned_threads.buckets) > initial_size);
-  assert(miteruby_allocator_alloc_size(consumer_state.interned_threads.buckets) <= INTERNED_THREADS_MAX_SIZE);
-  assert(verstable_interned_threads_set_size(&consumer_state.interned_threads) == count);
+  size_t upper_bound = INTERNED_THREADS_ARRAY_CAPACITY + 1;
+  while (count < upper_bound && retain_thread((VALUE)count, &(miteruby_thread_id_t) {0}) == MITERUBY_CONSUMER_OK) count++;
+  assert(count == INTERNED_THREADS_ARRAY_CAPACITY);
+  assert(miteruby_allocator_alloc_size(consumer_state.interned_threads.index.buckets) > initial_size);
+  assert(miteruby_allocator_alloc_size(consumer_state.interned_threads.index.buckets) <= INTERNED_THREADS_INDEX_MAX_SIZE);
+  assert(consumer_state.interned_threads.array.count == count);
   assert_allocation_accounting();
   size_t allocated_bytes = miteruby_allocator_currently_allocated_bytes_stat();
-  for (size_t i = 0; i < count; i++) assert(retain_thread((VALUE)i));
+  for (size_t i = 0; i < count; i++) {
+    miteruby_thread_id_t id = {.value = 123};
+    assert(retain_thread((VALUE)i, &id) == MITERUBY_CONSUMER_INTERNED_THREADS_FULL);
+    assert(id.value == 123);
+  }
   assert(miteruby_allocator_currently_allocated_bytes_stat() == allocated_bytes);
 }
 
@@ -1004,7 +1013,7 @@ static void test_invalid_function(void) {
   assert(verstable_unique_stacks_map_size(&stack_dedup_state.unique_stacks) == 0);
   assert(interned_functions_set_index_size(&consumer_state.interned_functions.index) == 1);
   assert_function_id(storage.event.frames[0], 0);
-  assert(verstable_interned_threads_set_size(&consumer_state.interned_threads) == 1);
+  assert(consumer_state.interned_threads.array.count == 1);
   assert(buffered_event_count() == 0);
 
   storage.event.frames[1].cme = (const rb_callable_method_entry_t *)&storage.words[15];
@@ -1226,7 +1235,8 @@ int main(int argc, char **argv) {
   test_reset_failure("interned_events_queue", "Failed to allocate miteruby.interned_events_queue");
   test_reset_failure("interned_functions.array", "Failed to allocate miteruby.interned_functions.array");
   test_reset_failure("interned_locations.array", "Failed to allocate miteruby.interned_locations.array");
-  assert_allocator_limit(interned_threads_calloc, miteruby_allocator_free_sized, INTERNED_THREADS_MAX_SIZE);
+  test_reset_failure("interned_threads.array", "Failed to allocate miteruby.interned_threads.array");
+  assert_allocator_limit(interned_threads_set_index_alloc, miteruby_allocator_free_sized, INTERNED_THREADS_INDEX_MAX_SIZE);
   assert_allocator_limit(interned_functions_set_index_alloc, miteruby_allocator_free_sized, INTERNED_FUNCTIONS_INDEX_MAX_SIZE);
   assert_allocator_limit(interned_locations_set_index_alloc, miteruby_allocator_free_sized, INTERNED_LOCATIONS_INDEX_MAX_SIZE);
   assert_allocator_limit(unique_stacks_calloc, miteruby_allocator_free_sized, UNIQUE_STACKS_MAP_MAX_SIZE);
@@ -1238,17 +1248,20 @@ int main(int argc, char **argv) {
   assert(buffered_event_count() == 0);
   assert(consumer_state.interned_events_queue->pos == 0);
   test_interned_threads_capacity();
+  // A full threads array rejects every thread, so start the function capacity test from an empty one.
+  miteruby_consumer_reset();
   test_function_capacity();
   verstable_unique_stacks_map_cleanup(&stack_dedup_state.unique_stacks);
-  verstable_interned_threads_set_cleanup(&consumer_state.interned_threads);
+  interned_threads_set_index_cleanup(&consumer_state.interned_threads.index);
   interned_functions_set_index_cleanup(&consumer_state.interned_functions.index);
   interned_locations_set_index_cleanup(&consumer_state.interned_locations.index);
   assert(miteruby_allocator_alloc_size(stack_dedup_state.unique_stacks.buckets) == 0);
-  assert(miteruby_allocator_alloc_size(consumer_state.interned_threads.buckets) == 0);
+  assert(miteruby_allocator_alloc_size(consumer_state.interned_threads.index.buckets) == 0);
   assert(miteruby_allocator_alloc_size(consumer_state.interned_functions.index.buckets) == 0);
   miteruby_allocator_free(consumer_state.interned_events_queue);
   miteruby_allocator_free(consumer_state.interned_functions.array.entries);
   miteruby_allocator_free(consumer_state.interned_locations.array.entries);
+  miteruby_allocator_free(consumer_state.interned_threads.array.entries);
   miteruby_raw_events_queue_destroy(consumer_state.raw_events_queue);
   miteruby_allocator_free(consumer_state.raw_events_queue);
   assert(miteruby_allocator_currently_allocated_bytes_stat() == 0);

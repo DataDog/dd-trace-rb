@@ -16,6 +16,17 @@ typedef struct {
   uint20_t value;
 } miteruby_location_id_t;
 
+// Index of an interned thread in the consumer's thread array.
+typedef struct {
+  uint16_t value;
+} miteruby_thread_id_t;
+
+typedef struct {
+  VALUE *entries;
+  size_t count;
+  size_t capacity;
+} miteruby_interned_threads_array_t;
+
 typedef struct {
   miteruby_function_t *entries;
   size_t count;
@@ -36,6 +47,11 @@ typedef struct {
 _Static_assert(sizeof(miteruby_function_id_t) == 2, "miteruby_function_id_t must be 2 bytes");
 _Static_assert(sizeof(miteruby_location_id_t) == 4, "miteruby_location_id_t must be 4 bytes");
 _Static_assert(sizeof(miteruby_location_t) == 4, "miteruby_location_t must be 4 bytes");
+_Static_assert(sizeof(miteruby_thread_id_t) == 2, "miteruby_thread_id_t must be 2 bytes");
+
+static inline void miteruby_mark_threads(const miteruby_interned_threads_array_t *threads) {
+  if (threads->count > 0) rb_gc_mark_locations(threads->entries, threads->entries + threads->count);
+}
 
 miteruby_raw_events_queue_t *miteruby_consumer_init(void);
 void miteruby_consumer_reset(void);

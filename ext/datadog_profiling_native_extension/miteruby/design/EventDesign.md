@@ -146,7 +146,8 @@ typedef struct __attribute__((packed)) {
 
 typedef struct {
   miteruby_event_header_t header;
-  value_thread_t thread;
+  miteruby_thread_id_t thread_id;
+  uint8_t unused[6];
   miteruby_stack_dedup_id_t stack_id;
   miteruby_stored_stack_t stack;
 } miteruby_event_deduped_sample_t;
@@ -154,6 +155,8 @@ typedef struct {
 
 - Consumer-only format, stored in `interned_events_queue`; producers still publish inline stack samples.
 - Frame count, truncation status, timestamps, CPU time, and thread are preserved for each sample.
+  The thread is stored as its index in the batch's interned threads array, which the serializer uses to find the
+  thread's context without a hash lookup.
 - A new stack stores its frame count, encoded length, and delta-encoded location IDs inline at the end of the sample.
   (The compressed deltas encoding starts from a previous ID of 0 for each stack).
 - A known stack stores its `stack_id` with a zeroed inline stack header and no encoded IDs.
@@ -167,9 +170,9 @@ typedef struct {
 ## Export ownership and GC lifetime
 
 - Under the GVL and consumer mutex, preparation clears the consumer's write position and lookup sets, allocates a fresh
-  queue, and transfers ownership of the previous queue to the serializer. The function/location arrays and thread set remain
+  queue, and transfers ownership of the previous queue to the serializer. The function/location/thread arrays remain
   available while the serializer resolves Ruby metadata and emits the strings and locations that depend on it.
-- The preparation ensure handler clears the thread set and array counts and releases the mutex on both success and failure.
+- The preparation ensure handler clears the lookup sets and array counts and releases the mutex on both success and failure.
   Failed preparation discards the batch; it does not restore it for retry. If ownership was transferred, the serializer
   retains responsibility for freeing the queue, including after an exception.
 - On success, the serializer finishes emission and compression without the GVL while the consumer fills its new queue.
