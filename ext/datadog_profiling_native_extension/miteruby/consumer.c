@@ -20,11 +20,11 @@
 #include <ruby/thread.h>
 
 // All 65,535 array entries fit in 131,072 set buckets; 2-byte IDs plus metadata need just over 512 KiB.
-#define MARK_FUNCTION_MAX_SIZE MiB_AS_BYTES(1)
-#define MARK_FUNCTION_ARRAY_CAPACITY UINT16_MAX // ~1 MiB total
+#define INTERNED_FUNCTIONS_INDEX_MAX_SIZE MiB_AS_BYTES(1)
+#define INTERNED_FUNCTIONS_ARRAY_CAPACITY UINT16_MAX // ~1 MiB total
 // All 1,048,575 array entries fit in 2,097,152 set buckets; 4-byte IDs plus metadata need just over 12 MiB.
-#define LOCATION_SET_MAX_SIZE MiB_AS_BYTES(13)
-#define LOCATION_ARRAY_CAPACITY UINT20_MAX // ~4 MiB total
+#define INTERNED_LOCATIONS_INDEX_MAX_SIZE MiB_AS_BYTES(13)
+#define INTERNED_LOCATIONS_ARRAY_CAPACITY UINT20_MAX // ~4 MiB total
 
 static uint64_t function_hash(miteruby_function_t function);
 static bool function_equal(miteruby_function_t left, miteruby_function_t right);
@@ -39,7 +39,7 @@ static bool location_equal(miteruby_location_t left, miteruby_location_t right);
 #define INTERNING_SET_ID_TO_INDEX(id) ((id).value)
 #define INTERNING_SET_HASH_FN function_hash
 #define INTERNING_SET_CMPR_FN function_equal
-#define INTERNING_SET_INDEX_MAX_SIZE MARK_FUNCTION_MAX_SIZE
+#define INTERNING_SET_INDEX_MAX_SIZE INTERNED_FUNCTIONS_INDEX_MAX_SIZE
 #define INTERNING_SET_INDEX_ALLOC_NAME "interned_functions.index"
 #include "interning_set.h"
 
@@ -51,7 +51,7 @@ static bool location_equal(miteruby_location_t left, miteruby_location_t right);
 #define INTERNING_SET_ID_TO_INDEX(id) ((id).value.value)
 #define INTERNING_SET_HASH_FN location_hash
 #define INTERNING_SET_CMPR_FN location_equal
-#define INTERNING_SET_INDEX_MAX_SIZE LOCATION_SET_MAX_SIZE
+#define INTERNING_SET_INDEX_MAX_SIZE INTERNED_LOCATIONS_INDEX_MAX_SIZE
 #define INTERNING_SET_INDEX_ALLOC_NAME "interned_locations.index"
 #include "interning_set.h"
 
@@ -98,9 +98,9 @@ typedef enum {
   MITERUBY_CONSUMER_RAW_EVENTS_QUEUE_INTERNAL_ERROR,
   MITERUBY_CONSUMER_DEDUP_STORAGE_FULL,
   MITERUBY_CONSUMER_INTERNED_EVENTS_QUEUE_FULL,
-  MITERUBY_CONSUMER_MARK_THREADS_FULL,
-  MITERUBY_CONSUMER_MARK_FUNCTION_FULL,
-  MITERUBY_CONSUMER_LOCATION_STORAGE_FULL,
+  MITERUBY_CONSUMER_INTERNED_THREADS_FULL,
+  MITERUBY_CONSUMER_INTERNED_FUNCTIONS_FULL,
+  MITERUBY_CONSUMER_INTERNED_LOCATIONS_FULL,
   MITERUBY_CONSUMER_INVALID_FUNCTION,
 } miteruby_consumer_exit_reason_t;
 
@@ -231,20 +231,20 @@ void miteruby_consumer_stats(VALUE stats_as_hash) {
   mutex_lock(&consumer_state.mutex);
   size_t allocator_currently_allocated_bytes_stat = miteruby_allocator_currently_allocated_bytes_stat();
   size_t interned_events_used_size = consumer_state.interned_events_queue != NULL ? consumer_state.interned_events_queue->pos : 0;
-  size_t mark_threads_entries = verstable_interned_threads_set_size(&consumer_state.interned_threads);
-  size_t mark_function_entries = consumer_state.interned_functions.array.count;
-  size_t location_entries = consumer_state.interned_locations.array.count;
+  size_t interned_threads_entries = verstable_interned_threads_set_size(&consumer_state.interned_threads);
+  size_t interned_functions_entries = consumer_state.interned_functions.array.count;
+  size_t interned_locations_entries = consumer_state.interned_locations.array.count;
   miteruby_stack_dedup_stats_t stack_dedup = miteruby_stack_dedup_stats();
   mutex_unlock(&consumer_state.mutex);
 
   VALUE arguments[] = {
     ID2SYM(rb_intern("miteruby_allocator_currently_allocated_bytes_stat")), SIZET2NUM(allocator_currently_allocated_bytes_stat),
     ID2SYM(rb_intern("miteruby_interned_events_queue_used_size_bytes")), SIZET2NUM(interned_events_used_size),
-    ID2SYM(rb_intern("miteruby_mark_threads_entries")), SIZET2NUM(mark_threads_entries),
-    ID2SYM(rb_intern("miteruby_mark_function_array_entries")), SIZET2NUM(mark_function_entries),
-    ID2SYM(rb_intern("miteruby_mark_function_entries")), SIZET2NUM(mark_function_entries),
-    ID2SYM(rb_intern("miteruby_location_array_entries")), SIZET2NUM(location_entries),
-    ID2SYM(rb_intern("miteruby_location_set_entries")), SIZET2NUM(location_entries),
+    ID2SYM(rb_intern("miteruby_interned_threads_entries")), SIZET2NUM(interned_threads_entries),
+    ID2SYM(rb_intern("miteruby_interned_functions_array_entries")), SIZET2NUM(interned_functions_entries),
+    ID2SYM(rb_intern("miteruby_interned_functions_index_entries")), SIZET2NUM(interned_functions_entries),
+    ID2SYM(rb_intern("miteruby_interned_locations_array_entries")), SIZET2NUM(interned_locations_entries),
+    ID2SYM(rb_intern("miteruby_interned_locations_index_entries")), SIZET2NUM(interned_locations_entries),
     ID2SYM(rb_intern("miteruby_unique_stacks_map_entries")), SIZET2NUM(stack_dedup.map_entries),
   };
   rb_hash_bulk_insert(VALUE_COUNT(arguments), arguments, stats_as_hash);
@@ -288,7 +288,7 @@ void miteruby_consumer_reset(void) {
   }
 
   miteruby_function_t *new_entries = miteruby_allocator_alloc(
-    MARK_FUNCTION_ARRAY_CAPACITY * sizeof(miteruby_function_t), "interned_functions.array"
+    INTERNED_FUNCTIONS_ARRAY_CAPACITY * sizeof(miteruby_function_t), "interned_functions.array"
   );
   if (new_entries == NULL) {
     miteruby_allocator_free(new_queue);
@@ -297,7 +297,7 @@ void miteruby_consumer_reset(void) {
   }
 
   miteruby_location_t *new_locations = miteruby_allocator_alloc(
-    LOCATION_ARRAY_CAPACITY * sizeof(miteruby_location_t), "interned_locations.array"
+    INTERNED_LOCATIONS_ARRAY_CAPACITY * sizeof(miteruby_location_t), "interned_locations.array"
   );
   if (new_locations == NULL) {
     miteruby_allocator_free(new_entries);
@@ -317,14 +317,14 @@ void miteruby_consumer_reset(void) {
   consumer_state.interned_functions.array = (miteruby_interned_functions_array_t) {
     .entries = new_entries,
     .count = 0,
-    .capacity = MARK_FUNCTION_ARRAY_CAPACITY,
+    .capacity = INTERNED_FUNCTIONS_ARRAY_CAPACITY,
   };
 
   miteruby_allocator_free(consumer_state.interned_locations.array.entries);
   consumer_state.interned_locations.array = (miteruby_interned_locations_array_t) {
     .entries = new_locations,
     .count = 0,
-    .capacity = LOCATION_ARRAY_CAPACITY,
+    .capacity = INTERNED_LOCATIONS_ARRAY_CAPACITY,
   };
 
   mutex_unlock(&consumer_state.mutex);
@@ -348,9 +348,9 @@ static VALUE consume_loop_body(VALUE args_ptr) {
   if (reason == MITERUBY_CONSUMER_RAW_EVENTS_QUEUE_INTERNAL_ERROR) rb_raise(rb_eRuntimeError, "Miteruby raw events queue internal error");
   if (reason == MITERUBY_CONSUMER_DEDUP_STORAGE_FULL) rb_raise(rb_eRuntimeError, "Miteruby stack dedup storage is full");
   if (reason == MITERUBY_CONSUMER_INTERNED_EVENTS_QUEUE_FULL) rb_raise(rb_eRuntimeError, "Miteruby interned events queue is full");
-  if (reason == MITERUBY_CONSUMER_MARK_THREADS_FULL) rb_raise(rb_eRuntimeError, "Miteruby interned_threads set is full");
-  if (reason == MITERUBY_CONSUMER_MARK_FUNCTION_FULL) rb_raise(rb_eRuntimeError, "Miteruby interned_functions storage is full");
-  if (reason == MITERUBY_CONSUMER_LOCATION_STORAGE_FULL) rb_raise(rb_eRuntimeError, "Miteruby interned_locations storage is full");
+  if (reason == MITERUBY_CONSUMER_INTERNED_THREADS_FULL) rb_raise(rb_eRuntimeError, "Miteruby interned_threads set is full");
+  if (reason == MITERUBY_CONSUMER_INTERNED_FUNCTIONS_FULL) rb_raise(rb_eRuntimeError, "Miteruby interned_functions storage is full");
+  if (reason == MITERUBY_CONSUMER_INTERNED_LOCATIONS_FULL) rb_raise(rb_eRuntimeError, "Miteruby interned_locations storage is full");
 
   if (reason == MITERUBY_CONSUMER_INVALID_FUNCTION) rb_raise(rb_eRuntimeError, "Miteruby invalid function: both CME and ISEQ are NULL");
 
@@ -419,9 +419,9 @@ static VALUE handoff_batch_locked(VALUE args_pointer) {
 
   args->new_queue = interned_events_queue_alloc();
   if (args->new_queue == NULL) rb_raise(rb_eRuntimeError, "Failed to allocate miteruby.interned_events_queue");
-  args->new_functions = miteruby_allocator_alloc(MARK_FUNCTION_ARRAY_CAPACITY * sizeof(miteruby_function_t), "interned_functions.array");
+  args->new_functions = miteruby_allocator_alloc(INTERNED_FUNCTIONS_ARRAY_CAPACITY * sizeof(miteruby_function_t), "interned_functions.array");
   if (args->new_functions == NULL) rb_raise(rb_eRuntimeError, "Failed to allocate miteruby.interned_functions.array");
-  args->new_locations = miteruby_allocator_alloc(LOCATION_ARRAY_CAPACITY * sizeof(miteruby_location_t), "interned_locations.array");
+  args->new_locations = miteruby_allocator_alloc(INTERNED_LOCATIONS_ARRAY_CAPACITY * sizeof(miteruby_location_t), "interned_locations.array");
   if (args->new_locations == NULL) rb_raise(rb_eRuntimeError, "Failed to allocate miteruby.interned_locations.array");
 
   // Transfer GC ownership before any Ruby call can observe the detached references.
@@ -432,11 +432,11 @@ static VALUE handoff_batch_locked(VALUE args_pointer) {
   consumer_state.interned_events_queue = args->new_queue;
   args->new_queue = NULL;
   consumer_state.interned_functions.array = (miteruby_interned_functions_array_t) {
-    .entries = args->new_functions, .capacity = MARK_FUNCTION_ARRAY_CAPACITY,
+    .entries = args->new_functions, .capacity = INTERNED_FUNCTIONS_ARRAY_CAPACITY,
   };
   args->new_functions = NULL;
   consumer_state.interned_locations.array = (miteruby_interned_locations_array_t) {
-    .entries = args->new_locations, .capacity = LOCATION_ARRAY_CAPACITY,
+    .entries = args->new_locations, .capacity = INTERNED_LOCATIONS_ARRAY_CAPACITY,
   };
   args->new_locations = NULL;
 
@@ -469,14 +469,14 @@ static miteruby_consumer_exit_reason_t retain_function(miteruby_function_t funct
   if (function.cme == NULL && function.iseq == NULL) return MITERUBY_CONSUMER_INVALID_FUNCTION;
 
   miteruby_interning_set_result_t result = interned_functions_set_intern(&consumer_state.interned_functions, function, id);
-  if (result == MITERUBY_INTERNING_SET_FULL) return MITERUBY_CONSUMER_MARK_FUNCTION_FULL;
+  if (result == MITERUBY_INTERNING_SET_FULL) return MITERUBY_CONSUMER_INTERNED_FUNCTIONS_FULL;
   *known_function = result == MITERUBY_INTERNING_SET_EXISTING;
   return MITERUBY_CONSUMER_OK;
 }
 
 static miteruby_consumer_exit_reason_t insert_location(miteruby_location_t location, miteruby_location_id_t *id) {
   if (interned_locations_set_intern(&consumer_state.interned_locations, location, id) == MITERUBY_INTERNING_SET_FULL) {
-    return MITERUBY_CONSUMER_LOCATION_STORAGE_FULL;
+    return MITERUBY_CONSUMER_INTERNED_LOCATIONS_FULL;
   }
   return MITERUBY_CONSUMER_OK;
 }
@@ -499,7 +499,7 @@ static miteruby_consumer_exit_reason_t buffer_event(const miteruby_event_header_
 
   // Retain references before the next queue read releases the record's GC protection.
   if (!retain_thread(event->thread.value)) {
-    return MITERUBY_CONSUMER_MARK_THREADS_FULL;
+    return MITERUBY_CONSUMER_INTERNED_THREADS_FULL;
   }
 
   if (new_stack) {

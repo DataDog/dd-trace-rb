@@ -9,10 +9,10 @@
 #include "consumer.h"
 #include "interned_events_queue.h"
 
-#define MARK_THREADS_MAX_SIZE KiB_AS_BYTES(100)
+#define INTERNED_THREADS_MAX_SIZE KiB_AS_BYTES(100)
 
 static inline void *interned_threads_calloc(size_t size) {
-  if (size > MARK_THREADS_MAX_SIZE) return NULL;
+  if (size > INTERNED_THREADS_MAX_SIZE) return NULL;
   return miteruby_allocator_alloc(size, "interned_threads");
 }
 

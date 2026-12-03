@@ -2355,8 +2355,8 @@ RSpec.describe Datadog::Profiling::Collectors::CpuAndWallTimeWorker do
         expect(described_class::Testing._native_miteruby_raw_events_queue_empty?).to be true
         expect(cpu_and_wall_time_worker.stats).to include(
           miteruby_interned_events_queue_used_size_bytes: 0,
-          miteruby_mark_threads_entries: 0,
-          miteruby_mark_function_array_entries: 0,
+          miteruby_interned_threads_entries: 0,
+          miteruby_interned_functions_array_entries: 0,
         )
         GC.start
         GC.verify_compaction_references if GC.respond_to?(:verify_compaction_references)
@@ -2567,7 +2567,7 @@ RSpec.describe Datadog::Profiling::Collectors::CpuAndWallTimeWorker do
 
       capture_miteruby { MiterubyStringEmission.new.capture { publish_miteruby_sample } }
       consume_miteruby
-      location_count = cpu_and_wall_time_worker.stats.fetch(:miteruby_location_array_entries)
+      location_count = cpu_and_wall_time_worker.stats.fetch(:miteruby_interned_locations_array_entries)
       described_class._native_miteruby_consumer_prepare_serialize(serializer)
       profile = decode_profile(serializer.serialize!)
       functions = profile.function.map do |function|
@@ -2664,9 +2664,9 @@ RSpec.describe Datadog::Profiling::Collectors::CpuAndWallTimeWorker do
 
       expect(cpu_and_wall_time_worker.stats).to include(
         miteruby_interned_events_queue_used_size_bytes: 0,
-        miteruby_mark_threads_entries: 0,
-        miteruby_mark_function_array_entries: 0,
-        miteruby_location_array_entries: 0,
+        miteruby_interned_threads_entries: 0,
+        miteruby_interned_functions_array_entries: 0,
+        miteruby_interned_locations_array_entries: 0,
         miteruby_unique_stacks_map_entries: 0,
       )
       expect(described_class::Testing._native_miteruby_sample_event_publish_testing(Thread.current, 100)).to be true
@@ -2717,7 +2717,7 @@ RSpec.describe Datadog::Profiling::Collectors::CpuAndWallTimeWorker do
         expect(instance.public_send("frame_#{index}")).to be true
       end
       consume_miteruby
-      location_count = cpu_and_wall_time_worker.stats.fetch(:miteruby_location_array_entries)
+      location_count = cpu_and_wall_time_worker.stats.fetch(:miteruby_interned_locations_array_entries)
       described_class._native_miteruby_consumer_prepare_serialize(serializer)
       profile = decode_profile(serializer.serialize!)
 
@@ -2736,7 +2736,7 @@ RSpec.describe Datadog::Profiling::Collectors::CpuAndWallTimeWorker do
       end
       consume_miteruby
 
-      function_count = cpu_and_wall_time_worker.stats.fetch(:miteruby_mark_function_array_entries)
+      function_count = cpu_and_wall_time_worker.stats.fetch(:miteruby_interned_functions_array_entries)
       expect(function_count).to be > 1
       encoded_profile = recorded_miteruby_profile
       expect(samples_from_pprof(encoded_profile).size).to eq(3)
@@ -2760,7 +2760,7 @@ RSpec.describe Datadog::Profiling::Collectors::CpuAndWallTimeWorker do
       described_class::Testing._native_miteruby_read_sample_headers
       expect(described_class::Testing._native_miteruby_sample_event_publish_testing(Thread.current, 100)).to be true
       consume_miteruby
-      expect(cpu_and_wall_time_worker.stats.fetch(:miteruby_mark_function_array_entries)).to be > 0
+      expect(cpu_and_wall_time_worker.stats.fetch(:miteruby_interned_functions_array_entries)).to be > 0
 
       expect do
         described_class._native_miteruby_consumer_prepare_serialize(Datadog::Profiling::StackRecorder.for_testing)
@@ -2768,11 +2768,11 @@ RSpec.describe Datadog::Profiling::Collectors::CpuAndWallTimeWorker do
 
       expect(Thread.new { cpu_and_wall_time_worker.stats }.value).to include(
         miteruby_interned_events_queue_used_size_bytes: 0,
-        miteruby_mark_threads_entries: 0,
-        miteruby_mark_function_entries: 0,
-        miteruby_mark_function_array_entries: 0,
-        miteruby_location_set_entries: 0,
-        miteruby_location_array_entries: 0,
+        miteruby_interned_threads_entries: 0,
+        miteruby_interned_functions_index_entries: 0,
+        miteruby_interned_functions_array_entries: 0,
+        miteruby_interned_locations_index_entries: 0,
+        miteruby_interned_locations_array_entries: 0,
         miteruby_unique_stacks_map_entries: 0,
       )
       expect(described_class::Testing._native_miteruby_sample_event_publish_testing(Thread.current, 100)).to be true
@@ -2787,11 +2787,11 @@ RSpec.describe Datadog::Profiling::Collectors::CpuAndWallTimeWorker do
       empty_usage = {
         miteruby_allocator_currently_allocated_bytes_stat: be > 0,
         miteruby_interned_events_queue_used_size_bytes: 0,
-        miteruby_mark_threads_entries: 0,
-        miteruby_mark_function_entries: 0,
-        miteruby_mark_function_array_entries: 0,
-        miteruby_location_set_entries: 0,
-        miteruby_location_array_entries: 0,
+        miteruby_interned_threads_entries: 0,
+        miteruby_interned_functions_index_entries: 0,
+        miteruby_interned_functions_array_entries: 0,
+        miteruby_interned_locations_index_entries: 0,
+        miteruby_interned_locations_array_entries: 0,
         miteruby_unique_stacks_map_entries: 0,
       }
       expect(cpu_and_wall_time_worker.stats).to include(empty_usage)
@@ -2805,11 +2805,11 @@ RSpec.describe Datadog::Profiling::Collectors::CpuAndWallTimeWorker do
       consumed_stats = cpu_and_wall_time_worker.stats.select { |key, _| key.to_s.start_with?("miteruby_") }
       expect(consumed_stats).to include(
         miteruby_interned_events_queue_used_size_bytes: be >= 96,
-        miteruby_mark_threads_entries: 1,
-        miteruby_mark_function_entries: be > 0,
-        miteruby_mark_function_array_entries: consumed_stats.fetch(:miteruby_mark_function_entries),
-        miteruby_location_set_entries: be > 0,
-        miteruby_location_array_entries: consumed_stats.fetch(:miteruby_location_set_entries),
+        miteruby_interned_threads_entries: 1,
+        miteruby_interned_functions_index_entries: be > 0,
+        miteruby_interned_functions_array_entries: consumed_stats.fetch(:miteruby_interned_functions_index_entries),
+        miteruby_interned_locations_index_entries: be > 0,
+        miteruby_interned_locations_array_entries: consumed_stats.fetch(:miteruby_interned_locations_index_entries),
         miteruby_unique_stacks_map_entries: 1,
       )
 
@@ -3199,7 +3199,7 @@ RSpec.describe Datadog::Profiling::Collectors::CpuAndWallTimeWorker do
         end
       end
       consume_miteruby
-      thread_count = cpu_and_wall_time_worker.stats.fetch(:miteruby_mark_threads_entries)
+      thread_count = cpu_and_wall_time_worker.stats.fetch(:miteruby_interned_threads_entries)
       encoded_profile = recorded_miteruby_profile
       samples = samples_from_pprof(encoded_profile)
       profile = decode_profile(encoded_profile)
