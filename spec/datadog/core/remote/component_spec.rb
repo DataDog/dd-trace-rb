@@ -371,11 +371,20 @@ RSpec.describe Datadog::Core::Remote::Component::Barrier do
 
   shared_context("lifter thread") do
     let(:thr) do
+      # Read the let values from the example thread: RSpec memoizes lets
+      # under a mutex, and Thread#kill in the after hook can interrupt the
+      # lifter thread while it is blocked acquiring that mutex. The
+      # unwinding then hits RSpec::Support::ReentrantMutex#exit with an
+      # unowned mutex and raises ThreadError, which thr.join re-raises
+      # into the example.
+      lifter_delay = delay
+      lifter_record = record
+      lifter_barrier = barrier
       Thread.new do
         loop do
-          sleep delay
-          record << :lift
-          barrier.lift
+          sleep lifter_delay
+          lifter_record << :lift
+          lifter_barrier.lift
         end
       end
     end
