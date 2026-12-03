@@ -175,7 +175,7 @@ static void ruby_runtime_stack_callback(
         .type_name = DDOG_CHARSLICE_C(""),
         .function = function_slice,
         .file = file_slice,
-        .line = info->as.ruby_frame.line,
+        .line = info->as.ruby_frame.line > 0 ? (uint32_t) info->as.ruby_frame.line : 0,
         .column = 0
       };
 
