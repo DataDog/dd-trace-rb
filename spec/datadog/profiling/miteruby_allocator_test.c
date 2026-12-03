@@ -3,6 +3,7 @@
 #include <ruby.h>
 #undef NDEBUG
 #include <assert.h>
+#include "c_test_helpers.h"
 #include <errno.h>
 #include <inttypes.h>
 #include <pthread.h>
@@ -214,7 +215,7 @@ static void expect_abort(void (*test)(void)) {
     _exit(0);
   }
   int status;
-  assert(waitpid(child, &status, 0) == child);
+  assert(waitpid_retrying(child, &status) == child);
   assert(WIFSIGNALED(status));
   assert(WTERMSIG(status) == SIGABRT);
 }

@@ -18,6 +18,7 @@
 
 #undef NDEBUG
 #include <assert.h>
+#include "c_test_helpers.h"
 
 void setup_signal_handler_init(VALUE profiling_module);
 void encoded_profile_init(VALUE profiling_module);
@@ -549,7 +550,7 @@ static miteruby_raw_events_queue_t *test_no_gvl_completion(void) {
         _exit(0);
       }
       int child_status;
-      assert(waitpid(NUM2INT(child), &child_status, 0) == NUM2INT(child));
+      assert(waitpid_retrying(NUM2INT(child), &child_status) == NUM2INT(child));
       assert(WIFEXITED(child_status) && WEXITSTATUS(child_status) == 0);
     } else if (scenario == RAISE_DURING || scenario == RAISE_BEFORE) {
       rb_funcall(worker, rb_intern("raise"), 1, rb_str_new_cstr("Interrupted serialization"));
@@ -730,7 +731,7 @@ static void check_detached_batch(void) {
     _exit(0);
   }
   int child_status;
-  assert(waitpid(NUM2INT(child), &child_status, 0) == NUM2INT(child));
+  assert(waitpid_retrying(NUM2INT(child), &child_status) == NUM2INT(child));
   assert(WIFEXITED(child_status) && WEXITSTATUS(child_status) == 0);
   assert(state->status == SERIALIZER_PREPARE && state->interned_functions.count > 0);
 }

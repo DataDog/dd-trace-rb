@@ -1,0 +1,14 @@
+#pragma once
+
+#include <errno.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+
+// After ruby_init, Ruby's signal handlers can interrupt waitpid with EINTR when the child exits.
+static inline pid_t waitpid_retrying(pid_t pid, int *status) {
+  pid_t result;
+  do {
+    result = waitpid(pid, status, 0);
+  } while (result == -1 && errno == EINTR);
+  return result;
+}

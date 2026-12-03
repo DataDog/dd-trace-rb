@@ -11,6 +11,7 @@
 
 #undef NDEBUG
 #include <assert.h>
+#include "c_test_helpers.h"
 
 static size_t lookup_count;
 static size_t allocation_failures;
@@ -140,7 +141,7 @@ static void test_fork(void) {
     _exit(0);
   }
   int status;
-  assert(waitpid(child, &status, 0) == child);
+  assert(waitpid_retrying(child, &status) == child);
   assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
   assert(native_filenames_cache_size(&cache) == 1);
   assert(native_filenames_lookup(&cache, (native_function_pointer) 3).path == extension_path);
