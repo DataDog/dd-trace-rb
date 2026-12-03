@@ -58,17 +58,28 @@ static bool location_equal(miteruby_location_t left, miteruby_location_t right);
 #define INTERNED_EVENTS_QUEUE_MAX_SIZE MiB_AS_BYTES(16)
 _Static_assert(INTERNED_EVENTS_QUEUE_MAX_SIZE <= UINT32_MAX, "Stack offsets must fit in uint32_t");
 
+// Everything but raw_events_queue is guarded by `mutex` and describes the current batch: what was consumed since the
+// last handoff to the serializer, which takes over the batch storage and leaves fresh, empty storage behind.
 typedef struct {
+  // Filled by the SIGPROF handler and drained by the consume loop; has its own synchronization. Lives as long as the
+  // process, and protects the references in its events from GC until the consumer reads past them.
   miteruby_raw_events_queue_t *raw_events_queue;
+  // Threads of the batch's samples, marked and pinned by consumer_mark; moved to the serializer on handoff.
   verstable_mark_threads_set mark_threads_set;
+  // <cme, iseq> pairs of the batch's stacks, marked and pinned by consumer_mark; IDs are referenced by location_set.
   function_interning_set mark_function_set;
+  // (function ID, bytecode position) pairs; deduped stacks in interned_events_queue store these IDs, delta-encoded.
   location_interning_set location_set;
 
   // Ruby exceptions during reset or handoff can re-enter marking and memory accounting, so this must be recursive.
   pthread_mutex_t mutex;
 
+  // Byte buffer of miteruby_event_deduped_sample_t; the first sample with a new stack also stores its location IDs
+  // inline (see stack_dedup.h), later ones refer back to it by offset.
   uint8_t *interned_events_queue;
+  // Bytes of interned_events_queue used so far; the next sample is appended here.
   size_t interned_events_pos;
+  // Size of interned_events_queue in bytes; INTERNED_EVENTS_QUEUE_MAX_SIZE once allocated.
   size_t interned_events_capacity;
 } miteruby_consumer_state_t;
 
