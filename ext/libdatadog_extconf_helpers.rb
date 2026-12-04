@@ -118,6 +118,7 @@ module Datadog
       libdatadog_pkgconfig_folder: Libdatadog.pkgconfig_folder,
       gem_dir: Gem.dir,
       logger: Logging,
+      system_headers: false,
       target_incflags: $INCFLAGS,
       target_ldflags: $LDFLAGS,
       target_libs: $libs
@@ -128,7 +129,8 @@ module Datadog
       libdir = "#{libdatadog_pkgconfig_folder}/../../lib"
       includedir = "#{libdatadog_pkgconfig_folder}/../../include"
 
-      target_incflags << " -I#{Shellwords.escape(includedir)}"
+      include_flag = system_headers ? "-isystem " : "-I"
+      target_incflags << " #{include_flag}#{Shellwords.escape(includedir)}"
       target_ldflags << " -L#{Shellwords.escape(libdir)} -Wl,-rpath,#{Shellwords.escape(libdir)}"
       target_libs << " -ldatadog_profiling"
 
