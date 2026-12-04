@@ -221,11 +221,12 @@ RSpec.describe Datadog::OpenFeature::Provider do
       context "with experimentation #{experiment_mode} and telemetry opt-out #{telemetry_enabled}" do
         let(:mode) { experiment_mode }
         let(:flag_eval_metrics_hook) { instance_double(Datadog::OpenFeature::Hooks::FlagEvalMetricsHook) }
+        let(:flag_eval_evp_hook) { instance_double(Datadog::OpenFeature::Hooks::FlagEvalEVPHook) }
         let(:component) do
           instance_double(
             Datadog::OpenFeature::Component,
             flag_eval_metrics_hook: flag_eval_metrics_hook,
-            flag_eval_evp_hook: nil,
+            flag_eval_evp_hook: flag_eval_evp_hook,
             exposure_logging_hook: nil,
             debug_logging_hook: nil,
           )
@@ -247,9 +248,10 @@ RSpec.describe Datadog::OpenFeature::Provider do
             experimentation_opt_out_mode: experiment_mode,
           )
           if telemetry_enabled
-            expect(configured_provider.hooks.first).to be_a(Datadog::OpenFeature::Hooks::EvaluationTelemetryOptOutHook)
+            expect(configured_provider.hooks.first).to be(flag_eval_metrics_hook)
+            expect(configured_provider.hooks.last).to be_a(Datadog::OpenFeature::Hooks::EvaluationTelemetryOptOutHook)
           else
-            expect(configured_provider.hooks).to eq([flag_eval_metrics_hook])
+            expect(configured_provider.hooks).to eq([flag_eval_metrics_hook, flag_eval_evp_hook])
           end
         end
       end

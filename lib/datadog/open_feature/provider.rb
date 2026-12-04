@@ -251,10 +251,13 @@ module Datadog
       def telemetry_hooks(component)
         return [] unless @evaluation_telemetry_enabled
 
-        hooks = [component&.flag_eval_metrics_hook, component&.flag_eval_evp_hook].compact
-        return hooks unless @enable_evaluation_telemetry_opt_out_parameter
+        metrics_hook = component&.flag_eval_metrics_hook
+        evp_hook = component&.flag_eval_evp_hook
+        if @enable_evaluation_telemetry_opt_out_parameter && evp_hook
+          evp_hook = Hooks::EvaluationTelemetryOptOutHook.new(evp_hook)
+        end
 
-        hooks.map { |hook| Hooks::EvaluationTelemetryOptOutHook.new(hook) }
+        [metrics_hook, evp_hook].compact
       end
 
       def validate_switch(name, option)
