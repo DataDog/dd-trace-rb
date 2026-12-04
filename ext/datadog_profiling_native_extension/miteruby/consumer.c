@@ -140,7 +140,7 @@ static const char *batch_storage_alloc(miteruby_batch_storage_t *storage);
 static void batch_storage_free(miteruby_batch_storage_t *storage);
 static miteruby_batch_storage_t take_batch_storage(void);
 static void install_batch_storage(miteruby_batch_storage_t *storage);
-static miteruby_consumer_exit_reason_t intern_event(const miteruby_event_header_t *header);
+static miteruby_consumer_exit_reason_t intern_event(const miteruby_event_header_t *input_header);
 
 static uint64_t function_hash(miteruby_function_t function) {
   return vt_wyhash(&function, sizeof(miteruby_function_t));
@@ -524,26 +524,29 @@ static miteruby_consumer_exit_reason_t intern_location(miteruby_location_t locat
   return insert_location(location, id);
 }
 
-static miteruby_consumer_exit_reason_t intern_event(const miteruby_event_header_t *header) {
-  const miteruby_event_stack_sample_t *event = (const miteruby_event_stack_sample_t *)header;
+static miteruby_consumer_exit_reason_t intern_event(const miteruby_event_header_t *input_header) {
+  // The aligned here is because "miteruby_event_header_t" is marked as packed, but we know that in the raw events
+  // queue it's stored with word alignment.
+  const miteruby_event_stack_sample_t *event = __builtin_assume_aligned(input_header, sizeof(uint64_t));
+
   miteruby_stack_hash_t stack_hash = miteruby_stack_hash(event);
   miteruby_stack_dedup_result_t result = miteruby_stack_dedup_get_or_reserve(
-    header->frame_count, stack_hash, consumer_state.interned_events_queue
+    input_header->frame_count, stack_hash, consumer_state.interned_events_queue
   );
   if (result.error_storage_full) return MITERUBY_CONSUMER_INTERNED_EVENTS_QUEUE_FULL;
   bool new_stack = result.ok.reserved;
 
   // Retain references before the next queue read releases the record's GC protection.
   miteruby_thread_id_t thread_id;
-  miteruby_consumer_exit_reason_t thread_reason = retain_thread(event->thread.value, &thread_id);
+  miteruby_consumer_exit_reason_t thread_reason = retain_thread(input_header->thread.value, &thread_id);
   if (thread_reason != MITERUBY_CONSUMER_OK) return thread_reason;
 
   if (new_stack) {
     miteruby_stack_t stack = result.ok.stack;
     uint8_t *cursor = stack.ids;
     uint20_t previous_value = {0};
-    const miteruby_bytecode_pos_t *bytecode_positions = (const miteruby_bytecode_pos_t *)&event->frames[header->frame_count];
-    for (uint16_t i = 0; i < header->frame_count; i++) {
+    const miteruby_bytecode_pos_t *bytecode_positions = (const miteruby_bytecode_pos_t *)&event->frames[input_header->frame_count];
+    for (uint16_t i = 0; i < input_header->frame_count; i++) {
       miteruby_function_id_t function_id;
       bool known_function;
       miteruby_consumer_exit_reason_t reason = retain_function(event->frames[i], &function_id, &known_function);
@@ -563,10 +566,16 @@ static miteruby_consumer_exit_reason_t intern_event(const miteruby_event_header_
   miteruby_interned_events_queue_t *queue = consumer_state.interned_events_queue;
   miteruby_event_deduped_sample_t *deduped = miteruby_deduped_event_at(queue, queue->pos);
   uint16_t size_bytes = deduped->header.size_bytes;
-  deduped->header = *header;
+
+  deduped->header = (miteruby_interned_event_header_t) {
+    .size_bytes = size_bytes,
+    .frame_count = input_header->frame_count,
+    .stack_truncated = input_header->stack_truncated,
+    .timestamp = input_header->timestamp,
+    .cpu_time = input_header->cpu_time,
+  };
   deduped->thread_id = thread_id;
   deduped->stack_offset = result.ok.stack_offset;
-  deduped->header.size_bytes = size_bytes;
   queue->pos += size_bytes;
 
   return MITERUBY_CONSUMER_OK;

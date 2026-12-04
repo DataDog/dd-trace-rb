@@ -7,6 +7,14 @@
 #include "compressed_deltas.h"
 #include "interned_events_queue.h"
 
+typedef struct {
+  uint16_t size_bytes;
+  uint16_t frame_count;
+  uint8_t stack_truncated : 1;
+  monotonic_time_t timestamp;
+  cpu_time_t cpu_time;
+} miteruby_interned_event_header_t;
+
 // Index of an interned (cme, iseq) pair in the consumer's function array.
 typedef struct {
   uint16_t value;
@@ -53,6 +61,7 @@ typedef struct {
   miteruby_interned_threads_array_t threads;
 } miteruby_batch_storage_t;
 
+_Static_assert(sizeof(miteruby_interned_event_header_t) == 24, "miteruby_interned_event_header_t must be 24 bytes");
 _Static_assert(sizeof(miteruby_function_id_t) == 2, "miteruby_function_id_t must be 2 bytes");
 _Static_assert(sizeof(miteruby_location_id_t) == 4, "miteruby_location_id_t must be 4 bytes");
 _Static_assert(sizeof(miteruby_location_t) == 4, "miteruby_location_t must be 4 bytes");

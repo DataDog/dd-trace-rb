@@ -22,14 +22,6 @@ typedef struct {
   long ns;
 } monotonic_time_t;
 
-typedef struct {
-  uint16_t size_bytes;
-  uint16_t frame_count;
-  uint8_t stack_truncated : 1;
-  monotonic_time_t timestamp;
-  cpu_time_t cpu_time;
-} miteruby_event_header_t;
-
 // See design/EventDesign.md for more details on why we store both cme and iseq.
 typedef struct {
   const rb_callable_method_entry_t *cme;
@@ -40,10 +32,26 @@ typedef struct {
   uint16_t value;
 } miteruby_bytecode_pos_t;
 
+#define MITERUBY_KIND_STACK_SAMPLE 0
+
+#define MITERUBY_SIZE_WORDS_BITS 13
+#define MITERUBY_SIZE_WORDS_LIMIT (1U << MITERUBY_SIZE_WORDS_BITS)
+#define MITERUBY_FRAME_COUNT_BITS 10
+#define MITERUBY_FRAME_COUNT_LIMIT (1U << MITERUBY_FRAME_COUNT_BITS)
+
+typedef struct __attribute__((packed)) {
+  uint8_t kind;                                     // offset: 0
+  uint32_t size_words : MITERUBY_SIZE_WORDS_BITS;   // offset: 1
+  uint32_t frame_count : MITERUBY_FRAME_COUNT_BITS; // offset: 2, bit 5
+  uint32_t stack_truncated : 1;                     // offset: 3, bit 7
+  monotonic_time_t timestamp;                       // offset: 4
+  cpu_time_t cpu_time;                              // offset: 12
+  value_thread_t thread;                            // offset: 20
+} miteruby_event_header_t;
+
 typedef struct {
-  miteruby_event_header_t header;
-  value_thread_t thread;
-  miteruby_function_t frames[];
+  miteruby_event_header_t header; // offset: 0
+  miteruby_function_t frames[];   // offset: 32
 } miteruby_event_stack_sample_t;
 
 #define MITERUBY_ROUND_UP_TO_8_BYTES(size_bytes) (((size_t) (size_bytes) + 7) & ~(size_t) 7)
@@ -51,7 +59,6 @@ typedef struct {
 _Static_assert(sizeof(value_thread_t) == 8, "value_thread_t must be 8 bytes");
 _Static_assert(sizeof(cpu_time_t) == 8, "cpu_time_t must be 8 bytes");
 _Static_assert(sizeof(monotonic_time_t) == 8, "monotonic_time_t must be 8 bytes");
-_Static_assert(sizeof(miteruby_event_header_t) == 24, "miteruby_event_header_t must be 24 bytes");
 _Static_assert(
   offsetof(miteruby_function_t, cme) == 0 &&
     offsetof(miteruby_function_t, iseq) == sizeof(VALUE) &&
@@ -59,6 +66,13 @@ _Static_assert(
   "Bulk marking requires contiguous VALUE-sized function references without padding"
 );
 _Static_assert(sizeof(miteruby_bytecode_pos_t) == 2, "miteruby_bytecode_pos_t must be 2 bytes");
+_Static_assert(
+  offsetof(miteruby_event_stack_sample_t, header.timestamp) == 4 &&
+    offsetof(miteruby_event_stack_sample_t, header.cpu_time) == 12 &&
+    offsetof(miteruby_event_stack_sample_t, header.thread) == 20 &&
+    sizeof(miteruby_event_header_t) == 28,
+  "Packed raw stack sample fields must match the queue layout"
+);
 _Static_assert(sizeof(miteruby_event_stack_sample_t) == 32 && offsetof(miteruby_event_stack_sample_t, frames) == 32, "miteruby_event_stack_sample_t frames must start after a 32-byte prefix");
 
 static inline void miteruby_mark_functions(const miteruby_function_t *functions, size_t count) {

@@ -7,7 +7,7 @@
 static void miteruby_raw_events_queue_mark_event(const uint64_t *data) {
   const miteruby_event_stack_sample_t *event = (const miteruby_event_stack_sample_t *)data;
 
-  rb_gc_mark(event->thread.value);
+  rb_gc_mark(event->header.thread.value);
 
   // Each frame is a contiguous pair of VALUE-sized CME/ISEQ references without padding (asserted in event.h),
   // so rb_gc_mark_locations can scan the whole frames array.

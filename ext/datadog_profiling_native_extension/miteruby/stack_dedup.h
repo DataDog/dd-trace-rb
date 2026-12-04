@@ -26,7 +26,7 @@ typedef struct __attribute__((packed)) {
 // Embedding a stack that ends in a flexible array (ids[]) is a GNU extension.
 // __extension__ suppresses the warning for this declaration so we can keep the IDs inline.
 __extension__ typedef struct {
-  miteruby_event_header_t header;
+  miteruby_interned_event_header_t header;
   miteruby_thread_id_t thread_id;
   miteruby_stack_dedup_offset_t stack_offset;
   miteruby_stored_stack_t stack;

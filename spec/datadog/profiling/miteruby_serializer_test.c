@@ -687,7 +687,10 @@ static void *consume_snapshot_sample(DDTRACE_UNUSED void *unused) {
   assert(pthread_mutex_trylock(&consumer_state.mutex) == 0);
   miteruby_raw_events_queue_record_t record = miteruby_raw_events_queue_read(consumer_state.raw_events_queue, NULL);
   assert(record.data != NULL);
-  assert(intern_event((const miteruby_event_header_t *)record.data) == MITERUBY_CONSUMER_OK);
+  const miteruby_event_header_t *header = (const miteruby_event_header_t *)record.data;
+  assert(header->kind == MITERUBY_KIND_STACK_SAMPLE);
+  assert(header->size_words == record.length);
+  assert(intern_event(header) == MITERUBY_CONSUMER_OK);
   assert(miteruby_raw_events_queue_read(consumer_state.raw_events_queue, NULL).data == NULL);
   assert(pthread_mutex_unlock(&consumer_state.mutex) == 0);
   return NULL;

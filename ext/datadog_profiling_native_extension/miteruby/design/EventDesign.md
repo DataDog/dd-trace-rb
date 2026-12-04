@@ -1,12 +1,12 @@
 # MITERUBY event design
 
-In-memory format for individual events captured by miteruby. The raw events queue contains only
-`miteruby_event_stack_sample_t` records; the interned events queue contains only
-`miteruby_event_deduped_sample_t` records, so events need no type discriminator.
+In-memory format for individual events captured by miteruby. The raw queue stores
+`miteruby_event_stack_sample_t` records. The interned queue stores `miteruby_event_deduped_sample_t` records.
 
 ## Structures
 
-Structs use natural alignment; sizes below assume 64-bit pointers, `long`, `size_t`, and `VALUE`, with 8-byte pointer alignment.
+The raw stack sample has packed fields and 8-byte record alignment. Sizes below assume 64-bit pointers,
+`long`, `size_t`, and `VALUE`, with 8-byte pointer alignment.
 
 ### value_thread_t
 
@@ -42,7 +42,7 @@ typedef struct {
 - 8-byte wrapper for a monotonic observation timestamp in nanoseconds from `CLOCK_MONOTONIC` on Linux
   or `CLOCK_MONOTONIC_RAW` on macOS, not a Unix-epoch timestamp.
 
-### miteruby_event_header_t
+### miteruby_interned_event_header_t (interned samples)
 
 ```c
 typedef struct {
@@ -51,7 +51,7 @@ typedef struct {
   uint8_t stack_truncated : 1;
   monotonic_time_t timestamp;
   cpu_time_t cpu_time;
-} miteruby_event_header_t; // 24 bytes
+} miteruby_interned_event_header_t; // 24 bytes
 ```
 
 - `size_bytes`: entire record including padding, a multiple of 8, at most 65,528 bytes.
@@ -104,26 +104,37 @@ typedef struct {
 ### miteruby_event_stack_sample_t
 
 ```c
+typedef struct __attribute__((packed)) {
+  uint8_t kind;
+  uint32_t size_words : MITERUBY_SIZE_WORDS_BITS;
+  uint32_t frame_count : MITERUBY_FRAME_COUNT_BITS;
+  uint32_t stack_truncated : 1;
+  monotonic_time_t timestamp;
+  cpu_time_t cpu_time;
+  value_thread_t thread;
+} miteruby_event_header_t;
+
 typedef struct {
   miteruby_event_header_t header;
-  value_thread_t thread;
   miteruby_function_t frames[];
 } miteruby_event_stack_sample_t; // 32 bytes + 18 * frame_count bytes + 0–6 padding bytes
 ```
 
 ```text
-header | thread | frames[N] | bytecode_positions[N] | padding
-  24       8       16*N              2*N              0–6      bytes
+packed fields | clocks | thread | padding | frames[N] | bytecode_positions[N] | tail padding
+       4          16        8        4         16*N              2*N               0–6      bytes
 ```
 
-- `thread`: sampled Ruby thread; `thread.value` is the GC-visible `VALUE`.
+- `kind`: `MITERUBY_KIND_STACK_SAMPLE` (zero).
+- `header.thread`: sampled Ruby thread; `header.thread.value` is the GC-visible `VALUE`.
 - Complete captured stack, inline: `N = header.frame_count` reference pairs followed by `N` positions.
   Matching indices form a frame; no `same_frame` dependency on earlier events.
   C declares only the first array; the bytecode positions begin immediately after its `N` entries.
 - Frames are ordered oldest/root first, newest last. For a nonempty,
   untruncated stack, index `N - 1` is the currently active frame.
   Truncation retains the oldest frames and omits the newest ones.
-- Producers set `size_bytes = round_up_to_8(32 + 18 * frame_count)`.
+- Producers set `size_words = round_up_to_8(32 + 18 * frame_count) / 8`.
+  The compiler adds four bytes after the header to align the frame pointers.
 
 The producer captures into a local `frame_info` array with `MAX_FRAMES_LIMIT + 1` entries;
 the extra entry distinguishes a complete stack from a truncated one. Once the stored frame count is known,
@@ -145,7 +156,7 @@ typedef struct __attribute__((packed)) {
 } miteruby_stored_stack_t;
 
 typedef struct {
-  miteruby_event_header_t header;
+  miteruby_interned_event_header_t header;
   miteruby_thread_id_t thread_id;
   miteruby_stack_dedup_offset_t stack_offset;
   miteruby_stored_stack_t stack;
@@ -190,7 +201,7 @@ sample loss remains unfinished. There is no timestamped overflow event in the ev
 
 - **Event size:** miteruby captures at most `MAX_FRAMES_LIMIT` (600) frames, giving a maximum raw event size of
   10,832 bytes. It uses the regular profiler's upper bound rather than its configured frame limit.
-  The 16-bit `size_bytes` field could represent at most 3,638 raw frames with the current layout.
+  The 10-bit raw frame count can represent up to 1,023 frames.
 - **16-bit positions:** we support 65,535 positions (0–65,534). Beyond that, we skip recording the line.
 - **Alignment:** event storage must be 8-byte aligned. Record sizes are multiples of 8,
   preserving alignment between consecutive events.
