@@ -721,7 +721,7 @@ static void record_sampling_overhead(thread_context_collector_state *state, per_
   int64_t end_timestamp_ns = monotonic_to_system_epoch_ns(&state->time_converter_state, wall_time_after_sampling);
 
   ddog_prof_Location overhead_location = {
-    .mapping = {.filename = DDOG_CHARSLICE_C(""), .build_id = DDOG_CHARSLICE_C(""), .build_id_id = {}},
+    .mapping = {.filename = DDOG_CHARSLICE_C(""), .build_id = DDOG_CHARSLICE_C(""), .build_id_id = {0}},
     .function = {
       .name = DDOG_CHARSLICE_C("sampling"),
       .filename = char_slice_from_ruby_string(state->overhead_filename),
@@ -1011,11 +1011,10 @@ VALUE thread_context_collector_sample_after_gc(VALUE self_instance) {
     return Qnil;
   }
 
-  int max_labels_needed_for_gc = 7; // Magic number gets validated inside gc_profiling_set_metadata
-  ddog_prof_Label labels[max_labels_needed_for_gc];
-  uint8_t label_pos = gc_profiling_set_metadata(labels, max_labels_needed_for_gc);
+  ddog_prof_Label labels[GC_SAMPLE_MAX_LABELS];
+  uint8_t label_count = gc_profiling_set_metadata(labels);
 
-  ddog_prof_Slice_Label slice_labels = {.ptr = labels, .len = label_pos};
+  ddog_prof_Slice_Label slice_labels = {.ptr = labels, .len = label_count};
 
   // The end_timestamp_ns is treated specially by libdatadog and that's why it's not added as a ddog_prof_Label
   int64_t end_timestamp_ns = monotonic_to_system_epoch_ns(&state->time_converter_state, state->gc_tracking.wall_time_at_previous_gc_ns);
@@ -1070,14 +1069,14 @@ static void trigger_sample_for_thread(
   ddog_CharSlice *class_name,
   bool is_gvl_waiting_state
 ) {
-  int max_label_count =
+  const size_t max_label_count =
     1 + // thread id
     1 + // thread name
     2 + // ruby vm type and allocation class
     1 + // state (only set for cpu/wall-time samples)
     2;  // local root span id and span id
   ddog_prof_Label labels[max_label_count];
-  int label_pos = 0;
+  size_t label_pos = 0;
 
   labels[label_pos++] = (ddog_prof_Label) {
     .key = DDOG_CHARSLICE_C("thread id"),
@@ -1085,25 +1084,17 @@ static void trigger_sample_for_thread(
   };
 
   VALUE thread_name = thread_name_for(thread_being_sampled);
+  ddog_CharSlice name;
   if (thread_name != Qnil) {
-    labels[label_pos++] = (ddog_prof_Label) {
-      .key = DDOG_CHARSLICE_C("thread name"),
-      .str = char_slice_from_ruby_string(thread_name)
-    };
+    name = char_slice_from_ruby_string(thread_name);
   } else if (thread_being_sampled == state->main_thread) { // Threads are often not named, but we can have a nice fallback for this special thread
-    ddog_CharSlice main_thread_name = DDOG_CHARSLICE_C("main");
-    labels[label_pos++] = (ddog_prof_Label) {
-      .key = DDOG_CHARSLICE_C("thread name"),
-      .str = main_thread_name
-    };
+    name = DDOG_CHARSLICE_C("main");
   } else {
     // For other threads without name, we use the "invoke location" (first file:line of the block used to start the thread), if any.
     // This is what Ruby shows in `Thread#to_s`.
-    labels[label_pos++] = (ddog_prof_Label) {
-      .key = DDOG_CHARSLICE_C("thread name"),
-      .str = thread_context->thread_invoke_location_char_slice // This is an empty string if no invoke location was available
-    };
+    name = thread_context->thread_invoke_location_char_slice; // This is an empty string if no invoke location was available
   }
+  labels[label_pos++] = (ddog_prof_Label) {.key = DDOG_CHARSLICE_C("thread name"), .str = name};
 
   trace_identifiers trace_identifiers_result = {.valid = false, .trace_endpoint = Qnil};
   trace_identifiers_for(state, thread_being_sampled, &trace_identifiers_result);
@@ -1168,7 +1159,7 @@ static void trigger_sample_for_thread(
   // @ivoanjo: I wonder if C compilers are smart enough to statically prove this check never triggers unless someone
   // changes the code erroneously and remove it entirely?
   if (label_pos > max_label_count) {
-    raise_error(rb_eRuntimeError, "BUG: Unexpected label_pos (%d) > max_label_count (%d)", label_pos, max_label_count);
+    raise_error(rb_eRuntimeError, "BUG: Unexpected label_pos (%zu) > max_label_count (%zu)", label_pos, max_label_count);
   }
 
   ddog_prof_Slice_Label slice_labels = {.ptr = labels, .len = label_pos};
@@ -1672,7 +1663,7 @@ static VALUE _native_reset_after_fork(DDTRACE_UNUSED VALUE self, VALUE collector
   thread_context_collector_state *state;
   TypedData_Get_Struct(collector_instance, thread_context_collector_state, &thread_context_collector_typed_data, state);
 
-  state->stats = (struct stats) {}; // Resets all stats back to zero
+  state->stats = (struct stats) {0}; // Resets all stats back to zero
 
   // No need to clean-up the per-thread context because the CpuAndWallTimeWorker always cleans
   // it up unconditionally on every start/restart and that includes after a fork.
@@ -2154,7 +2145,7 @@ void thread_context_collector_stats(VALUE self_instance, VALUE stats_hash) {
 void thread_context_collector_stats_reset_not_thread_safe(VALUE self_instance) {
   thread_context_collector_state *state;
   TypedData_Get_Struct(self_instance, thread_context_collector_state, &thread_context_collector_typed_data, state);
-  state->stats = (struct stats) {};
+  state->stats = (struct stats) {0};
 }
 
 static void mark_thread_as_profiler_internal(per_thread_context *ctx) {

@@ -132,7 +132,7 @@ static VALUE _native_sample(int argc, VALUE *argv, DDTRACE_UNUSED VALUE _self) {
   VALUE zero = INT2NUM(0);
   // Pass `heap_sample: {new_object: ..., alloc_class: ...}` to also record this sample for heap profiling
   VALUE heap_sample_options = rb_hash_lookup2(options, ID2SYM(rb_intern("heap_sample")), Qnil);
-  heap_sample_values heap_sample = {};
+  heap_sample_values heap_sample = {0};
   if (heap_sample_options != Qnil) {
     ENFORCE_TYPE(heap_sample_options, T_HASH);
     heap_sample.new_object = rb_hash_fetch(heap_sample_options, ID2SYM(rb_intern("new_object")));
@@ -255,8 +255,11 @@ static void categorize_sample_state(
   sample_labels labels,
   frame_info frame,
   ddog_CharSlice method,
-  DDTRACE_UNUSED ddog_CharSlice filename
+  ddog_CharSlice filename
 ) {
+  #ifdef NO_PRIMITIVE_POP
+    (void) filename;
+  #endif
   ddog_prof_Label *state_label = labels.state_label;
 
   // Did the caller already provide the state?
@@ -450,10 +453,10 @@ void sample_thread(
     } else if (show_classes) {
       ssize_t written = ddtrace_location_label(cme, iseq, qualified_name_buf, qualified_name_buf_size);
       if (written > 0) {
-        frame_name = (ddog_CharSlice) {.ptr = qualified_name_buf, .len = written};
+        frame_name = (ddog_CharSlice) {.ptr = qualified_name_buf, .len = (size_t) written};
         scratch_name = qualified_name_buf;
-        qualified_name_buf += written;
-        qualified_name_buf_size -= written;
+        qualified_name_buf += frame_name.len;
+        qualified_name_buf_size -= frame_name.len;
       } else {
         frame_name = unqualified_name(cme, iseq); // just the method name
       }
@@ -478,7 +481,7 @@ void sample_thread(
     int libdatadog_stores_stacks_flipped_from_rb_profile_frames_index = top_of_stack_position - i;
 
     locations.ptr[libdatadog_stores_stacks_flipped_from_rb_profile_frames_index] = (ddog_prof_Location) {
-      .mapping = {.filename = DDOG_CHARSLICE_C(""), .build_id = DDOG_CHARSLICE_C(""), .build_id_id = {}},
+      .mapping = {.filename = DDOG_CHARSLICE_C(""), .build_id = DDOG_CHARSLICE_C(""), .build_id_id = {0}},
       .function = (ddog_prof_Function) {.name = frame_name, .filename = filename_slice},
       .line = line,
     };
@@ -627,11 +630,10 @@ static void maybe_trim_template_random_ids(
   if (pos > 1 && frame_name->ptr[pos-1] == '_') pos--;
 
   // If we got here, we matched on our pattern. Let's slice the length of the string to exclude it.
+  frame_name->len = (size_t) pos;
   if (has_block_suffix) {
-    memcpy(scratch_name + pos, block_suffix, block_suffix_len);
-    frame_name->len = pos + block_suffix_len;
-  } else {
-    frame_name->len = pos;
+    memcpy(scratch_name + frame_name->len, block_suffix, block_suffix_len);
+    frame_name->len += block_suffix_len;
   }
 }
 
@@ -639,8 +641,8 @@ static void add_truncated_frames_placeholder(ddog_prof_Location *locations) {
   // Important note: The strings below are static so we don't need to worry about their lifetime. If we ever want to change
   // this to non-static strings, don't forget to check that lifetimes are properly respected.
   locations[0] = (ddog_prof_Location) {
-    .mapping = {.filename = DDOG_CHARSLICE_C(""), .build_id = DDOG_CHARSLICE_C(""), .build_id_id = {}},
-    .function = {.name = DDOG_CHARSLICE_C("Truncated Frames"), .filename = DDOG_CHARSLICE_C(""), .filename_id = {}},
+    .mapping = {.filename = DDOG_CHARSLICE_C(""), .build_id = DDOG_CHARSLICE_C(""), .build_id_id = {0}},
+    .function = {.name = DDOG_CHARSLICE_C("Truncated Frames"), .filename = DDOG_CHARSLICE_C(""), .filename_id = {0}},
     .line = 0,
   };
 }
@@ -686,7 +688,7 @@ void record_placeholder_stack(
   ddog_CharSlice placeholder_stack
 ) {
   ddog_prof_Location placeholder_location = {
-    .mapping = {.filename = DDOG_CHARSLICE_C(""), .build_id = DDOG_CHARSLICE_C(""), .build_id_id = {}},
+    .mapping = {.filename = DDOG_CHARSLICE_C(""), .build_id = DDOG_CHARSLICE_C(""), .build_id_id = {0}},
     .function = {.name = DDOG_CHARSLICE_C(""), .filename = placeholder_stack},
     .line = 0,
   };
