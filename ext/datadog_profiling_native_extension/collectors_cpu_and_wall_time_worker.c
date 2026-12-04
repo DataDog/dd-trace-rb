@@ -1742,6 +1742,7 @@ static VALUE _native_resume_signals(DDTRACE_UNUSED VALUE self) {
     #ifdef HAVE_RUBY_THREAD_STORAGE_API
       VALUE target_thread = event_data->thread;
     #else
+      (void) event_data;
       // On Ruby 3.2 the event does not carry the thread, but all events fire on the thread itself.
       // However, during early thread startup rb_thread_current() can crash because the execution context (Fiber) isn't
       // stored in TLS yet; ruby_native_thread_p() guards against this.
