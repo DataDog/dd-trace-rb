@@ -11,6 +11,7 @@ typedef struct {
   uint16_t size_bytes;
   uint16_t frame_count;
   uint8_t stack_truncated : 1;
+  uint8_t kind;
   monotonic_time_t timestamp;
   cpu_time_t cpu_time;
 } miteruby_interned_event_header_t;
@@ -29,6 +30,16 @@ typedef struct {
 typedef struct {
   uint16_t value;
 } miteruby_thread_id_t;
+
+typedef struct {
+  miteruby_interned_event_header_t header;
+  miteruby_thread_id_t thread_id;
+  long wall_duration_ns;
+  long cpu_duration_ns;
+  gc_profile_metadata metadata;
+} miteruby_gc_step_t;
+
+_Static_assert(sizeof(miteruby_gc_step_t) % 8 == 0, "Interned GC events must preserve queue alignment");
 
 typedef struct {
   VALUE *entries;

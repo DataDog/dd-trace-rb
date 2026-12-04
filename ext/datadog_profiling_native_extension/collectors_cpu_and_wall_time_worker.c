@@ -343,6 +343,8 @@ static cpu_and_wall_time_worker_state *active_sampler_instance_state = NULL;
 
 static miteruby_raw_events_queue_t *miteruby_raw_events_queue;
 static pid_t miteruby_process_id;
+static cpu_time_t miteruby_gc_start_cpu_time = INVALID_CPU_TIME;
+static monotonic_time_t miteruby_gc_start_wall_time = {.ns = INVALID_TIME};
 
 // See handle_sampling_signal for details on what this does
 #ifdef NO_POSTPONED_TRIGGER
@@ -549,7 +551,6 @@ static VALUE _native_initialize(int argc, VALUE *argv, DDTRACE_UNUSED VALUE _sel
 
   // These hooks record exclusively through ThreadContext and StackRecorder.
   if (state->miteruby_enabled) {
-    state->gc_profiling_enabled = false;
     state->allocation_profiling_enabled = false;
     state->allocation_counting_enabled = false;
     state->gvl_profiling_enabled = false;
@@ -1030,6 +1031,11 @@ static VALUE _native_current_sigprof_signal_handler(DDTRACE_UNUSED VALUE self) {
   }
 }
 
+static void reset_miteruby_gc_start(void) {
+  miteruby_gc_start_cpu_time = INVALID_CPU_TIME;
+  miteruby_gc_start_wall_time.ns = INVALID_TIME;
+}
+
 static VALUE release_gvl_and_run_sampling_trigger_loop(VALUE instance) {
   cpu_and_wall_time_worker_state *state;
   TypedData_Get_Struct(instance, cpu_and_wall_time_worker_state, &cpu_and_wall_time_worker_typed_data, state);
@@ -1037,6 +1043,7 @@ static VALUE release_gvl_and_run_sampling_trigger_loop(VALUE instance) {
   // Final preparations: Setup signal handler and enable hooks. We run these here and not in `_native_sampling_loop`
   // because they may raise exceptions.
   install_sigprof_signal_handler(handle_sampling_signal, "handle_sampling_signal");
+  if (state->miteruby_enabled) reset_miteruby_gc_start();
   if (state->gc_profiling_enabled) rb_tracepoint_enable(state->gc_tracepoint);
   if (state->allocation_profiling_enabled) {
     rb_add_event_hook2(
@@ -1160,7 +1167,17 @@ static void on_gc_event(VALUE tracepoint_data, DDTRACE_UNUSED void *unused) {
 }
 
 static void handle_gc_event(cpu_and_wall_time_worker_state *state, rb_event_flag_t event) {
-  if (state->miteruby_enabled) return;
+  if (state->miteruby_enabled) {
+    // TODO: Right now we emit a step event for every GC, whereas we should coalesce small steps like we do in the existing profiler
+    if (event == RUBY_INTERNAL_EVENT_GC_ENTER) {
+      miteruby_gc_start_cpu_time = miteruby_current_thread_cpu_time();
+      miteruby_gc_start_wall_time.ns = monotonic_wall_time_now_ns();
+    } else if (event == RUBY_INTERNAL_EVENT_GC_EXIT) {
+      miteruby_publish_gc_step(miteruby_raw_events_queue, miteruby_gc_start_cpu_time, miteruby_gc_start_wall_time);
+      reset_miteruby_gc_start();
+    }
+    return;
+  }
 
   if (event == RUBY_INTERNAL_EVENT_GC_ENTER) {
     // A signal can arrive after GC_EXIT while `rb_during_gc` is still true; discard requests from the previous GC step.
@@ -1300,6 +1317,7 @@ static VALUE _native_miteruby_reset_after_fork(DDTRACE_UNUSED VALUE self) {
   if (error != 0) raise_syserr(error, "Failed to restore SIGPROF mask after miteruby fork reset");
   if (result != 0) raise_syserr(init_error, "Failed to initialize miteruby queue after fork");
 
+  reset_miteruby_gc_start();
   miteruby_consumer_reset();
   miteruby_process_id = process_id;
   return Qtrue;
@@ -1335,6 +1353,7 @@ static VALUE _native_miteruby_read_sample_headers(DDTRACE_UNUSED VALUE self) {
       return headers;
     }
     const miteruby_event_header_t *header = (const miteruby_event_header_t *)record.data;
+    if (header->kind != MITERUBY_KIND_STACK_SAMPLE) continue;
     VALUE sample_header = rb_hash_new();
     rb_hash_aset(sample_header, ID2SYM(rb_intern("stack_truncated")), header->stack_truncated ? Qtrue : Qfalse);
     rb_hash_aset(sample_header, ID2SYM(rb_intern("frame_count")), UINT2NUM(header->frame_count));

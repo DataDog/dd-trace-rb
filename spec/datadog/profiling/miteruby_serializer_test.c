@@ -304,6 +304,21 @@ static void test_sample_values(void) {
   assert(miteruby_allocator_currently_allocated_bytes_stat() == 0);
 }
 
+static void test_gc_cpu_attribution(void) {
+  serializer_thread_context context = {0};
+  gc_sample_batch batch = {0};
+  miteruby_event_deduped_sample_t sample = {.header = {.cpu_time = {.ns = 10}, .timestamp = {.ns = 20}}};
+  miteruby_gc_step_t step = {.cpu_duration_ns = 3, .wall_duration_ns = 4};
+
+  sample_values_for(&context, &sample);
+  account_gc_step(&context, &batch, &step);
+  sample.header.cpu_time.ns += 8;
+  sample.header.timestamp.ns += 12;
+  miteruby_sample_values values = sample_values_for(&context, &sample);
+  assert(values.cpu_time_ns == 5 && values.wall_time_ns == 12);
+  assert(batch.values.cpu_time_ns == 3 && batch.values.wall_time_ns == 4 && batch.values.timeline_wall_time_ns == 4);
+}
+
 static void test_reuse_after_error(void) {
   verstable_serializer_thread_contexts_map contexts;
   verstable_serializer_thread_contexts_map_init(&contexts);
@@ -826,6 +841,7 @@ C_TEST_MAIN(miteruby_serializer_test) {
   test_safe_line_lookup();
   test_string_table_ids();
   test_sample_values();
+  test_gc_cpu_attribution();
   test_reuse_after_error();
   test_retained_preparation_state();
   test_working_status();

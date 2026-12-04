@@ -25,7 +25,6 @@ typedef frame_info miteruby_sample_frames_t[MAX_FRAMES_LIMIT_PLUS_ONE];
 static bool miteruby_sample_event_publish_internal(
   miteruby_raw_events_queue_t *raw_events_queue, value_thread_t thread, const sigset_t *signal_mask, cpu_time_t cpu_time
 );
-static cpu_time_t current_thread_cpu_time(void);
 static inline monotonic_time_t monotonic_time_now(void);
 
 static bool miteruby_sample_event_try_publish(
@@ -39,7 +38,7 @@ static bool miteruby_sample_event_try_publish(
 bool miteruby_sample_event_publish_sighandler(miteruby_raw_events_queue_t *raw_events_queue) {
   int saved_errno = errno;
   bool published = miteruby_sample_event_try_publish(
-    raw_events_queue, (value_thread_t) {.value = rb_thread_current()}, NULL, current_thread_cpu_time()
+    raw_events_queue, (value_thread_t) {.value = rb_thread_current()}, NULL, miteruby_current_thread_cpu_time()
   );
   errno = saved_errno;
   return published;
@@ -47,7 +46,7 @@ bool miteruby_sample_event_publish_sighandler(miteruby_raw_events_queue_t *raw_e
 
 bool miteruby_sample_event_publish_mask(miteruby_raw_events_queue_t *raw_events_queue, const sigset_t *signal_mask) {
   return miteruby_sample_event_try_publish(
-    raw_events_queue, (value_thread_t) {.value = rb_thread_current()}, signal_mask, current_thread_cpu_time()
+    raw_events_queue, (value_thread_t) {.value = rb_thread_current()}, signal_mask, miteruby_current_thread_cpu_time()
   );
 }
 
@@ -55,14 +54,32 @@ bool miteruby_sample_event_publish_testing(miteruby_raw_events_queue_t *raw_even
   return miteruby_sample_event_try_publish(raw_events_queue, thread, signal_mask, cpu_time);
 }
 
-static cpu_time_t current_thread_cpu_time(void) {
-  struct timespec cpu_time;
-  if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &cpu_time) != 0) return INVALID_CPU_TIME;
-  return (cpu_time_t) {.ns = SECONDS_AS_NS(cpu_time.tv_sec) + cpu_time.tv_nsec};
-}
-
 static inline monotonic_time_t monotonic_time_now(void) {
   return (monotonic_time_t) {.ns = monotonic_wall_time_now_ns()};
+}
+
+bool miteruby_publish_gc_step(miteruby_raw_events_queue_t *queue, cpu_time_t start_cpu_time, monotonic_time_t start_wall_time) {
+  if (start_wall_time.ns == INVALID_TIME) return false;
+
+  gc_profile_metadata metadata = gc_profiling_snapshot();
+  value_thread_t thread = {.value = rb_thread_current()};
+  cpu_time_t end_cpu_time = miteruby_current_thread_cpu_time();
+  monotonic_time_t end_wall_time = monotonic_time_now();
+  miteruby_gc_event_t step = {
+    .header = {
+      .size_words = sizeof(step) / sizeof(uint64_t),
+      .kind = MITERUBY_KIND_GC_STEP,
+      .thread = thread,
+      .cpu_time = end_cpu_time,
+      .timestamp = end_wall_time,
+    },
+    .metadata = metadata,
+    .start_cpu_time = start_cpu_time,
+    .start_wall_time = start_wall_time,
+  };
+  // The SIGPROF handler skips enqueueing during GC. If that changes, set this to SIGPROF
+  // or the handler could deadlock trying to acquire the interrupted thread's queue lock.
+  return miteruby_raw_events_queue_try_write(queue, (const uint64_t *)&step, step.header.size_words, NULL);
 }
 
 // TODO: Revisit upstream rb_profile_frames if we accept its block/eval fidelity trade-off (see design/EventDesign.md),

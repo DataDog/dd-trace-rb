@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "../private_vm_api_access.h"
+#include "../collectors_gc_profiling_helper.h"
 
 // See design/EventDesign.md for field semantics and storage requirements.
 typedef struct {
@@ -33,6 +34,7 @@ typedef struct {
 } miteruby_bytecode_pos_t;
 
 #define MITERUBY_KIND_STACK_SAMPLE 0
+#define MITERUBY_KIND_GC_STEP 1
 
 #define MITERUBY_SIZE_WORDS_BITS 13
 #define MITERUBY_SIZE_WORDS_LIMIT (1U << MITERUBY_SIZE_WORDS_BITS)
@@ -48,6 +50,15 @@ typedef struct __attribute__((packed)) {
   cpu_time_t cpu_time;                              // offset: 12
   value_thread_t thread;                            // offset: 20
 } miteruby_event_header_t;
+
+typedef struct {
+  miteruby_event_header_t header;
+  gc_profile_metadata metadata;
+  cpu_time_t start_cpu_time;
+  monotonic_time_t start_wall_time;
+} miteruby_gc_event_t;
+
+_Static_assert(sizeof(miteruby_gc_event_t) % 8 == 0, "Raw GC events must occupy whole queue words");
 
 typedef struct {
   miteruby_event_header_t header; // offset: 0

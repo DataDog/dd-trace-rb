@@ -4,6 +4,7 @@
 
 #include "raw_events_queue.h"
 #include "event.h"
+#include "../time_helpers.h"
 
 // ALL miteruby_sample_event_publish_* events MUST have the main ractor's GVL and no GC in progress. That's because
 // we're about to grab Ruby VALUEs on the stack and we must tell the GC about them.
@@ -20,3 +21,11 @@ bool miteruby_sample_event_publish_mask(miteruby_raw_events_queue_t *raw_events_
 
 // For tests requiring deterministic CPU readings, including unavailable readings.
 bool miteruby_sample_event_publish_testing(miteruby_raw_events_queue_t *raw_events_queue, value_thread_t thread, const sigset_t *signal_mask, cpu_time_t cpu_time);
+
+static inline cpu_time_t miteruby_current_thread_cpu_time(void) {
+  struct timespec cpu_time;
+  if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &cpu_time) != 0) return INVALID_CPU_TIME;
+  return (cpu_time_t) {.ns = SECONDS_AS_NS(cpu_time.tv_sec) + cpu_time.tv_nsec};
+}
+
+bool miteruby_publish_gc_step(miteruby_raw_events_queue_t *queue, cpu_time_t start_cpu_time, monotonic_time_t start_wall_time);

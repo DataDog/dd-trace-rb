@@ -137,10 +137,11 @@ RSpec.describe Datadog::Profiling::Collectors::CpuAndWallTimeWorker do
           [[1, 2], [3, 4], [5, 2], [6, 4], [7, 4], [8, 2]],
         )
         expect(profile.sample).to be_empty
-        expect(profile.function.size).to eq(2)
-        expect(profile.location.first(2).map { |location| decode_frame_from_pprof(profile, location.id) }).to eq([
+        expect(profile.function.size).to eq(3)
+        expect(profile.location.map { |location| decode_frame_from_pprof(profile, location.id) }).to eq([
           ProfileHelpers::Frame.new("", "In native code", 0),
           ProfileHelpers::Frame.new("Truncated Frames", "", 0),
+          ProfileHelpers::Frame.new("", "Garbage Collection", 0),
         ])
         expect(profile.time_nanos).to be > 0
         expect(profile.duration_nanos).to be > 0
@@ -2099,14 +2100,14 @@ RSpec.describe Datadog::Profiling::Collectors::CpuAndWallTimeWorker do
           skip "Ruby 2.5 requires the no-signals workaround" if !no_signals && RUBY_VERSION.start_with?("2.5.")
         end
 
-        it "samples and exports across restarts with legacy hooks disabled" do
+        it "exports GC timeline samples across restarts" do
           expect(Datadog::Profiling::StackRecorder).to_not receive(:new)
           expect(Datadog::Profiling::Collectors::ThreadContext).to_not receive(:new)
 
           2.times do
             cpu_and_wall_time_worker.start
             wait_until_running
-            expect(described_class::Testing._native_gc_tracepoint(cpu_and_wall_time_worker)).to_not be_enabled
+            expect(described_class::Testing._native_gc_tracepoint(cpu_and_wall_time_worker)).to be_enabled
             expect(described_class._native_allocation_count).to be_nil
             expect(described_class::Testing._native_gvl_profiling_hook_active(cpu_and_wall_time_worker)).to be false
 
@@ -2115,10 +2116,15 @@ RSpec.describe Datadog::Profiling::Collectors::CpuAndWallTimeWorker do
             loop_until do
               described_class::Testing._native_miteruby_wake_reader
               Thread.pass
-              cpu_and_wall_time_worker.stats.fetch(:miteruby_interned_events_queue_used_size_bytes) > 0
+              described_class::Testing._native_miteruby_raw_events_queue_empty?
             end
             samples = samples_from_pprof(cpu_and_wall_time_worker.prepare_serialize.serialize!)
-            expect(samples).to_not be_empty
+            gc = samples.find { |sample| sample.labels[:"gc cause"] == "GC.start()" && sample.labels[:"gc type"] == "major" }
+            expect(gc).to_not be_nil
+            expect(gc.locations).to eq([ProfileHelpers::Frame.new("", "Garbage Collection", 0)])
+            expect(gc.labels).to include("thread id": "GC", "thread name": "Garbage Collection", event: "gc",
+              state: "had cpu", "gc reason": an_instance_of(String))
+            expect(gc.values).to include("cpu-samples": 1, "cpu-time": be > 0, "wall-time": be > 0, timeline: gc.values.fetch(:"wall-time"))
             expect(samples.map(&:labels)).to all(include(miteruby: 1))
             expect(cpu_and_wall_time_worker.stats_and_reset_not_thread_safe).to include(
               allocation_sampled: nil,
@@ -2535,6 +2541,7 @@ RSpec.describe Datadog::Profiling::Collectors::CpuAndWallTimeWorker do
   end
 
   describe "miteruby consumer" do
+    let(:gc_profiling_enabled) { false }
     let(:profiling_native_extension_path) do
       $LOADED_FEATURES.find { |path| File.basename(path).start_with?("datadog_profiling_native_extension.") }
     end
@@ -2616,7 +2623,7 @@ RSpec.describe Datadog::Profiling::Collectors::CpuAndWallTimeWorker do
         profiling_native_extension_path,
       ])
       expect(profile.function.map(&:id)).to eq((1..profile.function.size).to_a)
-      expect(profile.location.size).to eq(2 + location_count)
+      expect(profile.location.size).to eq(3 + location_count)
       expect(profile.location.map(&:id)).to eq((1..profile.location.size).to_a)
       frames = profile.location.map { |location| decode_frame_from_pprof(profile, location.id) }
       source_file, source_line = MiterubyStringEmission.instance_method(:capture).source_location
@@ -2759,7 +2766,7 @@ RSpec.describe Datadog::Profiling::Collectors::CpuAndWallTimeWorker do
 
       expect(profile.string_table.to_a).to include(*filenames)
       expect(profile.sample.size).to eq(400)
-      expect(profile.location.size).to eq(2 + location_count)
+      expect(profile.location.size).to eq(3 + location_count)
     end
 
     it "serializes every buffered event before clearing the queue" do
@@ -2780,9 +2787,9 @@ RSpec.describe Datadog::Profiling::Collectors::CpuAndWallTimeWorker do
       profile = decode_profile(encoded_profile)
       expect(profile.sample.size).to eq(3)
       expect(profile.sample_type.size).to eq(6)
-      expect(profile.function.size).to eq(2 + function_count)
+      expect(profile.function.size).to eq(3 + function_count)
       next_profile = decode_profile(recorded_miteruby_profile)
-      expect(next_profile.function.size).to eq(2)
+      expect(next_profile.function.size).to eq(3)
       expect(next_profile.sample).to be_empty
       expect(serializer.stats).to eq({})
       expect(cpu_and_wall_time_worker.stats).to include(miteruby_interned_events_queue_used_size_bytes: 0)
@@ -3233,12 +3240,14 @@ RSpec.describe Datadog::Profiling::Collectors::CpuAndWallTimeWorker do
       encoded_profile = recorded_miteruby_profile
       samples = samples_from_pprof(encoded_profile)
       profile = decode_profile(encoded_profile)
-      pairs = profile.string_table.to_a.slice(20, thread_count * 2).each_slice(2).to_a
+      empty_profile = decode_profile(recorded_miteruby_profile)
+      fixed_strings = empty_profile.string_table.size
+      pairs = profile.string_table.to_a.slice(fixed_strings, thread_count * 2).each_slice(2).to_a
 
       expect(pairs).to include(*samples.map { |sample| sample.labels.values_at(:"thread name", :"thread id") }.uniq)
       expect(pairs.map(&:first)).to include("main", "miteruby named thread")
       expect(pairs.map(&:last)).to include(*threads.map { |thread| thread.object_id.to_s })
-      expect(profile.function.find { |function| function.id == 3 }.name).to eq(20 + thread_count * 2)
+      expect(profile.function[empty_profile.function.size].name).to eq(fixed_strings + thread_count * 2)
     ensure
       threads&.each { |thread| thread.kill.join }
       Thread.current.name = original_name

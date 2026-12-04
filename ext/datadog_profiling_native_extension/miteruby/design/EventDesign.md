@@ -1,7 +1,7 @@
 # MITERUBY event design
 
-In-memory format for individual events captured by miteruby. The raw queue stores
-`miteruby_event_stack_sample_t` records. The interned queue stores `miteruby_event_deduped_sample_t` records.
+Miteruby records stack samples and GC steps. Producers write events to the raw queue. The consumer
+reads them in order and writes their interned representations to a batch for the serializer.
 
 ## Structures
 
@@ -49,6 +49,7 @@ typedef struct {
   uint16_t size_bytes;
   uint16_t frame_count;
   uint8_t stack_truncated : 1;
+  uint8_t kind;
   monotonic_time_t timestamp;
   cpu_time_t cpu_time;
 } miteruby_interned_event_header_t; // 24 bytes
@@ -176,6 +177,17 @@ typedef struct {
   0 is a valid offset. Stack lookup, reservation, and commit live in `stack_dedup.c`, which borrows the consumer's queue.
 - Stack offsets refer to the queue that owns them. Export preparation clears the consumer's stack map before transferring
   that queue to the serializer; subsequent samples use a fresh queue and map. Reset also clears the map.
+
+### miteruby_gc_event_t and miteruby_gc_step_t
+
+On GC_EXIT the worker publishes one raw event for the completed step. Its header holds the collecting
+thread and the exit clocks. The payload holds the enter clocks and the GC metadata observed at exit.
+The consumer stores the thread ID, exit timestamp, CPU and wall durations, and metadata in the interned
+step.
+
+The serializer deducts the step’s CPU time from the collecting thread’s next measured CPU delta.
+For the GC timeline it sums step durations and uses the last exit’s timestamp and labels. It emits a
+sample at the 10 ms threshold, when a major collection finishes, or at the end of the profile.
 
 ## Export ownership and GC lifetime
 

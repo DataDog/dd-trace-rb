@@ -194,8 +194,6 @@ static void consumer_mark(void *data) {
   //
   // (Holding the consumer mutex while blocking production is safe: publishers never acquire it, and queue marking
   // masks SIGPROF before taking the producer lock.)
-  //
-  // Every VALUE held by the consumer is protected by the queue, or the thread or function arrays; other buffers hold copies.
   miteruby_raw_events_queue_mark(state->raw_events_queue);
 
   // Mark with pinning functions, not rb_gc_mark_movable: references held elsewhere are neither marked nor updated
@@ -524,7 +522,34 @@ static miteruby_consumer_exit_reason_t intern_location(miteruby_location_t locat
   return insert_location(location, id);
 }
 
+static miteruby_consumer_exit_reason_t intern_gc_event(const miteruby_gc_event_t *event) {
+  miteruby_interned_events_queue_t *queue = consumer_state.interned_events_queue;
+  if (sizeof(miteruby_gc_step_t) > queue->capacity - queue->pos) return MITERUBY_CONSUMER_INTERNED_EVENTS_QUEUE_FULL;
+  miteruby_thread_id_t thread_id;
+  miteruby_consumer_exit_reason_t reason = retain_thread(event->header.thread.value, &thread_id);
+  if (reason != MITERUBY_CONSUMER_OK) return reason;
+
+  long cpu_start = event->start_cpu_time.ns;
+  long cpu_end = event->header.cpu_time.ns;
+  long wall_start = event->start_wall_time.ns;
+  long wall_end = event->header.timestamp.ns;
+  miteruby_gc_step_t step = {
+    .header = {.kind = MITERUBY_KIND_GC_STEP, .size_bytes = sizeof(step), .timestamp = event->header.timestamp},
+    .thread_id = thread_id,
+    .wall_duration_ns = wall_start >= 0 && wall_end > wall_start ? wall_end - wall_start : 0,
+    .cpu_duration_ns = cpu_start >= 0 && cpu_end > cpu_start ? cpu_end - cpu_start : 0,
+    .metadata = event->metadata,
+  };
+  memcpy(queue->data + queue->pos, &step, sizeof(step));
+  queue->pos += sizeof(step);
+  return MITERUBY_CONSUMER_OK;
+}
+
 static miteruby_consumer_exit_reason_t intern_event(const miteruby_event_header_t *input_header) {
+  if (input_header->kind == MITERUBY_KIND_GC_STEP) {
+    return intern_gc_event(__builtin_assume_aligned(input_header, sizeof(uint64_t)));
+  }
+
   // The aligned here is because "miteruby_event_header_t" is marked as packed, but we know that in the raw events
   // queue it's stored with word alignment.
   const miteruby_event_stack_sample_t *event = __builtin_assume_aligned(input_header, sizeof(uint64_t));

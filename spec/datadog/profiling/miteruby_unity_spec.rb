@@ -53,6 +53,7 @@ RSpec.describe "miteruby_unity.o" do
       miteruby_consumer_reset
       miteruby_consumer_stats
       miteruby_init_can_overflow
+      miteruby_publish_gc_step
       miteruby_raw_events_queue_destroy
       miteruby_raw_events_queue_init
       miteruby_raw_events_queue_read

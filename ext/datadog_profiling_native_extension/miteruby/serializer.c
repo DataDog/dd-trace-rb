@@ -47,6 +47,7 @@ typedef struct {
   uint64_t last_batch_generation;
   bool has_previous_sample;
   cpu_time_t cpu_time_at_previous_sample;
+  long pending_gc_cpu_ns;
   monotonic_time_t monotonic_time_at_previous_sample;
 } serializer_thread_context;
 
@@ -85,10 +86,25 @@ enum fixed_strings {
   PPROF_STRING_MAIN_THREAD,
   PPROF_STRING_UNNAMED_NATIVE_THREAD,
   PPROF_STRING_UNNAMED_THREAD,
-  PPROF_STRING_FIRST_DYNAMIC,
+  PPROF_STRING_GC_ID,
+  PPROF_STRING_GC_NAME,
+  PPROF_STRING_EVENT,
+  PPROF_STRING_GC_EVENT,
+  PPROF_STRING_GC_CAUSE,
+  PPROF_STRING_GC_TYPE,
+  PPROF_STRING_GC_REASON,
+  PPROF_STRING_GC_METADATA,
+  PPROF_STRING_FIRST_DYNAMIC = PPROF_STRING_GC_METADATA + GC_PROFILE_STRING_COUNT,
 };
 
 static const char *const fixed_string_values[] = {
+  [PPROF_STRING_GC_ID] = "GC",
+  [PPROF_STRING_GC_NAME] = "Garbage Collection",
+  [PPROF_STRING_EVENT] = "event",
+  [PPROF_STRING_GC_EVENT] = "gc",
+  [PPROF_STRING_GC_CAUSE] = "gc cause",
+  [PPROF_STRING_GC_TYPE] = "gc type",
+  [PPROF_STRING_GC_REASON] = "gc reason",
   [PPROF_STRING_EMPTY] = "",
   [PPROF_STRING_CPU_TIME] = "cpu-time",
   [PPROF_STRING_NANOSECONDS] = "nanoseconds",
@@ -114,10 +130,12 @@ static const char *const fixed_string_values[] = {
 enum fixed_functions {
   PPROF_FUNCTION_NATIVE = 1,
   PPROF_FUNCTION_TRUNCATED,
+  PPROF_FUNCTION_GC,
   PPROF_FUNCTION_FIRST_DYNAMIC,
 };
 
 static const miteruby_pprof_fragment_function_function_t fixed_function_values[] = {
+  [PPROF_FUNCTION_GC] = {.id = PPROF_FUNCTION_GC, .filename = PPROF_STRING_GC_NAME},
   [PPROF_FUNCTION_NATIVE] = {.id = PPROF_FUNCTION_NATIVE, .name = PPROF_STRING_EMPTY, .filename = PPROF_STRING_IN_NATIVE_CODE},
   [PPROF_FUNCTION_TRUNCATED] = {.id = PPROF_FUNCTION_TRUNCATED, .name = PPROF_STRING_TRUNCATED_FRAMES, .filename = PPROF_STRING_EMPTY},
 };
@@ -125,10 +143,12 @@ static const miteruby_pprof_fragment_function_function_t fixed_function_values[]
 enum fixed_locations {
   PPROF_LOCATION_NATIVE = 1,
   PPROF_LOCATION_TRUNCATED,
+  PPROF_LOCATION_GC,
   PPROF_LOCATION_FIRST_DYNAMIC,
 };
 
 static const miteruby_pprof_fragment_location_location_t fixed_location_values[] = {
+  [PPROF_LOCATION_GC] = {.id = PPROF_LOCATION_GC, .has_line = true, .line = {.function_id = PPROF_FUNCTION_GC}},
   [PPROF_LOCATION_NATIVE] = {.id = PPROF_LOCATION_NATIVE, .has_line = true, .line = {.function_id = PPROF_FUNCTION_NATIVE}},
   [PPROF_LOCATION_TRUNCATED] = {.id = PPROF_LOCATION_TRUNCATED, .has_line = true, .line = {.function_id = PPROF_FUNCTION_TRUNCATED}},
 };
@@ -428,6 +448,8 @@ static miteruby_sample_values sample_values_for(
   if (cpu_time.ns != INVALID_CPU_TIME.ns) {
     values.cpu_time_ns = context->cpu_time_at_previous_sample.ns == INVALID_CPU_TIME.ns ?
       0 : cpu_time.ns - context->cpu_time_at_previous_sample.ns;
+    values.cpu_time_ns -= long_min_of(context->pending_gc_cpu_ns, long_max_of(0, values.cpu_time_ns));
+    context->pending_gc_cpu_ns = 0;
     context->cpu_time_at_previous_sample = cpu_time;
   }
   context->monotonic_time_at_previous_sample = monotonic_time;
@@ -595,22 +617,13 @@ static bool encode_sample(
 
 static miteruby_serializer_exit_reason_t emit_sample_fragment(
   pb_ostream_t *stream, const uint64_t *location_ids, size_t location_count, miteruby_sample_values values,
-  const serializer_thread_context *context, int64_t end_timestamp_ns
+  const miteruby_pprof_fragment_sample_sample_label_t *labels, size_t label_count
 ) {
   uint64_t pprof_values[] = {
     (uint64_t) values.cpu_time_ns, values.cpu_or_wall_samples, (uint64_t) values.wall_time_ns,
     values.alloc_samples, values.alloc_samples_unscaled, (uint64_t) values.timeline_wall_time_ns,
   };
-  miteruby_pprof_fragment_sample_sample_label_t labels[] = {
-    {.key = PPROF_STRING_THREAD_ID, .str = context->thread_id_string_id},
-    {.key = PPROF_STRING_THREAD_NAME, .str = context->thread_name_string_id},
-    {.key = PPROF_STRING_STATE, .str = PPROF_STRING_HAD_CPU}, // TODO: Port thread state categorization to miteruby once we support pure wall-time samples; see https://github.com/DataDog/dd-trace-rb/pull/new/ivoanjo/research-thread-state for how to do this with miteruby
-    {.key = PPROF_STRING_MITERUBY, .num = 1},
-    {.key = PPROF_STRING_END_TIMESTAMP_NS, .num = end_timestamp_ns},
-  };
   size_t value_count = sizeof(pprof_values) / sizeof(pprof_values[0]);
-  size_t label_count = sizeof(labels) / sizeof(labels[0]);
-  // This buffer uses 257 bytes plus 10 bytes per frame, about 6.1 KiB at the 600-frame limit.
   uint8_t bytes[10 * (location_count + value_count) + 2 * 11 + label_count * (2 + MITERUBY_PPROF_FRAGMENT_SAMPLE_SAMPLE_LABEL_SIZE)];
   pb_ostream_t body = pb_ostream_from_buffer(bytes, sizeof(bytes));
   if (!encode_sample(&body, location_ids, location_count, pprof_values, value_count, labels, label_count) ||
@@ -618,6 +631,56 @@ static miteruby_serializer_exit_reason_t emit_sample_fragment(
       !pb_encode_string(stream, bytes, body.bytes_written))
     return MITERUBY_SERIALIZER_SAMPLE_ENCODING_ERROR;
   return MITERUBY_SERIALIZER_OK;
+}
+
+static miteruby_serializer_exit_reason_t emit_stack_sample(
+  pb_ostream_t *stream, const uint64_t *location_ids, size_t location_count, miteruby_sample_values values,
+  const serializer_thread_context *context, int64_t end_timestamp_ns
+) {
+  miteruby_pprof_fragment_sample_sample_label_t labels[] = {
+    {.key = PPROF_STRING_THREAD_ID, .str = context->thread_id_string_id},
+    {.key = PPROF_STRING_THREAD_NAME, .str = context->thread_name_string_id},
+    {.key = PPROF_STRING_STATE, .str = PPROF_STRING_HAD_CPU}, // TODO: Port thread state categorization to miteruby once we support pure wall-time samples; see https://github.com/DataDog/dd-trace-rb/pull/new/ivoanjo/research-thread-state for how to do this with miteruby
+    {.key = PPROF_STRING_MITERUBY, .num = 1},
+    {.key = PPROF_STRING_END_TIMESTAMP_NS, .num = end_timestamp_ns},
+  };
+  return emit_sample_fragment(stream, location_ids, location_count, values, labels, sizeof(labels) / sizeof(labels[0]));
+}
+
+typedef struct {
+  miteruby_sample_values values;
+  long end_ns;
+  gc_profile_metadata metadata;
+} gc_sample_batch;
+
+static miteruby_serializer_exit_reason_t emit_gc_sample(pb_ostream_t *stream, const gc_sample_batch *batch, int64_t end_timestamp_ns) {
+  uint64_t location = PPROF_LOCATION_GC;
+  miteruby_pprof_fragment_sample_sample_label_t labels[] = {
+    {.key = PPROF_STRING_THREAD_ID, .str = PPROF_STRING_GC_ID},
+    {.key = PPROF_STRING_THREAD_NAME, .str = PPROF_STRING_GC_NAME},
+    {.key = PPROF_STRING_STATE, .str = PPROF_STRING_HAD_CPU},
+    {.key = PPROF_STRING_MITERUBY, .num = 1},
+    {.key = PPROF_STRING_END_TIMESTAMP_NS, .num = end_timestamp_ns},
+    {.key = PPROF_STRING_EVENT, .str = PPROF_STRING_GC_EVENT},
+    {.key = PPROF_STRING_GC_CAUSE, .str = PPROF_STRING_GC_METADATA + batch->metadata.cause},
+    {.key = PPROF_STRING_GC_TYPE, .str = PPROF_STRING_GC_METADATA + batch->metadata.type},
+    {.key = PPROF_STRING_GC_REASON, .str = PPROF_STRING_GC_METADATA + batch->metadata.reason},
+  };
+  size_t count = sizeof(labels) / sizeof(labels[0]);
+  if (batch->metadata.type == GC_PROFILE_MINOR) count--;
+  return emit_sample_fragment(stream, &location, 1, batch->values, labels, count);
+}
+
+static void account_gc_step(serializer_thread_context *context, gc_sample_batch *batch, const miteruby_gc_step_t *step) {
+  if (context->has_previous_sample && context->cpu_time_at_previous_sample.ns != INVALID_CPU_TIME.ns) {
+    context->pending_gc_cpu_ns += long_min_of(step->cpu_duration_ns, LONG_MAX - context->pending_gc_cpu_ns);
+  }
+  batch->values.cpu_time_ns += step->cpu_duration_ns;
+  batch->values.wall_time_ns += step->wall_duration_ns;
+  batch->values.timeline_wall_time_ns = batch->values.wall_time_ns;
+  batch->values.cpu_or_wall_samples = 1;
+  batch->metadata = step->metadata;
+  batch->end_ns = step->header.timestamp.ns;
 }
 
 MITERUBY_INTERNAL miteruby_serializer_exit_reason_t serializer_step1_serialize_with_gvl_with_consumer_lock(
@@ -692,6 +755,10 @@ static miteruby_serializer_exit_reason_t prepare_serialize_with_gvl(
     const char *string = fixed_string_values[i];
     RETURN_IF_ERROR(emit_string_table_entry(stream, string, strlen(string)));
     RETURN_IF_ERROR(flush_if_needed(state));
+  }
+
+  for (size_t i = 0; i < GC_PROFILE_STRING_COUNT; i++) {
+    RETURN_IF_ERROR(emit_string_table_entry(stream, gc_profile_strings[i].ptr, gc_profile_strings[i].len));
   }
 
   // 2. Emit FragmentStringTable: From profile data - threads (Requires GVL, depends: 1)
@@ -862,8 +929,25 @@ static miteruby_serializer_exit_reason_t serialize_no_gvl(miteruby_serializer_pe
   RETURN_IF_ERROR(flush_if_needed(state));
 
   // 10. Emit FragmentSample (Does not require GVL, depends: 2)
+  gc_sample_batch batch = {0};
+  long last_gc_end_ns = 0;
   for (size_t pos = 0; pos < interned_events_pos;) {
-    const miteruby_event_deduped_sample_t *event = miteruby_deduped_event_at(interned_events_queue, pos);
+    const miteruby_interned_event_header_t *header = (const miteruby_interned_event_header_t *)(interned_events_queue->data + pos);
+    pos += header->size_bytes;
+    if (header->kind == MITERUBY_KIND_GC_STEP) {
+      const miteruby_gc_step_t *step = (const miteruby_gc_step_t *)header;
+      if (step->thread_id.value >= thread_count) return MITERUBY_SERIALIZER_THREAD_CONTEXT_MISSING;
+      serializer_thread_context *context = state->thread_contexts_by_id[step->thread_id.value];
+      account_gc_step(context, &batch, step);
+      if (batch.end_ns - last_gc_end_ns >= TIME_BETWEEN_GC_EVENTS_NS || step->metadata.major_finished) {
+        RETURN_IF_ERROR(emit_gc_sample(stream, &batch, monotonic_to_system_epoch_ns(&time_converter, batch.end_ns)));
+        RETURN_IF_ERROR(flush_if_needed(state));
+        last_gc_end_ns = batch.end_ns;
+        batch = (gc_sample_batch) {0};
+      }
+      continue;
+    }
+    const miteruby_event_deduped_sample_t *event = (const miteruby_event_deduped_sample_t *)header;
     miteruby_stack_t stack = miteruby_stack_dedup_get(interned_events_queue, event->stack_offset);
     bool unavailable = stack.frame_count == 0;
     size_t location_count = unavailable ? 1 : stack.frame_count;
@@ -878,9 +962,11 @@ static miteruby_serializer_exit_reason_t serialize_no_gvl(miteruby_serializer_pe
     serializer_thread_context *context = state->thread_contexts_by_id[event->thread_id.value];
     miteruby_sample_values values = sample_values_for(context, event);
     int64_t end_timestamp_ns = monotonic_to_system_epoch_ns(&time_converter, event->header.timestamp.ns);
-    RETURN_IF_ERROR(emit_sample_fragment(stream, location_ids, location_count, values, context, end_timestamp_ns));
+    RETURN_IF_ERROR(emit_stack_sample(stream, location_ids, location_count, values, context, end_timestamp_ns));
     RETURN_IF_ERROR(flush_if_needed(state));
-    pos += event->header.size_bytes;
+  }
+  if (batch.values.cpu_or_wall_samples) {
+    RETURN_IF_ERROR(emit_gc_sample(stream, &batch, monotonic_to_system_epoch_ns(&time_converter, batch.end_ns)));
   }
   return compress_buffer(state, ZSTD_e_end);
 }
