@@ -189,6 +189,33 @@ RSpec.describe Datadog::OpenFeature::Metrics::FlagEvalMetrics do
             expect(OpenTelemetry::Context.value(context_key)).to eq("active")
           end
         end
+
+        context "with the Datadog OpenTelemetry bridge" do
+          before { require "datadog/opentelemetry" }
+
+          it "restores the active Datadog trace and span after recording" do
+            allow(counter).to receive(:add)
+
+            Datadog::Tracing.trace("flag-evaluation") do |span, trace|
+              metrics.record("flag", variant: "on", reason: "STATIC", suppress_context: true)
+
+              expect(Datadog::Tracing.active_trace).to be(trace)
+              expect(Datadog::Tracing.active_span).to be(span)
+            end
+          end
+
+          it "restores the active Datadog trace and span when recording fails" do
+            allow(counter).to receive(:add).and_raise("recording failed")
+            allow(telemetry).to receive(:report)
+
+            Datadog::Tracing.trace("flag-evaluation") do |span, trace|
+              metrics.record("flag", variant: "on", reason: "STATIC", suppress_context: true)
+
+              expect(Datadog::Tracing.active_trace).to be(trace)
+              expect(Datadog::Tracing.active_span).to be(span)
+            end
+          end
+        end
       end
 
       context "with static reason" do
