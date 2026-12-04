@@ -29,9 +29,10 @@ module Datadog
         end
 
         worker.start(
-          on_failure_proc: ->(log_failure: true) do
+          on_failure_proc: ->(log_failure: true, failed_component: :worker) do
             # @type var log_failure: bool
-            component_failed(:worker, log_failure: log_failure)
+            # @type var failed_component: Symbol
+            component_failed(failed_component, log_failure: log_failure)
           end,
         )
         scheduler.start(on_failure_proc: proc { component_failed(:scheduler) })
@@ -66,7 +67,7 @@ module Datadog
         scheduler.stop(true)
       end
 
-      # @rbs failed_component: :worker | :scheduler | ::Symbol
+      # @rbs failed_component: :worker | :miteruby_consumer | :scheduler | ::Symbol
       # @rbs log_failure: bool
       # @rbs return: void
       def component_failed(failed_component, log_failure: true)
@@ -81,6 +82,11 @@ module Datadog
 
         if failed_component == :worker
           scheduler.disable_reporting
+          stop_scheduler
+        elsif failed_component == :miteruby_consumer
+          # The worker keeps sampling without its consumer, so it needs stopping too. Samples consumed before the
+          # failure are still valid, so the scheduler reports them on its way out.
+          stop_worker
           stop_scheduler
         elsif failed_component == :scheduler
           stop_worker

@@ -123,6 +123,43 @@ RSpec.describe Datadog::Profiling::Profiler do
       end
     end
 
+    context "when the miteruby consumer failed" do
+      let(:consumer_on_failure) do
+        on_failure = nil
+        expect(worker).to receive(:start) { |on_failure_proc:| on_failure = on_failure_proc }
+
+        profiler.start
+
+        on_failure.call(failed_component: :miteruby_consumer)
+      end
+
+      before do
+        allow(worker).to receive(:stop)
+        allow(scheduler).to receive(:enabled=)
+        allow(scheduler).to receive(:stop)
+      end
+
+      it "logs the issue" do
+        expect(Datadog.logger).to receive(:warn).with(/miteruby_consumer component/)
+
+        consumer_on_failure
+      end
+
+      it "stops the worker" do
+        expect(worker).to receive(:stop)
+
+        consumer_on_failure
+      end
+
+      it "stops the scheduler while still reporting the samples consumed before the failure" do
+        expect(scheduler).to_not receive(:disable_reporting)
+        expect(scheduler).to receive(:enabled=).with(false)
+        expect(scheduler).to receive(:stop).with(true)
+
+        consumer_on_failure
+      end
+    end
+
     context "when the scheduler failed" do
       let(:scheduler_on_failure) do
         on_failure = nil

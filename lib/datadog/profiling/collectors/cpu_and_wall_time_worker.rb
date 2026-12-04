@@ -21,6 +21,7 @@ module Datadog
         # @rbs @miteruby_fork_hooks: Hash[Symbol, Proc]?
         # @rbs @miteruby_fork_depth: Integer
         # @rbs @miteruby_pid: Integer
+        # @rbs @on_failure_proc: (^(?log_failure: bool, ?failed_component: Symbol) -> void)?
 
         # @rbs gc_profiling_enabled: bool
         # @rbs no_signals_workaround_enabled: bool
@@ -98,15 +99,18 @@ module Datadog
           @miteruby_fork_hooks = nil
           @miteruby_fork_depth = 0
           @miteruby_pid = Process.pid
+          @on_failure_proc = nil
         end
 
-        # @rbs on_failure_proc: (^(?log_failure: bool) -> void)?
+        # @rbs on_failure_proc: (^(?log_failure: bool, ?failed_component: Symbol) -> void)?
         # @rbs return: bool?
         def start(on_failure_proc: nil)
           @start_stop_mutex.synchronize do
             return if @worker_thread&.alive?
 
             Datadog.logger.debug { "Starting thread for: #{self}" }
+
+            @on_failure_proc = on_failure_proc
 
             reset_miteruby_after_fork
             register_miteruby_fork_hooks
@@ -257,9 +261,13 @@ module Datadog
 
         # @rbs return: void
         def stop_miteruby_consumer
-          @miteruby_consumer_thread&.kill
-          @miteruby_consumer_thread&.join
+          consumer = @miteruby_consumer_thread
           @miteruby_consumer_thread = nil
+          # A failing consumer stops the worker from its own thread, which is about to finish anyway.
+          return if consumer.nil? || consumer == Thread.current
+
+          consumer.kill
+          consumer.join
         end
 
         # The profiler's child hook may restart us before our own child hook runs.
@@ -299,6 +307,7 @@ module Datadog
               "Cause: #{e.class}: #{e.message} Location: #{Array(e.backtrace).first}",
             )
             Datadog::Core::Telemetry::Logger.report(e, description: "Miteruby consumer thread error")
+            @on_failure_proc&.call(failed_component: :miteruby_consumer)
           end
           thread.name = thread_name
           thread.thread_variable_set(:fork_safe, true)

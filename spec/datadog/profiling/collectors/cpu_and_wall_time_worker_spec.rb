@@ -2145,6 +2145,37 @@ RSpec.describe Datadog::Profiling::Collectors::CpuAndWallTimeWorker do
       cpu_and_wall_time_worker.stop
     end
 
+    context "when the miteruby consumer fails" do
+      let(:options) { {miteruby_enabled: true} }
+
+      let(:consumer_threads) { Queue.new }
+
+      before do
+        allow(described_class).to receive(:_native_miteruby_consumer_consume_loop) do
+          consumer_threads << Thread.current
+          raise "consumer failed"
+        end
+        allow(Datadog.logger).to receive(:warn)
+        allow(Datadog::Core::Telemetry::Logger).to receive(:report)
+      end
+
+      it "reports it as a miteruby_consumer failure, from which the worker can be stopped" do
+        failures = Queue.new
+        cpu_and_wall_time_worker.start(
+          on_failure_proc: ->(failed_component:, **) do
+            # Like Profiler#component_failed, which stops the worker from the failing consumer thread
+            cpu_and_wall_time_worker.stop
+            failures << [failed_component, Thread.current]
+          end,
+        )
+
+        consumer = consumer_threads.pop
+        expect(consumer.join(5)).to equal(consumer)
+        expect(failures.pop(true)).to eq([:miteruby_consumer, consumer])
+        expect(cpu_and_wall_time_worker.instance_variable_get(:@worker_thread)).to be_nil
+      end
+    end
+
     context "when miteruby is enabled" do
       let(:options) { {miteruby_enabled: true} }
       let(:consumer_threads) { Queue.new }
