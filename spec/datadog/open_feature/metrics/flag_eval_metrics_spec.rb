@@ -191,6 +191,12 @@ RSpec.describe Datadog::OpenFeature::Metrics::FlagEvalMetrics do
         end
 
         context "with the Datadog OpenTelemetry bridge" do
+          let(:configuration) do
+            Datadog::Core::Configuration::Settings.new.tap do |settings|
+              settings.opentelemetry.metrics.enabled = true
+            end
+          end
+
           before { require "datadog/opentelemetry" }
 
           it "restores the active Datadog trace and span after recording" do
