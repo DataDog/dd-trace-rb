@@ -22,11 +22,11 @@ module Datadog
           @metrics = metrics
         end
 
-        def finally(hook_context:, evaluation_details:, **_opts)
-          capture(hook_context.flag_key, evaluation_details)
+        def finally(hook_context:, evaluation_details:, suppress_context: false, **_opts)
+          capture(hook_context.flag_key, evaluation_details, suppress_context: suppress_context)
         end
 
-        def capture(flag_key, evaluation_details)
+        def capture(flag_key, evaluation_details, suppress_context: false)
           metrics = @metrics
           return unless metrics
 
@@ -36,6 +36,7 @@ module Datadog
             reason: evaluation_details.reason,
             error_code: evaluation_details.error_code,
             allocation_key: extract_allocation_key(evaluation_details),
+            suppress_context: suppress_context,
           )
         end
 

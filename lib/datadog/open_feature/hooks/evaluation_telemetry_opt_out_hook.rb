@@ -10,12 +10,17 @@ module Datadog
           evaluation_context&.fields&.[](PARAMETER).equal?(true)
         end
 
-        def initialize(hook)
+        def initialize(hook, record_without_context: false)
           @hook = hook
+          @record_without_context = record_without_context
         end
 
         def finally(hook_context:, evaluation_details:, **options)
-          return if self.class.opted_out?(hook_context.evaluation_context)
+          if self.class.opted_out?(hook_context.evaluation_context)
+            return unless @record_without_context
+
+            options = options.merge(suppress_context: true)
+          end
 
           @hook.finally(hook_context: hook_context, evaluation_details: evaluation_details, **options)
         end

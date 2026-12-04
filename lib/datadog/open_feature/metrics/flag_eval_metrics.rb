@@ -44,7 +44,7 @@ module Datadog
           end
         end
 
-        def record(flag_key, variant:, reason:, error_code: nil, allocation_key: nil)
+        def record(flag_key, variant:, reason:, error_code: nil, allocation_key: nil, suppress_context: false)
           return unless @enabled
 
           counter = get_or_create_counter
@@ -57,7 +57,15 @@ module Datadog
             error_code: error_code,
             allocation_key: allocation_key,
           )
-          counter.add(1, attributes: attributes)
+          if suppress_context
+            # Materialize the bridge context so detach restores the active Datadog trace.
+            ::OpenTelemetry::Context.current
+            ::OpenTelemetry::Context.with_current(::OpenTelemetry::Context::ROOT) do
+              counter.add(1, attributes: attributes)
+            end
+          else
+            counter.add(1, attributes: attributes)
+          end
         rescue => e
           @logger.debug { "OpenFeature: Failed to record evaluation metric: #{e.class}: #{e.message}" }
           @telemetry.report(e, description: "OpenFeature: Failed to record evaluation metric")

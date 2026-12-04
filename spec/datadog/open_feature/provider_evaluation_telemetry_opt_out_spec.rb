@@ -139,6 +139,22 @@ RSpec.describe "OpenFeature evaluation telemetry opt-out" do
     )
   end
 
+  def with_sampled_otel_context
+    span_context = OpenTelemetry::Trace::SpanContext.new(
+      trace_flags: OpenTelemetry::Trace::TraceFlags::SAMPLED,
+    )
+    span = OpenTelemetry::Trace::Span.new(span_context: span_context)
+    OpenTelemetry::Context.with_current(OpenTelemetry::Trace.context_with_span(span)) { yield }
+  end
+
+  def evaluation_exemplars
+    signal_counts[:metrics]
+    metric_reader.metric_snapshots
+      .select { |metric| metric.name == "feature_flag.evaluations" }
+      .flat_map(&:data_points)
+      .flat_map { |point| point.exemplars || [] }
+  end
+
   it "suppresses evaluation events and span tags while preserving metrics, the assignment, and exposure" do
     details = nil
     trace.measure("root") { details = evaluate("opted-out", true) }
@@ -149,6 +165,22 @@ RSpec.describe "OpenFeature evaluation telemetry opt-out" do
     expect(details.error_code).to be_nil
     expect(telemetry).not_to have_received(:report)
     expect(signal_counts).to eq(evp: 0, metrics: 1, exposures: 1, span_annotations: 0)
+  end
+
+  it "records an opted-out metric without a trace exemplar" do
+    meter_provider.enable_exemplar_filter
+
+    with_sampled_otel_context { evaluate("opted-out", true) }
+
+    expect(evaluation_exemplars).to be_empty
+  end
+
+  it "retains trace exemplars for evaluations that are not opted out" do
+    meter_provider.enable_exemplar_filter
+
+    with_sampled_otel_context { evaluate("subject", false) }
+
+    expect(evaluation_exemplars).not_to be_empty
   end
 
   [false, nil, "true", "false", 1, 0, [], {}, [true]].each do |value|

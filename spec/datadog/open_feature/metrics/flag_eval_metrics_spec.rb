@@ -155,6 +155,42 @@ RSpec.describe Datadog::OpenFeature::Metrics::FlagEvalMetrics do
         end
       end
 
+      context "with context suppression" do
+        let(:context_key) { OpenTelemetry::Context.create_key("evaluation-opt-out-test") }
+        let(:active_context) { OpenTelemetry::Context.empty.set_value(context_key, "active") }
+
+        it "records an opted-out evaluation under an empty context and restores the caller context" do
+          expect(counter).to receive(:add) do
+            expect(OpenTelemetry::Context.value(context_key)).to be_nil
+          end
+
+          OpenTelemetry::Context.with_current(active_context) do
+            metrics.record("flag", variant: "on", reason: "STATIC", suppress_context: true)
+            expect(OpenTelemetry::Context.value(context_key)).to eq("active")
+          end
+        end
+
+        it "retains the active context for a regular evaluation" do
+          expect(counter).to receive(:add) do
+            expect(OpenTelemetry::Context.value(context_key)).to eq("active")
+          end
+
+          OpenTelemetry::Context.with_current(active_context) do
+            metrics.record("flag", variant: "on", reason: "STATIC")
+          end
+        end
+
+        it "restores the caller context when recording fails" do
+          allow(counter).to receive(:add).and_raise("recording failed")
+          allow(telemetry).to receive(:report)
+
+          OpenTelemetry::Context.with_current(active_context) do
+            metrics.record("flag", variant: "on", reason: "STATIC", suppress_context: true)
+            expect(OpenTelemetry::Context.value(context_key)).to eq("active")
+          end
+        end
+      end
+
       context "with static reason" do
         it "records metric with reason=static" do
           expect(counter).to receive(:add).with(
