@@ -2280,12 +2280,17 @@ RSpec.describe Datadog::Profiling::Collectors::CpuAndWallTimeWorker do
       it "stops with an exception when the interned events queue fills and still serializes collected samples" do
         consumer = start_miteruby_consumer_for_manual_samples
 
-        500.times do
-          1000.times { described_class::Testing._native_miteruby_sample_event_publish_mask }
-          described_class::Testing._native_miteruby_wake_reader
-          loop_until { !consumer.alive? || described_class::Testing._native_miteruby_raw_events_queue_empty? }
-          break unless consumer.alive?
-        end
+        # A fresh thread's shallow stack makes samples cheaper to take and smaller, so the queue fills sooner.
+        Thread.new do
+          2000.times do
+            # Fill the raw events queue (publishing fails once it's full) before letting the consumer drain it, so
+            # that every published sample reaches the interned events queue.
+            nil while described_class::Testing._native_miteruby_sample_event_publish_mask
+            described_class::Testing._native_miteruby_wake_reader
+            loop_until { !consumer.alive? || described_class::Testing._native_miteruby_raw_events_queue_empty? }
+            break unless consumer.alive?
+          end
+        end.join
 
         expect(consumer.join(5)).to equal(consumer)
         error = cpu_and_wall_time_worker.send(:failure_exception)
