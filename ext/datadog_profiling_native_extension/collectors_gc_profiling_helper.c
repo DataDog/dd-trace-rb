@@ -27,9 +27,27 @@ static VALUE shady_sym;
 static VALUE force_sym;
 static VALUE oldmalloc_sym;
 
-static ddog_CharSlice major_gc_reason_pretty(VALUE major_gc_reason);
-static ddog_CharSlice gc_cause_pretty(VALUE gc_cause);
-static ddog_CharSlice gc_type_pretty(VALUE major_gc_reason, VALUE gc_state);
+static uint8_t major_gc_reason_id(VALUE major_gc_reason);
+static uint8_t gc_cause_id(VALUE gc_cause);
+static uint8_t gc_type_id(VALUE major_gc_reason, VALUE gc_state);
+
+const ddog_CharSlice gc_profile_strings[GC_PROFILE_STRING_COUNT] = {
+  [GC_PROFILE_UNKNOWN] = DDOG_CHARSLICE_C("unknown"),
+  [GC_PROFILE_MINOR] = DDOG_CHARSLICE_C("minor"),
+  [GC_PROFILE_MAJOR] = DDOG_CHARSLICE_C("major"),
+  [GC_PROFILE_MARKING] = DDOG_CHARSLICE_C("major (ongoing, marking)"),
+  [GC_PROFILE_SWEEPING] = DDOG_CHARSLICE_C("major (ongoing, sweeping)"),
+  [GC_PROFILE_NOFREE] = DDOG_CHARSLICE_C("not enough free slots (NOFREE)"),
+  [GC_PROFILE_OLDGEN] = DDOG_CHARSLICE_C("old generation full (OLDGEN)"),
+  [GC_PROFILE_SHADY] = DDOG_CHARSLICE_C("too many objects without write barriers (SHADY)"),
+  [GC_PROFILE_FORCE] = DDOG_CHARSLICE_C("requested (FORCE)"),
+  [GC_PROFILE_OLDMALLOC] = DDOG_CHARSLICE_C("heap bytes allocated threshold (OLDMALLOC)"),
+  [GC_PROFILE_NEWOBJ] = DDOG_CHARSLICE_C("object allocation"),
+  [GC_PROFILE_MALLOC] = DDOG_CHARSLICE_C("malloc()"),
+  [GC_PROFILE_METHOD] = DDOG_CHARSLICE_C("GC.start()"),
+  [GC_PROFILE_CAPI] = DDOG_CHARSLICE_C("rb_gc()"),
+  [GC_PROFILE_STRESS] = DDOG_CHARSLICE_C("stress"),
+};
 
 void gc_profiling_init(void) {
   // This function lazy-interns a few constants, which may trigger allocations. Since we want to call it during GC as
@@ -59,6 +77,17 @@ bool gc_profiling_has_major_gc_finished(void) {
   return rb_gc_latest_gc_info(state_sym) == none_sym && rb_gc_latest_gc_info(major_by_sym) != Qnil;
 }
 
+gc_profile_metadata gc_profiling_snapshot(void) {
+  VALUE major_by = rb_gc_latest_gc_info(major_by_sym);
+  VALUE state = rb_gc_latest_gc_info(state_sym);
+  return (gc_profile_metadata) {
+    .cause = gc_cause_id(rb_gc_latest_gc_info(gc_by_sym)),
+    .reason = major_gc_reason_id(major_by),
+    .type = gc_type_id(major_by, state),
+    .major_finished = major_by != Qnil && state == none_sym,
+  };
+}
+
 uint8_t gc_profiling_set_metadata(ddog_prof_Label labels[static GC_SAMPLE_MAX_LABELS]) {
   uint8_t label_pos = 0;
 
@@ -86,22 +115,22 @@ uint8_t gc_profiling_set_metadata(ddog_prof_Label labels[static GC_SAMPLE_MAX_LA
     .num = 0, // Workaround, same as above
   };
 
-  VALUE major_by = rb_gc_latest_gc_info(major_by_sym);
-  if (major_by != Qnil) {
+  gc_profile_metadata metadata = gc_profiling_snapshot();
+  if (metadata.type != GC_PROFILE_MINOR) {
     labels[label_pos++] = (ddog_prof_Label) {
       .key = DDOG_CHARSLICE_C("gc reason"),
-      .str = major_gc_reason_pretty(major_by),
+      .str = gc_profile_strings[metadata.reason],
     };
   }
 
   labels[label_pos++] = (ddog_prof_Label) {
     .key = DDOG_CHARSLICE_C("gc cause"),
-    .str = gc_cause_pretty(rb_gc_latest_gc_info(gc_by_sym)),
+    .str = gc_profile_strings[metadata.cause],
   };
 
   labels[label_pos++] = (ddog_prof_Label) {
     .key = DDOG_CHARSLICE_C("gc type"),
-    .str = gc_type_pretty(major_by, rb_gc_latest_gc_info(state_sym)),
+    .str = gc_profile_strings[metadata.type],
   };
 
   if (label_pos > GC_SAMPLE_MAX_LABELS) {
@@ -111,32 +140,32 @@ uint8_t gc_profiling_set_metadata(ddog_prof_Label labels[static GC_SAMPLE_MAX_LA
   return label_pos;
 }
 
-static ddog_CharSlice major_gc_reason_pretty(VALUE major_gc_reason) {
-  if (major_gc_reason == nofree_sym   ) return DDOG_CHARSLICE_C("not enough free slots (NOFREE)");
-  if (major_gc_reason == oldgen_sym   ) return DDOG_CHARSLICE_C("old generation full (OLDGEN)");
-  if (major_gc_reason == shady_sym    ) return DDOG_CHARSLICE_C("too many objects without write barriers (SHADY)");
-  if (major_gc_reason == force_sym    ) return DDOG_CHARSLICE_C("requested (FORCE)");
-  if (major_gc_reason == oldmalloc_sym) return DDOG_CHARSLICE_C("heap bytes allocated threshold (OLDMALLOC)");
-  return DDOG_CHARSLICE_C("unknown");
+static uint8_t major_gc_reason_id(VALUE major_gc_reason) {
+  if (major_gc_reason == nofree_sym   ) return GC_PROFILE_NOFREE;
+  if (major_gc_reason == oldgen_sym   ) return GC_PROFILE_OLDGEN;
+  if (major_gc_reason == shady_sym    ) return GC_PROFILE_SHADY;
+  if (major_gc_reason == force_sym    ) return GC_PROFILE_FORCE;
+  if (major_gc_reason == oldmalloc_sym) return GC_PROFILE_OLDMALLOC;
+  return GC_PROFILE_UNKNOWN;
 }
 
-static ddog_CharSlice gc_cause_pretty(VALUE gc_cause) {
-  if (gc_cause == newobj_sym) return DDOG_CHARSLICE_C("object allocation");
-  if (gc_cause == malloc_sym) return DDOG_CHARSLICE_C("malloc()");
-  if (gc_cause == method_sym) return DDOG_CHARSLICE_C("GC.start()");
-  if (gc_cause == capi_sym  ) return DDOG_CHARSLICE_C("rb_gc()");
-  if (gc_cause == stress_sym) return DDOG_CHARSLICE_C("stress");
-  return DDOG_CHARSLICE_C("unknown");
+static uint8_t gc_cause_id(VALUE gc_cause) {
+  if (gc_cause == newobj_sym) return GC_PROFILE_NEWOBJ;
+  if (gc_cause == malloc_sym) return GC_PROFILE_MALLOC;
+  if (gc_cause == method_sym) return GC_PROFILE_METHOD;
+  if (gc_cause == capi_sym  ) return GC_PROFILE_CAPI;
+  if (gc_cause == stress_sym) return GC_PROFILE_STRESS;
+  return GC_PROFILE_UNKNOWN;
 }
 
-static ddog_CharSlice gc_type_pretty(VALUE major_gc_reason, VALUE gc_state) {
+static uint8_t gc_type_id(VALUE major_gc_reason, VALUE gc_state) {
   if (major_gc_reason != Qnil) {
-    if (gc_state == marking_sym ) return DDOG_CHARSLICE_C("major (ongoing, marking)");
-    if (gc_state == sweeping_sym) return DDOG_CHARSLICE_C("major (ongoing, sweeping)");
-    return DDOG_CHARSLICE_C("major");
+    if (gc_state == marking_sym ) return GC_PROFILE_MARKING;
+    if (gc_state == sweeping_sym) return GC_PROFILE_SWEEPING;
+    return GC_PROFILE_MAJOR;
   } else {
     // As we delay flushing events when a minor GC finishes, it's not relevant to include the observed state of the
     // minor GC, as we often won't record a marking -> sweeping -> done cycle, as it happens too quickly.
-    return DDOG_CHARSLICE_C("minor");
+    return GC_PROFILE_MINOR;
   }
 }
