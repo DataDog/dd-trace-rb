@@ -147,7 +147,7 @@ static const char *batch_storage_alloc(batch_storage_t *storage);
 static void batch_storage_free(batch_storage_t *storage);
 static batch_storage_t take_batch_storage(void);
 static void install_batch_storage(batch_storage_t *storage);
-static miteruby_consumer_exit_reason_t buffer_event(const miteruby_event_header_t *header);
+static miteruby_consumer_exit_reason_t intern_event(const miteruby_event_header_t *header);
 
 static uint64_t function_hash(miteruby_function_t function) {
   return vt_wyhash(&function, sizeof(miteruby_function_t));
@@ -429,7 +429,7 @@ static miteruby_consumer_exit_reason_t consume_without_gvl_internal(consumer_con
 
     // The borrowed event stays in queue marking until the next read, after this transfer completes.
     mutex_lock(&consumer_state.mutex);
-    miteruby_consumer_exit_reason_t reason = buffer_event((const miteruby_event_header_t *)record.data);
+    miteruby_consumer_exit_reason_t reason = intern_event((const miteruby_event_header_t *)record.data);
     mutex_unlock(&consumer_state.mutex);
 
     if (reason != MITERUBY_CONSUMER_OK) return reason;
@@ -523,7 +523,7 @@ static miteruby_consumer_exit_reason_t intern_location(miteruby_location_t locat
   return insert_location(location, id);
 }
 
-static miteruby_consumer_exit_reason_t buffer_event(const miteruby_event_header_t *header) {
+static miteruby_consumer_exit_reason_t intern_event(const miteruby_event_header_t *header) {
   const miteruby_event_stack_sample_t *event = (const miteruby_event_stack_sample_t *)header;
   miteruby_stack_hash_t stack_hash = miteruby_stack_hash(event);
   miteruby_stack_dedup_result_t result = miteruby_stack_dedup_get_or_reserve(
