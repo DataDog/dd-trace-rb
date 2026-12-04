@@ -2,11 +2,13 @@
 
 require_relative "ext"
 require_relative "../open_feature"
+require_relative "configuration/flag_selection"
 require_relative "../core/utils/time"
 require_relative "../core/utils/only_once"
 require_relative "hooks/evaluation_telemetry_opt_out_hook"
 require_relative "split_features"
 require_relative "exposure_hook"
+require_relative "exposure_resolution_details"
 require "open_feature/sdk"
 
 module Datadog
@@ -75,7 +77,26 @@ module Datadog
 
       attr_reader :metadata
 
-      def initialize(enable_evaluation_telemetry_opt_out_parameter: nil)
+      # @param evaluation_telemetry_enabled [Boolean] whether this provider sends flag evaluation events,
+      #   records the feature_flag.evaluations metric and enriches spans.
+      # @param exposures_enabled [Boolean] whether evaluations through this provider are exposures. When
+      #   false, none is recorded, deduplicated, sent, or reported to ExposureHook as an exposure, so a later
+      #   evaluation through a provider with exposures enabled still sends it, and enriched spans omit the subject.
+      #   Neither option changes flag values or assignment. Each raises ArgumentError unless true or false.
+      def initialize(
+        experimentation_opt_out_mode: nil,
+        enable_evaluation_telemetry_opt_out_parameter: nil,
+        flag_selection: nil,
+        evaluation_telemetry_enabled: true,
+        exposures_enabled: true
+      )
+        mode = experimentation_opt_out_mode
+        mode = Datadog.configuration.feature_flags.experimentation_opt_out_mode if mode.nil?
+        # Preserve the requested policy if this provider is activated after configuration changes.
+        @requested_experimentation_opt_out_mode = mode.to_s.dup.freeze
+        @experimentation_opt_out_mode = if OpenFeature.enabled? && Core::LIBDATADOG_API_FAILURE.nil?
+          resolve_experimentation_opt_out_mode(@requested_experimentation_opt_out_mode)
+        end
         @enable_evaluation_telemetry_opt_out_parameter = case enable_evaluation_telemetry_opt_out_parameter
         when nil
           Datadog.configuration.feature_flags.evaluation_telemetry_per_subject_opt_out_enabled
@@ -84,6 +105,10 @@ module Datadog
         else
           raise ArgumentError, "enable_evaluation_telemetry_opt_out_parameter expects true, false, or nil"
         end
+        @evaluation_telemetry_enabled = validate_switch(:evaluation_telemetry_enabled, evaluation_telemetry_enabled)
+        @exposures_enabled = validate_switch(:exposures_enabled, exposures_enabled)
+        log_disabled_switches
+        @flag_selection = Configuration::FlagSelection.canonicalize(flag_selection)
         @metadata = ::OpenFeature::SDK::Provider::ProviderMetadata.new(name: NAME).freeze
         @initialization_mutex = Mutex.new
         @initializing = false
@@ -188,15 +213,11 @@ module Datadog
 
       def hooks
         component = Datadog.send(:components).open_feature
-        telemetry_hooks = [
-          component&.flag_eval_metrics_hook,
-          component&.flag_eval_evp_hook,
-        ].compact
-        if @enable_evaluation_telemetry_opt_out_parameter
-          telemetry_hooks = telemetry_hooks.map { |hook| Hooks::EvaluationTelemetryOptOutHook.new(hook) }
-        end
+        # The exposure hook and its cache are shared by every provider, so a provider with exposures
+        # disabled must not run it: its evaluations would suppress another provider's exposures.
+        exposure_hook = component&.exposure_logging_hook if @exposures_enabled
 
-        [component&.exposure_logging_hook, *telemetry_hooks, component&.debug_logging_hook].compact
+        [exposure_hook, *telemetry_hooks(component), component&.debug_logging_hook].compact
       end
 
       def fetch_boolean_value(flag_key:, default_value:, evaluation_context: nil)
@@ -224,6 +245,32 @@ module Datadog
       end
 
       private
+
+      attr_reader :flag_selection
+
+      def telemetry_hooks(component)
+        return [] unless @evaluation_telemetry_enabled
+
+        hooks = [component&.flag_eval_metrics_hook, component&.flag_eval_evp_hook].compact
+        return hooks unless @enable_evaluation_telemetry_opt_out_parameter
+
+        hooks.map { |hook| Hooks::EvaluationTelemetryOptOutHook.new(hook) }
+      end
+
+      def validate_switch(name, option)
+        return option if option == true || option == false
+
+        raise ArgumentError, "#{name} expects true or false"
+      end
+
+      def log_disabled_switches
+        return if @evaluation_telemetry_enabled && @exposures_enabled
+
+        Datadog.logger.debug do
+          "Feature Flags: provider evaluation telemetry #{@evaluation_telemetry_enabled ? "enabled" : "disabled"}, " \
+            "exposures #{@exposures_enabled ? "enabled" : "disabled"}"
+        end
+      end
 
       def warn_if_hooks_unsupported
         return if defined?(::OpenFeature::SDK::Hooks::HookExecutor)
@@ -453,6 +500,8 @@ module Datadog
         # Build metadata before branching so provider-returned details carry eval-entry time.
         flag_meta = build_flag_metadata(result, eval_time_ms)
 
+        record_dependency_evaluations(result, evaluation_context, eval_time_ms)
+
         if result.error?
           return sdk_error_details(default_value, result.error_code, result.error_message, result.reason, flag_meta)
         end
@@ -460,11 +509,13 @@ module Datadog
         # Drive APM span enrichment directly from the evaluation path. This is the only reliable
         # way to attach `ffe_*` tags across all supported OpenFeature SDK versions, since older
         # SDKs do not dispatch provider hooks. Guarded so enrichment can never break evaluation.
-        unless evaluation_telemetry_opted_out?(evaluation_context)
+        if @evaluation_telemetry_enabled && !evaluation_telemetry_opted_out?(evaluation_context)
           enrich_span(flag_key, result, evaluation_context)
         end
 
-        sdk_success_details(result, flag_meta)
+        details = sdk_success_details(result, flag_meta)
+        details.pending_exposures = pending_exposures(result, flag_key, evaluation_context)
+        details
       rescue => e
         error_message = "#{e.class}: #{e.message}"
         error_result = Datadog::OpenFeature::ResolutionDetails.build_error(
@@ -480,17 +531,96 @@ module Datadog
         sdk_error_details(default_value, Ext::GENERAL, error_message, Ext::ERROR, error_flag_meta)
       end
 
+      def pending_exposures(result, flag_key, evaluation_context)
+        # Application hooks can mutate SDK values and context before exposures are committed.
+        snapshot = snapshot_exposure_result(result)
+        key = flag_key.dup
+        context = if evaluation_context
+          fields = evaluation_context.fields.transform_values { |value| value.is_a?(String) ? value.dup : value }
+          ::OpenFeature::SDK::EvaluationContext.new(**fields)
+        end
+        exposures = (snapshot.dependency_evaluations || []).each_with_object([]) do |(dependency_key, dependency, eligible), pending|
+          pending << [dependency_key, dependency, context] if eligible && !dependency.error?
+        end
+        exposures << [key, snapshot, context]
+      end
+
+      def snapshot_exposure_result(result)
+        snapshot = result.dup
+        snapshot.variant = result.variant&.dup
+        snapshot.allocation_key = result.allocation_key&.dup
+        snapshot.dependency_evaluations = (result.dependency_evaluations || []).map do |key, dependency, eligible|
+          [key.dup, snapshot_exposure_result(dependency), eligible]
+        end
+        snapshot
+      end
+
+      def record_dependency_evaluations(result, evaluation_context, eval_time_ms)
+        return if evaluation_telemetry_opted_out?(evaluation_context)
+        return if result.dependency_evaluations.nil? || result.dependency_evaluations.empty?
+
+        component = Datadog.send(:components).open_feature
+        return unless component
+
+        result.dependency_evaluations.each do |key, dependency, _eligible|
+          metadata = build_flag_metadata(dependency, eval_time_ms)
+          details = sdk_success_details(dependency, metadata)
+          if dependency.error?
+            details = sdk_error_details(dependency.value, dependency.error_code, dependency.error_message, dependency.reason, metadata)
+          end
+          evaluation_details = ::OpenFeature::SDK::EvaluationDetails.new(flag_key: key, resolution_details: details)
+          capture_dependency_telemetry do
+            component.flag_eval_evp_hook&.capture(key, evaluation_context, evaluation_details)
+          end
+          capture_dependency_telemetry do
+            component.flag_eval_metrics_hook&.capture(key, evaluation_details)
+          end
+        end
+      # Best-effort prerequisite telemetry must not replace the root's result.
+      rescue => e
+        Datadog.logger.debug { "OpenFeature: prerequisite telemetry failed: #{e.class}" }
+      end
+
+      def capture_dependency_telemetry
+        yield
+      # A failed sink must not suppress other prerequisite observations.
+      rescue => e
+        Datadog.logger.debug { "OpenFeature: prerequisite telemetry capture failed: #{e.class}" }
+      end
+
       def fetch_engine_value(engine, flag_key, default_value, expected_type, evaluation_context)
+        mode = @experimentation_opt_out_mode ||= resolve_experimentation_opt_out_mode(@requested_experimentation_opt_out_mode)
         engine.fetch_value(
           flag_key,
           default_value: default_value,
           expected_type: expected_type,
           evaluation_context: evaluation_context,
+          experimentation_opt_out_mode: mode,
         )
       end
 
+      def resolve_experimentation_opt_out_mode(mode)
+        normalized = mode.strip.downcase
+        return :disabled if normalized.empty? || normalized == "disabled"
+
+        case normalized
+        when "immediate"
+          unless Core::FeatureFlags::Configuration.method_defined?(:get_assignment_with_options)
+            raise ArgumentError, "Immediate experimentation opt-out requires a libdatadog build with evaluation options"
+          end
+          :immediate
+        when "future_experiments_only"
+          unless Core::FeatureFlags::Configuration.method_defined?(:get_assignment_with_opt_out_mode)
+            raise ArgumentError, "Future experimentation opt-out requires a libdatadog build with opt-out modes"
+          end
+          :future_experiments_only
+        else
+          raise ArgumentError, "Experimentation opt-out mode must be disabled, immediate, or future_experiments_only"
+        end
+      end
+
       def sdk_success_details(result, flag_meta)
-        ::OpenFeature::SDK::Provider::ResolutionDetails.new(
+        ExposureResolutionDetails.new(
           value: result.value,
           variant: result.variant,
           reason: result.reason,
@@ -514,10 +644,16 @@ module Datadog
           metadata[Ext::METADATA_OBSERVE_FULL_EVALUATION_DATA] == true
         allocation_key = result.allocation_key
         metadata[Ext::METADATA_ALLOCATION_KEY] = allocation_key if allocation_key && !allocation_key.empty?
-        if result.log?
+        # Reporting only: the engine already selected the allocation from its configured do_log.
+        if exposure?(result)
           metadata[Ext::METADATA_DO_LOG] = true
           serial_id = result.serial_id
           metadata[Ext::METADATA_SPLIT_SERIAL_ID] = serial_id unless serial_id.nil?
+        elsif !@exposures_enabled
+          # Keeps exposure data the engine may return out of ExposureHook results.
+          metadata.delete(Ext::METADATA_DO_LOG)
+          metadata.delete(Ext::METADATA_SPLIT_SERIAL_ID)
+          metadata.delete(Ext::METADATA_EXPOSURE_CACHE_HIT)
         end
         features = result.features
         SplitFeatures.write(metadata, features) if features && !features.empty?
@@ -547,11 +683,15 @@ module Datadog
           variant: result.variant,
           value: result.value,
           serial_id: result.serial_id,
-          do_log: result.log? || false,
+          do_log: exposure?(result),
           targeting_key: evaluation_context&.targeting_key,
         )
       rescue => e
         Datadog.logger.debug { "OpenFeature: span enrichment dispatch failed: #{e.class}: #{e.message}" }
+      end
+
+      def exposure?(result)
+        @exposures_enabled && result.log? == true
       end
 
       def span_enrichment_hook

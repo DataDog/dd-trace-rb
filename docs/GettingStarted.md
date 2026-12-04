@@ -930,7 +930,10 @@ For `graphql` >= v2.2:
 
 ```ruby
 class YourSchema < GraphQL::Schema
-  trace_with Datadog::Tracing::Contrib::GraphQL::UnifiedTrace
+  trace_with Datadog::Tracing::Contrib::GraphQL::UnifiedTrace,
+    trace_scalars: false,
+    trace_authorized: true,
+    trace_resolve_type: true
 end
 ```
 
@@ -951,6 +954,21 @@ end
 ```
 
 **Note**: This integration does not support define-style schemas. Only class-based schemas are supported.
+
+**Controlling GraphQL spans**
+
+When using `UnifiedTrace`, pass these options to your schema's `trace_with` call:
+
+| Option | Default | Description |
+| ------ | ------- | ----------- |
+| `trace_scalars` | `false` | Create resolver spans for scalar and enum fields. |
+| `trace_authorized` | `true` | Create spans for object authorization, including lazy authorization. |
+| `trace_resolve_type` | `true` | Create spans for resolving interface and union types, including lazy type resolution. |
+
+For scalar and enum fields, `trace: true` on a field enables its resolver spans even when `trace_scalars: false`; `trace: false` disables them even when `trace_scalars: true`.
+These rules also apply to lists of scalars or enums and lazy field resolvers.
+Object-field resolver spans are created regardless of `trace_scalars`.
+Authorization and type resolution continue to run when their spans are disabled.
 
 **Adding custom tags to Datadog spans**
 
@@ -1606,10 +1624,13 @@ end
 | `enabled` | `DD_TRACE_RAILS_ENABLED` | `Bool` | Whether the integration should create spans. | `true` |
 | `distributed_tracing` | `DD_TRACE_RAILS_DISTRIBUTED_TRACING` | `Bool`   | Enables [distributed tracing](#distributed-tracing) so that this service trace is connected with a trace of another service if tracing headers are received | `true`                                                          |
 | `request_queuing`     | | `Bool`   | Track HTTP request time spent in the queue of the frontend server. See [HTTP request queuing](#http-request-queuing) for setup details.                     | `false`                                                         |
+| `web_service_name`    | | `String` | Service name for frontend server request queuing spans. (such as `'nginx'`)                                                                                 | `'web-server'`                                                  |
 | `middleware`          | | `Bool`   | Add the trace middleware to the Rails application. Set to `false` if you don't want the middleware to load.                                                 | `true`                                                          |
 | `middleware_names`    | | `Bool`   | Enables any short-circuited middleware requests to display the middleware name as a resource for the trace.                                                 | `false`                                                         |
 | `service_name`        | | `String` | Service name used when tracing application requests (on the `rack` level)                                                                                   | `'<app_name>'` (inferred from your Rails application namespace) |
 | `template_base_path`  | | `String` | Used when the template name is parsed. If you don't store your templates in the `views/` folder, you may need to change this value                          | `'views/'`                                                      |
+
+When the application initializes, the Rails integration applies `service_name`, `middleware_names`, `distributed_tracing`, `request_queuing`, and `web_service_name` to the Rack integration. If you configure one of these options on the Rails integration, its value replaces the Rack integration's value, unless the Rack value has higher precedence. For example, a Rack value set in code is kept when the Rails value comes from an environment variable. Options you don't configure on the Rails integration keep the Rack integration's value.
 
 **Supported versions**
 
@@ -2183,7 +2204,7 @@ For example, if `tracing.sampling.default_rate` is configured by [Remote Configu
 | `tracing.log_injection`                                | `DD_LOGS_INJECTION`                                     | `Bool`                                | `true`                       | Injects [Trace Correlation](#trace-correlation) information into Rails logs if present. Supports the default logger (`ActiveSupport::TaggedLogging`), `lograge`, and `semantic_logger`.                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `tracing.native_span_events`                           | `DD_TRACE_NATIVE_SPAN_EVENTS`                           | `Bool`                                | `false`                      | Forces the tracer to always send span events with the native span events format, regardless of whether the Agent supports it. This is useful when you want to change the serialization format in Agent-less setups.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `tracing.otel_thread_context_enabled`                  | `DD_TRACE_OTEL_CTX_ENABLED`                             | `Bool`                                | `true`                       | Publishes the active trace and span identifiers through the OpenTelemetry Thread Context interface, allowing compatible out-of-process tools to correlate profiles with traces. This feature is supported only on Linux when the `libdatadog` native extension is available.                                                                                                                                                                                                                                                                                                                                                           |
-| `tracing.partial_flush.enabled`                        |                                                         | `Bool`                                | `false`                      | Enables or disables partial flushing. Partial flushing submits completed portions of a trace to the agent. Used when tracing instruments long running tasks (e.g. jobs) with many spans.                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `tracing.partial_flush.enabled`                        |                                                         | `Bool`                                | `true`                       | Enables or disables partial flushing. Partial flushing submits completed portions of a trace to the agent. Used when tracing instruments long running tasks (e.g. jobs) with many spans. Set to `false` to flush only completed traces.                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `tracing.partial_flush.min_spans_threshold`            |                                                         | `Integer`                             | `500`                        | The number of spans that must be completed in a trace before partial flushing submits those completed spans.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `tracing.sampler`                                      |                                                         | `Datadog::Tracing::Sampling::Sampler` | `nil`                        | Advanced usage only. Sets a custom `Datadog::Tracing::Sampling::Sampler` instance. If provided, the tracer will use this sampler to determine sampling behavior. See [Custom sampling](#custom-sampling) for details.                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `tracing.sampling.default_rate`                        | `DD_TRACE_SAMPLE_RATE`                                  | `Float`                               | `nil`                        | Sets the trace sampling rate between `0.0` (0%) and `1.0` (100%).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
@@ -2894,6 +2915,7 @@ Configure Feature Flags with environment variables or inside a `Datadog.configur
 | `c.feature_flags.exposures_datadog_logging_enabled` | `DD_FEATURE_FLAGS_EXPOSURES_DATADOG_LOGGING_ENABLED` | `Boolean` | Sends exposures to Datadog. Deduplication and `Datadog::OpenFeature::ExposureHook` use the same decisions with either value. | `true` |
 | `c.feature_flags.evaluation_telemetry_per_subject_opt_out_enabled` | `DD_FEATURE_FLAGS_EVALUATION_TELEMETRY_PER_SUBJECT_OPT_OUT_ENABLED` | `Boolean` | Enables per-subject evaluation telemetry opt-out for providers without an explicit override. | `false` |
 | `c.feature_flags.configuration_source` | `DD_FEATURE_FLAGS_CONFIGURATION_SOURCE` | `String` | Selects `agentless`, `remote_config`, or `offline`. Values are case-insensitive and surrounding whitespace is ignored; unsupported values disable Feature Flags. | `agentless` |
+| `c.feature_flags.experimentation_opt_out_mode` | `DD_FEATURE_FLAGS_EXPERIMENTATION_OPT_OUT_MODE` | `String` | Selects `disabled`, `immediate`, or `future_experiments_only` per-subject experimentation opt-out. The provider reads this setting at construction. | `disabled` |
 | `c.feature_flags.agentless.base_url` | `DD_FEATURE_FLAGS_CONFIGURATION_SOURCE_AGENTLESS_BASE_URL` | `String` | Overrides the agentless endpoint. Origin URLs receive the standard configuration path; URLs with a non-root path are used verbatim. | `nil` |
 | `c.feature_flags.agentless.poll_interval_seconds` | `DD_FEATURE_FLAGS_CONFIGURATION_SOURCE_AGENTLESS_POLL_INTERVAL_SECONDS` | `Integer` | Sets the agentless polling interval in seconds. Must be greater than `0`. | `30` |
 | `c.feature_flags.agentless.request_timeout_seconds` | `DD_FEATURE_FLAGS_CONFIGURATION_SOURCE_AGENTLESS_REQUEST_TIMEOUT_SECONDS` | `Integer` | Sets the agentless request timeout in seconds, from `1` through `300`. | `5` |
@@ -2901,9 +2923,19 @@ Configure Feature Flags with environment variables or inside a `Datadog.configur
 
 `DD_EXPERIMENTAL_FLAGGING_PROVIDER_ENABLED` and `c.open_feature.enabled` are deprecated. When neither stable setting is explicitly configured, the legacy value `true` selects `remote_config` and `false` disables Feature Flags.
 
-The API key is sent only to the managed Datadog endpoint. A custom agentless URL is treated as opaque, and its query string is preserved without automatically adding `dd_env`.
+Configuration polling sends the API key only to the managed Datadog endpoint. A custom agentless configuration URL is treated as opaque, and its query string is preserved without automatically adding `dd_env`.
 
 Feature Flags respects `DD_TRACE_DEBUG` and outputs debugging diagnostics when it is enabled.
+
+#### Event delivery with agentless configuration
+
+When `c.feature_flags.configuration_source` is `agentless`, exposures and flag evaluations share one delivery route. The library prefers a local Agent or serverless relay that forwards EVP origin metadata; Datadog Agent 7.84.0 and later support this metadata. Otherwise, the library sends events directly to `https://event-platform-intake.<DD_SITE>`, authenticated with `DD_API_KEY`. Allow outbound HTTPS access to this host for direct delivery. If direct delivery is not configured, the library can still use an older Agent's advertised EVP endpoint. When `c.feature_flags.configuration_source` is `remote_config`, events are delivered only through the Agent.
+
+Direct event delivery supports `https_proxy` or `HTTPS_PROXY` and `no_proxy` or `NO_PROXY`; lowercase variables take precedence. Proxy URLs must use `http://` or a bare `host:port`, including for HTTPS intake requests. An explicitly empty HTTPS proxy variable disables proxying. When neither HTTPS proxy variable is set, Ruby's standard HTTP proxy settings apply; prefer `http_proxy` because Ruby warns when using uppercase `HTTP_PROXY`. These HTTPS proxy settings apply to event delivery; agentless configuration polling uses Ruby's standard HTTP proxy settings. Event delivery does not follow redirects.
+
+If the local route returns a 404 or 405 response, or a request fails before it is sent, the library resends that batch directly to Datadog one time, provided direct delivery is configured. If the local route encounters an ambiguous transport error, the library sends only later batches directly, so events the local route may have accepted are not duplicated. A 403, 429, or 5xx response keeps the local route and does not replay the batch.
+
+After switching to direct delivery, the library keeps using it in that process until you reconfigure the library with `Datadog.configure`. If no usable local route is available and direct delivery is not configured, the library logs a warning once until reconfiguration, drops the batch, and retries local discovery on the next batch after a 30-second cooldown.
 
 The provider requires `openfeature-sdk` 0.5.1 or later. It sends exposures, evaluation counts, and evaluation metrics from provider hooks, and earlier `openfeature-sdk` releases run no hooks. With an earlier release, flags still evaluate, Datadog receives no exposures or evaluation counts, and the provider logs one warning at initialization.
 
@@ -2956,10 +2988,120 @@ end
 - The callback runs on the evaluation thread and must not block or do I/O. Hand the data to a background queue.
 - An exception raised by the callback never affects the evaluation. The first one is logged at warn level, later ones at debug level.
 - The exposure cache keeps the last exposure for up to 1,000 of the most recently used flag and subject pairs. A cache hit does not confirm delivery to your data store; your code owns queueing and retries.
-- To record exposures only in your own data store, set `DD_FEATURE_FLAGS_EXPOSURES_DATADOG_LOGGING_ENABLED=false`. `should_send?` keeps returning the same results.
+- To record exposures only in your own data store, set `DD_FEATURE_FLAGS_EXPOSURES_DATADOG_LOGGING_ENABLED=false`. `should_send?` keeps returning the same results. To make evaluations stop counting and sending as exposures, see [Evaluation telemetry and exposures](#evaluation-telemetry-and-exposures).
 - The hook skips its callback, with one warning, for evaluations that do not come from a directly registered Datadog provider, such as evaluations through a composed provider.
 - Flag metadata contains one `__dd_feature.<key>` entry for each feature of the selected split. These entries are public.
 - Other flag metadata keys that start with `__dd_` are internal and can change or be missing. To get the exposure decision, use `ExposureHook` (`exposure?`, `cache_hit?`, and `should_send?`) instead of reading flag metadata.
+
+#### Per-subject experimentation opt-out
+
+Set `DD_FEATURE_FLAGS_EXPERIMENTATION_OPT_OUT_MODE` before creating the provider:
+
+| Mode | Behavior when the subject supplies an opt-out timestamp |
+| --- | --- |
+| `disabled` (default) | Ignore the attribute. |
+| `immediate` | Skip all allocations that record experiment exposures. |
+| `future_experiments_only` | Skip those allocations activated at or after opt-out, or whose activation time is unknown. |
+
+Supply `dd_experimentation_opt_out_at` in the subject's evaluation context:
+
+```ruby
+require 'datadog'
+require 'time'
+require 'datadog/open_feature/provider'
+require 'open_feature/sdk'
+
+OpenFeature::SDK.configure do |config|
+  config.set_provider(Datadog::OpenFeature::Provider.new)
+end
+
+client = OpenFeature::SDK.build_client
+attributes = {'targeting_key' => user.id.to_s}
+if (opt_out_at = user.experimentation_opt_out_at)
+  attributes['dd_experimentation_opt_out_at'] = opt_out_at.utc.iso8601(9)
+end
+context = OpenFeature::SDK::EvaluationContext.new(**attributes)
+enabled = client.fetch_boolean_value(
+  flag_key: 'new-route-planner', default_value: false, evaluation_context: context
+)
+```
+
+Omit the attribute when the subject can participate in experimentation.
+The timestamp must be an RFC3339 string; Ruby `Time` objects are rejected.
+Accepted strings include fractional seconds, numeric timezone offsets, and lowercase `t` and `z`; leap seconds are rejected.
+In `immediate` mode, a valid RFC3339 timestamp excludes the subject from allocations that record experiment exposures.
+Evaluation continues through ordinary feature allocations in order. If none match, the SDK returns the application's default.
+A future timestamp also takes effect immediately.
+In either enabled mode, an invalid, empty, null, or non-string timestamp returns the application's default with `INVALID_CONTEXT` for every flag evaluated with that context, including ordinary flags and missing flag keys.
+This setting does not change evaluation telemetry.
+
+Future mode compares the stored subject timestamp with the allocation's `randomizationActivatedAt` time.
+Older allocations continue normal evaluation and exposure logging. This is an activation cutoff, not a record of prior subject enrollment.
+Missing or null activation causes exclusion.
+Malformed activation returns `PARSE_ERROR` for the affected flag only in future mode with a valid subject cutoff.
+This check covers every allocation in the flag, including ordinary allocations with `doLog: false` and allocations that targeting rules would not reach.
+Comparisons preserve nanosecond precision and timezone offsets. A future subject timestamp is a cutoff, not scheduled opt-out.
+
+The default mode, `disabled`, ignores the attribute.
+Values are case-insensitive and surrounding whitespace is ignored. An empty value also means `disabled`.
+Unsupported modes raise `ArgumentError` when an active provider is constructed.
+If Feature Flags are disabled or offline, or the native extension cannot load, construction retains the requested mode without validating it.
+If that provider later gains an evaluation engine, validation occurs before evaluation; an invalid mode or missing native support returns the application's default with `GENERAL`.
+An explicit provider setting overrides the environment, including `:disabled`:
+
+```ruby
+provider = Datadog::OpenFeature::Provider.new(experimentation_opt_out_mode: :immediate)
+# Or permit allocations activated before the stored opt-out time:
+provider = Datadog::OpenFeature::Provider.new(experimentation_opt_out_mode: :future_experiments_only)
+```
+
+Immediate exclusion can change the experience of a subject already enrolled in an experiment.
+Account for that change in experiment analysis.
+Each enabled mode requires matching native library support. An active provider raises `ArgumentError` at construction when the installed native library lacks it.
+Experiment allocation classification comes from `doLog`, so published winners must use ordinary allocations with `doLog: false` to remain eligible in both opt-out modes.
+Future mode also requires the backend to supply accurate `randomizationActivatedAt` values; absent activation times exclude experiment allocations.
+
+#### Evaluation telemetry and exposures
+
+A provider has two independent options, each `true` by default and set per provider in code:
+
+| Provider option | When `false` |
+|---|---|
+| `evaluation_telemetry_enabled:` | No flag evaluation events, no `feature_flag.evaluations` metric, and no span enrichment for this provider. |
+| `exposures_enabled:` | Evaluations through this provider are not exposures: none is recorded, deduplicated, sent to Datadog, or reported to `Datadog::OpenFeature::ExposureHook` as an exposure. With span enrichment on, spans record the flag but not the subject. |
+
+Neither option changes flag values or assignment. Each must be `true` or `false`; any other value, including `nil`, raises `ArgumentError`. Process-wide settings such as `DD_FEATURE_FLAGS_EXPOSURES_DATADOG_LOGGING_ENABLED` and `DD_FLAGGING_EVALUATION_COUNTS_ENABLED` still apply to every provider.
+
+Some applications decide something ahead of time, such as which version of a notification to send, and expose the subject only when they act on it, such as when the subject opens the notification. Register a second provider for the inspection, under its own OpenFeature domain, with both options set to `false`:
+
+```ruby
+require "datadog"
+require "datadog/open_feature/provider"
+require "open_feature/sdk"
+
+OpenFeature::SDK.configure do |config|
+  config.set_provider(Datadog::OpenFeature::Provider.new, domain: "live")
+  config.set_provider(
+    Datadog::OpenFeature::Provider.new(evaluation_telemetry_enabled: false, exposures_enabled: false),
+    domain: "peek",
+  )
+end
+
+live = OpenFeature::SDK.build_client(domain: "live")
+peek = OpenFeature::SDK.build_client(domain: "peek")
+user = OpenFeature::SDK::EvaluationContext.new(targeting_key: "user-123")
+
+# At send time: the variant the subject gets, with no exposure or evaluation telemetry.
+planned = peek.fetch_string_value(flag_key: "digest-subject-line", default_value: "control", evaluation_context: user)
+
+# When the subject opens the notification: the same variant, and the exposure.
+seen = live.fetch_string_value(flag_key: "digest-subject-line", default_value: "control", evaluation_context: user)
+```
+
+- Both providers share the process's flag configuration, so for the same flag, targeting key, attributes, and configuration, they return the same variant.
+- An inspection does not mark the subject as exposed, so the later live evaluation still sends the exposure.
+- Evaluate inspections through the inspection domain's client only. Hooks that the application registers itself, at the API or client level, still run; `ExposureHook` reports inspections with `exposure?` and `should_send?` false.
+- `exposures_enabled: false` differs from `DD_FEATURE_FLAGS_EXPOSURES_DATADOG_LOGGING_ENABLED=false`, which keeps exposures for deduplication and `ExposureHook` and only stops sending them to Datadog.
 
 #### Evaluation telemetry opt-out
 
@@ -2996,6 +3138,29 @@ Set opt-out before evaluation. Context returned by application before hooks also
 With `openfeature-sdk` 0.6.3 or later, the SDK skips before hooks while the provider is not ready or fatal.
 A before hook's opt-out cannot suppress evaluation events or metrics on that path.
 To cover it, supply opt-out in the invocation, client, or global evaluation context.
+
+#### Flag selection
+
+Pass `flag_selection:` to load only the flags a service needs:
+
+```ruby
+require "datadog"
+require "datadog/open_feature/provider"
+
+provider = Datadog::OpenFeature::Provider.new(
+  flag_selection: {tags: ["checkout"], key_patterns: ["checkout.*"]},
+)
+OpenFeature::SDK.set_provider_and_wait(provider)
+```
+
+- A flag is loaded when it has any of the tags or its key matches any of the key patterns. Tags match exactly. A key pattern matches the whole key: `*` matches any run of characters, including none, and every other character, such as `.` or `?`, is literal. Matching is case-sensitive. Evaluating a flag outside the selection returns the default value with the `FLAG_NOT_FOUND` error code.
+- `tags` and `key_patterns` are optional arrays of strings, with Symbol or String keys. Other keys, such as `keyPatterns`, are ignored.
+- Surrounding whitespace, empty values, and duplicates are removed. Each list accepts at most 31 values, and each value at most 200 UTF-8 bytes.
+- The selection is a provider option only, with no environment variable or `Datadog.configure` setting.
+- Unlike `enable_evaluation_telemetry_opt_out_parameter`, an invalid selection never raises. The provider logs an error, loads every flag, and still becomes ready. It does the same when the request URL with the selection would exceed 8192 bytes, or when the server ignores the selection and returns every flag. An HTTP error response, such as a proxy rejecting the request with HTTP 414, is not retried without the selection.
+- All providers in a process share one flag configuration. The first provider to fetch it sets the selection; a later provider with a different selection, or none, uses the first selection, and the first such provider in the process logs a warning. This includes providers registered under different OpenFeature domains: domains do not isolate flag selections. Once every provider has shut down, the next provider sets the selection again, so to change the selection, shut down every provider first.
+- With `remote_config` delivery, the selection is not applied: the provider logs a warning and loads every flag.
+- These errors and warnings go to the Datadog logger, which prints them by default.
 
 ### Profiling
 
@@ -3094,13 +3259,22 @@ Symbol Database requires MRI Ruby 2.7+ and Remote Configuration (enabled by defa
 
 ### Payload too large
 
-By default, Datadog limits the size of trace payloads to prevent memory overhead within instrumented applications. As a result, traces containing thousands of operations may not be sent to Datadog.
+Oversized trace payloads can be dropped by the tracer or rejected by the Datadog Agent. This can affect traces with many spans or spans containing large tags.
 
-If traces are missing, enable [debug mode](#debugging-and-diagnostics) to check if messages containing `"Dropping trace. Payload too large"` are logged.
+If traces are missing, check the [Datadog Agent logs](https://docs.datadoghq.com/agent/guide/agent-log-files/) for payload-size rejections or HTTP `413` errors. [Debug mode](#debugging-and-diagnostics) can also reveal tracer-side drops, such as `"Dropping trace. Payload too large"`.
 
-Since debug mode is verbose, **Datadog does not recommend leaving this enabled or enabling this in production.** Disable it after confirming. You can inspect the [Datadog Agent logs](https://docs.datadoghq.com/agent/guide/agent-log-files/) for similar messages.
+Since debug mode is verbose, Datadog does not recommend leaving it enabled or enabling it in production. After you have confirmed the presence (or absence) of tracer-side dropped messages, disable it.
 
-If you have confirmed that traces are dropped due to large payloads, then enable the [partial_flush](#additional-configuration) setting to break down large traces into smaller chunks.
+Partial flushing flushes completed portions of an unfinished trace after 500 spans finish. If traces are still dropped due to large payloads, lower [`tracing.partial_flush.min_spans_threshold`](#additional-configuration). Partial flushing is enabled by default.  If you have disabled it, re-enable it. For example:
+
+```ruby
+Datadog.configure do |c|
+  c.tracing.partial_flush.enabled = true
+  c.tracing.partial_flush.min_spans_threshold = 100
+end
+```
+
+The threshold counts spans, not bytes, so partial flushing does not guarantee that every payload fits. If a single span is too large, reduce the size of its tags or captured data. Lower thresholds can increase flushing overhead; check both trace delivery and application performance after tuning.
 
 ### Stack level too deep
 

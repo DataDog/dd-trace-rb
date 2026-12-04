@@ -25,6 +25,10 @@ module Datadog
           @dropped
         end
 
+        def any?
+          !empty?
+        end
+
         protected
 
         def drain!
