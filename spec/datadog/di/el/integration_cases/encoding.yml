@@ -1,0 +1,83 @@
+- name: encoding of a local variable
+  ast:
+    encoding:
+      ref: var
+  compiled: encoding(ref(context, 'var'), 'var')
+
+  eval:
+    - name: utf-8 string
+      locals:
+        var: 'Straße'
+      result: UTF-8
+
+    - name: non-string
+      locals:
+        var: 42
+      error: 'Unsupported type for encoding: Integer: var'
+
+- name: encoding compared with a literal
+  ast:
+    eq:
+      - encoding:
+          ref: var
+      - UTF-8
+  compiled: (encoding(ref(context, 'var'), 'var')) == ("UTF-8")
+
+  eval:
+    - locals:
+        var: 'test'
+      result: true
+
+- name: byte count of a local variable
+  ast:
+    byteCount:
+      - ref: var
+      - 97
+  compiled: byte_count(ref(context, 'var'), (97))
+
+  eval:
+    - name: present bytes
+      locals:
+        var: 'banana'
+      result: 3
+
+    - name: absent byte
+      locals:
+        var: 'xyz'
+      result: 0
+
+    - name: non-string haystack
+      locals:
+        var: [97]
+      error: 'Invalid arguments for byteCount: Array, Integer'
+
+- name: byte count counts bytes inside multibyte characters
+  ast:
+    byteCount:
+      - ref: var
+      - 159
+  compiled: byte_count(ref(context, 'var'), (159))
+
+  eval:
+    # "ß" is C3 9F in UTF-8
+    - locals:
+        var: 'ßß'
+      result: 2
+
+- name: byte count with an out-of-range byte
+  ast:
+    byteCount:
+      - ref: var
+      - 256
+  compiled: byte_count(ref(context, 'var'), (256))
+
+  eval:
+    - locals:
+        var: 'test'
+      error: 'Invalid arguments for byteCount: String, Integer'
+
+- name: byte count with improper syntax
+  ast:
+    byteCount:
+      ref: var
+  error: Improper byteCount syntax

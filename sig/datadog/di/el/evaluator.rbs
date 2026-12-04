@@ -43,6 +43,10 @@ module Datadog
 
         def is_undefined: (any var, (Symbol | String) var_name) -> bool
 
+        def encoding: (any var, (Symbol | String) var_name) -> String
+
+        def byte_count: (any haystack, any byte) -> Integer
+
         def contains: (any haystack, any needle) -> bool
 
         def matches: (String haystack, String needle, Float evaluation_deadline) -> bool

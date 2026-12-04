@@ -176,6 +176,34 @@ module Datadog
           var.nil?
         end
 
+        # Rack and other request parsers tag strings with client-declared
+        # charsets, and core String methods take encoding-specific code paths
+        # (e.g. the case mapping in CVE-2026-132825), so the encoding is
+        # exposed as a value regexes can match on.
+        def encoding(var, var_name)
+          unless String === var
+            raise DI::Error::ExpressionEvaluationError, "Unsupported type for encoding: #{var.class}: #{var_name}"
+          end
+
+          var.encoding.name
+        end
+
+        # Counts raw bytes regardless of the string's encoding, because
+        # `matches` cannot express bytes that are invalid in a UTF-8 regexp.
+        #
+        # NOTE: The argument is deliberately left out of error messages,
+        #       they are reported as probe evaluation errors.
+        def byte_count(haystack, byte)
+          unless String === haystack && Integer === byte && byte.between?(0, 255)
+            raise DI::Error::ExpressionEvaluationError,
+              "Invalid arguments for byteCount: #{haystack.class}, #{byte.class}"
+          end
+
+          # A single-character set has no special meaning in String#count,
+          # so ^, - and \ are counted literally.
+          haystack.b.count(byte.chr)
+        end
+
         def contains(haystack, needle)
           if String === haystack && String === needle or # standard:disable Style/AndOr
               Array === haystack

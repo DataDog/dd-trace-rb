@@ -660,4 +660,91 @@ RSpec.describe Datadog::DI::EL::Evaluator do
       }.to raise_error(Datadog::DI::Error::InvalidExpression, /Invalid regular expression in matches/)
     end
   end
+
+  # WARNING: Strings here are shaped like the CVE-2026-132825 payload and
+  #          overflow the heap on vulnerable Rubies if case-mapped. Never call
+  #          upcase, swapcase, downcase(:fold) or casecmp? on them.
+  describe "encoding and byteCount on legacy-encoded strings" do
+    let(:compiler) { Datadog::DI::EL::Compiler.new }
+
+    def evaluate(ast, locals)
+      code, regexps = compiler.compile(ast)
+      expr = Datadog::DI::EL::Expression.new("(expression)", code, regexps: regexps)
+      context = Datadog::DI::Context.new(locals: locals, target_self: Object.new,
+        probe: nil, settings: nil, serializer: nil)
+
+      expr.evaluate(context, evaluation_deadline: Process.clock_gettime(Process::CLOCK_THREAD_CPUTIME_ID) + 60.0)
+    end
+
+    let(:payload) { ("\xDF".b * 21).force_encoding(Encoding::Windows_1252) }
+
+    it "returns the encoding name of a client-tagged string" do
+      expect(evaluate({"encoding" => {"ref" => "value"}}, {value: payload})).to eq("Windows-1252")
+    end
+
+    it "counts raw bytes in a legacy-encoded string" do
+      expect(evaluate({"byteCount" => [{"ref" => "value"}, 0xDF]}, {value: payload})).to eq(21)
+    end
+
+    it "counts bytes in a string with invalid encoding" do
+      expect(evaluate({"byteCount" => [{"ref" => "value"}, 0xDF]}, {value: (+"\xDF\xDFa").force_encoding("UTF-8")})).to eq(2)
+    end
+
+    it "does not change the string's encoding" do
+      evaluate({"byteCount" => [{"ref" => "value"}, 0xDF]}, {value: payload})
+
+      expect(payload.encoding).to eq(Encoding::Windows_1252)
+    end
+
+    it "counts bytes that are special characters in String#count sets" do
+      expect(evaluate({"byteCount" => [{"ref" => "value"}, "^".ord]}, {value: "a^b^"})).to eq(2)
+      expect(evaluate({"byteCount" => [{"ref" => "value"}, "-".ord]}, {value: "a-b"})).to eq(1)
+      expect(evaluate({"byteCount" => [{"ref" => "value"}, "\\".ord]}, {value: "a\\b"})).to eq(1)
+    end
+
+    # The condition a Ruby2Shell probe on
+    # Rack::Multipart::Parser#tag_multipart_encoding(filename, content_type, name, body) would use.
+    describe "Ruby2Shell probe condition" do
+      let(:condition) do
+        {
+          "and" => [
+            {"isUndefined" => {"ref" => "arg1"}},
+            {"matches" => [
+              {"encoding" => {"ref" => "arg4"}},
+              "\\A(ISO-8859-(1|2|3|4|9|10|13|14|15|16)|Windows-125[0247])\\z",
+            ]},
+            {"ge" => [{"byteCount" => [{"ref" => "arg4"}, 0xDF]}, 21]},
+          ],
+        }
+      end
+
+      def locals_for(filename:, body:)
+        {arg1: filename, arg2: "text/plain", arg3: "_method", arg4: body}
+      end
+
+      it "matches an exploit-shaped text part" do
+        expect(evaluate(condition, locals_for(filename: nil, body: payload))).to be(true)
+      end
+
+      it "does not match 20 sharp s bytes" do
+        body = ("\xDF".b * 20).force_encoding(Encoding::ISO_8859_1)
+
+        expect(evaluate(condition, locals_for(filename: nil, body: body))).to be(false)
+      end
+
+      it "does not match UTF-8 text full of sharp s" do
+        expect(evaluate(condition, locals_for(filename: nil, body: "ß" * 30))).to be(false)
+      end
+
+      it "does not match an unaffected single-byte encoding" do
+        body = ("\xDF".b * 30).force_encoding(Encoding::ISO_8859_5)
+
+        expect(evaluate(condition, locals_for(filename: nil, body: body))).to be(false)
+      end
+
+      it "does not match file parts" do
+        expect(evaluate(condition, locals_for(filename: "a.txt", body: payload))).to be(false)
+      end
+    end
+  end
 end

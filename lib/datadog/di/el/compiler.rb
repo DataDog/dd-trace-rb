@@ -68,7 +68,7 @@ module Datadog
 
         # Steep: https://github.com/soutaro/steep/issues/363
         SINGLE_ARG_METHODS = %w[
-          len isEmpty isUndefined
+          len isEmpty isUndefined encoding
         ].freeze # steep:ignore IncompatibleAssignment
 
         # `matches` is also a two-argument method but is special-cased in
@@ -79,6 +79,7 @@ module Datadog
         TWO_ARG_METHODS = %w[
           startsWith endsWith contains
           getmember index instanceof
+          byteCount
         ].freeze # steep:ignore IncompatibleAssignment
 
         # Steep: https://github.com/soutaro/steep/issues/363
