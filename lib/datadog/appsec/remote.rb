@@ -2,6 +2,7 @@
 
 require_relative "../core/remote/dispatcher"
 require_relative "processor/rule_loader"
+require_relative "exploit_probes"
 
 module Datadog
   module AppSec
@@ -31,6 +32,9 @@ module Datadog
         CAP_ASM_NETWORK_FINGERPRINT = 1 << 34
         CAP_ASM_HEADER_FINGERPRINT = 1 << 35
         CAP_ASM_TRACE_TAGGING_RULES = 1 << 43
+        # NOTE: Placeholder bit for the proof of concept, not allocated in the
+        #       shared Remote Configuration capability registry.
+        CAP_ASM_EXPLOIT_PROBES = 1 << 62
 
         # TODO: we need to dynamically add CAP_ASM_ACTIVATION once we support it
         ASM_CAPABILITIES = [
@@ -62,16 +66,24 @@ module Datadog
           "ASM_DATA",     # config files (IP addresses or users for blocking)
         ].freeze
 
+        EXPLOIT_PROBES_PRODUCT = "ASM_EXPLOIT_PROBES"
+
         def capabilities
-          remote_features_enabled? ? ASM_CAPABILITIES : []
+          capabilities = remote_features_enabled? ? ASM_CAPABILITIES : []
+          capabilities += [CAP_ASM_EXPLOIT_PROBES] if ExploitProbes.enabled?
+          capabilities
         end
 
         def products
-          remote_features_enabled? ? ASM_PRODUCTS : []
+          products = remote_features_enabled? ? ASM_PRODUCTS : []
+          products += [EXPLOIT_PROBES_PRODUCT] if ExploitProbes.enabled?
+          products
         end
 
         def receivers(telemetry)
-          return [] unless remote_features_enabled?
+          receivers = []
+          receivers << exploit_probes_receiver if ExploitProbes.enabled?
+          return receivers unless remote_features_enabled?
 
           matcher = Core::Remote::Dispatcher::Matcher::Product.new(ASM_PRODUCTS)
           receiver = Core::Remote::Dispatcher::Receiver.new(matcher) do |repository, changes|
@@ -107,7 +119,33 @@ module Datadog
             AppSec.reconfigure!
           end
 
-          [receiver]
+          receivers << receiver
+        end
+
+        def exploit_probes_receiver
+          matcher = Core::Remote::Dispatcher::Matcher::Product.new([EXPLOIT_PROBES_PRODUCT])
+
+          Core::Remote::Dispatcher::Receiver.new(matcher) do |repository, changes|
+            changes.each do |change|
+              ExploitProbes.manager.remove(change.path.to_s) if change.type == :delete
+            end
+
+            changes.each do |change|
+              next unless change.type == :insert || change.type == :update
+
+              content = repository[change.path]
+              next unless content
+
+              errors = ExploitProbes.manager.update(change.path.to_s, parse_content(content).fetch("probes", []))
+              if errors.empty?
+                content.applied
+              else
+                content.errored("AppSec exploit probes rejected: #{errors.join("; ")}")
+              end
+            rescue JSON::ParserError, KeyError, TypeError => e
+              content&.errored("AppSec exploit probes payload is malformed: #{e.class}")
+            end
+          end
         end
 
         private

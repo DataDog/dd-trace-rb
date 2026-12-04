@@ -83,6 +83,14 @@ module Datadog
                 o.default true
               end
 
+              # Method hooks with exploit detection logic, received over Remote Configuration
+              settings :exploit_probes do
+                option :enabled do |o|
+                  o.type :bool
+                  o.default false
+                end
+              end
+
               option :ruleset do |o|
                 o.env "DD_APPSEC_RULES"
                 o.default :recommended

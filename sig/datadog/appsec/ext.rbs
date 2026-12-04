@@ -9,6 +9,8 @@ module Datadog
 
       RASP_SSRF: String
 
+      RASP_EXPLOIT_PROBE: String
+
       RASP_REQUEST_PHASE: String
 
       RASP_RESPONSE_PHASE: String

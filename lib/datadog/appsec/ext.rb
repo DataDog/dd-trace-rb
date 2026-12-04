@@ -6,6 +6,7 @@ module Datadog
       RASP_SQLI = "sql_injection"
       RASP_LFI = "lfi"
       RASP_SSRF = "ssrf"
+      RASP_EXPLOIT_PROBE = "exploit_probe"
       RASP_REQUEST_PHASE = "request"
       RASP_RESPONSE_PHASE = "response"
 

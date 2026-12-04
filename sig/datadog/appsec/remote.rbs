@@ -46,6 +46,10 @@ module Datadog
 
       CAP_ASM_TRACE_TAGGING_RULES: Integer
 
+      CAP_ASM_EXPLOIT_PROBES: Integer
+
+      EXPLOIT_PROBES_PRODUCT: String
+
       ASM_CAPABILITIES: Array[Integer]
 
       ASM_PRODUCTS: Array[String]
@@ -55,6 +59,8 @@ module Datadog
       def self.products: () -> Array[String]
 
       def self.receivers: (Datadog::Core::Telemetry::Component telemetry) -> Array[Core::Remote::Dispatcher::Receiver]
+
+      def self.exploit_probes_receiver: () -> Core::Remote::Dispatcher::Receiver
 
       def self.remote_features_enabled?: () -> bool
 
