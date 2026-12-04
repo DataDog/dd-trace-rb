@@ -15,7 +15,7 @@ jobs:
       fail-fast: false
       matrix:
         os:
-          - macos-15
+          - macos-26
         ruby:
           # ADD NEW RUBIES HERE
           - version: '4.0'
