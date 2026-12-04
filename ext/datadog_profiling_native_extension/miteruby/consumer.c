@@ -452,8 +452,10 @@ void miteruby_consumer_prepare_serialize(VALUE serializer_instance) {
 
   auto reason = serializer_step2_serialize_with_gvl_no_consumer_lock(serializer_instance);
   miteruby_serializer_raise_if_failed(reason);
+
   reason = serializer_step3_serialize_no_gvl_no_consumer_lock(serializer_instance);
   miteruby_serializer_raise_if_failed(reason);
+
   RB_GC_GUARD(serializer_instance);
 }
 
