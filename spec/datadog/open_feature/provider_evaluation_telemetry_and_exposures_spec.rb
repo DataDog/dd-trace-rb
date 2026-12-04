@@ -221,7 +221,7 @@ RSpec.describe "OpenFeature evaluation telemetry and exposures switches" do
     expect(customer_evaluations.map(&:exposure?)).to eq([false, true])
   end
 
-  it "drops exposure metadata the engine returns when exposures are disabled" do
+  it "retains span enrichment metadata while dropping disabled exposure decisions" do
     allow(engine).to receive(:fetch_value).and_wrap_original do |original, *args, **options|
       original.call(*args, **options).dup.tap do |result|
         result.flag_metadata = {
@@ -236,11 +236,11 @@ RSpec.describe "OpenFeature evaluation telemetry and exposures switches" do
 
     expect(details.flag_metadata.keys).not_to include(
       Datadog::OpenFeature::Ext::METADATA_DO_LOG,
-      Datadog::OpenFeature::Ext::METADATA_SPLIT_SERIAL_ID,
       Datadog::OpenFeature::Ext::METADATA_EXPOSURE_CACHE_HIT,
     )
     expect(customer_evaluations.map(&:exposure?)).to eq([false])
-    expect(customer_evaluations.map(&:split_serial_id)).to eq([nil])
+    expect(details.flag_metadata[Datadog::OpenFeature::Ext::METADATA_SPLIT_SERIAL_ID]).to eq(100)
+    expect(customer_evaluations.map(&:split_serial_id)).to eq([100])
   end
 
   it "registers no telemetry or exposure hooks when both are disabled" do
