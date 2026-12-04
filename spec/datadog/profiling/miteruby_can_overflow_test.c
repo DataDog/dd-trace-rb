@@ -10,10 +10,26 @@
 
 #define THREAD_STACK_SIZE (512 * 1024)
 
+// Threads can get more stack than requested: macOS gives 524 KiB when asked for 512 KiB.
+static size_t current_thread_stack_size(void) {
+#if defined(__APPLE__)
+  return pthread_get_stacksize_np(pthread_self());
+#else
+  pthread_attr_t attr;
+  size_t size;
+  assert(pthread_getattr_np(pthread_self(), &attr) == 0);
+  assert(pthread_attr_getstacksize(&attr, &size) == 0);
+  assert(pthread_attr_destroy(&attr) == 0);
+  return size;
+#endif
+}
+
 static void *check_guarded_stack(void *unused) {
   (void) unused;
+  size_t stack_size = current_thread_stack_size();
+  assert(stack_size >= THREAD_STACK_SIZE);
   assert(!miteruby_can_overflow(8 * 1024));
-  assert(miteruby_can_overflow(THREAD_STACK_SIZE));
+  assert(miteruby_can_overflow(stack_size));
   return NULL;
 }
 
