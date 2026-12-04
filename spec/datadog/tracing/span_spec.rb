@@ -285,7 +285,7 @@ RSpec.describe Datadog::Tracing::Span do
       expect(span_one.instance_variable_get(:@metastruct)).to be_nil
 
       span_one.to_hash
-      PP.pp(span_one, String.new)
+      PP.pp(span_one, +"")
 
       expect(span_one.instance_variable_get(:@links)).to be_frozen
       expect(span_one.instance_variable_get(:@events)).to be_frozen
