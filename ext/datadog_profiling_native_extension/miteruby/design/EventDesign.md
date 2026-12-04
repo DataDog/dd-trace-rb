@@ -147,7 +147,7 @@ typedef struct __attribute__((packed)) {
 typedef struct {
   miteruby_event_header_t header;
   miteruby_thread_id_t thread_id;
-  miteruby_stack_dedup_offset_t stack_id;
+  miteruby_stack_dedup_offset_t stack_offset;
   miteruby_stored_stack_t stack;
 } miteruby_event_deduped_sample_t;
 ```
@@ -158,12 +158,12 @@ typedef struct {
   thread's context without a hash lookup.
 - A new stack stores its frame count, encoded length, and delta-encoded location IDs inline at the end of the sample.
   (The compressed deltas encoding starts from a previous ID of 0 for each stack).
-- A known stack stores its `stack_id` with a zeroed inline stack header and no encoded IDs.
+- A known stack stores its `stack_offset` with a zeroed inline stack header and no encoded IDs.
 - `header.size_bytes` includes padding to align the next sample to 8 bytes. Known-stack samples occupy 40 bytes;
   new-stack samples occupy `round_up(36 + stack.ids_size, 8)` bytes. Padding is ignored.
-- `stack_id.offset` is the byte offset of the first sample containing the stack in `interned_events_queue`.
-  0 is a valid ID. Stack lookup, reservation, and commit live in `stack_dedup.c`, which borrows the consumer's queue.
-- Stack IDs refer to the queue that owns them. Export preparation clears the consumer's stack map before transferring
+- `stack_offset.offset` is the byte offset of the first sample containing the stack in `interned_events_queue`.
+  0 is a valid offset. Stack lookup, reservation, and commit live in `stack_dedup.c`, which borrows the consumer's queue.
+- Stack offsets refer to the queue that owns them. Export preparation clears the consumer's stack map before transferring
   that queue to the serializer; subsequent samples use a fresh queue and map. Reset also clears the map.
 
 ## Export ownership and GC lifetime

@@ -556,7 +556,7 @@ static miteruby_consumer_exit_reason_t intern_event(const miteruby_event_header_
       if (!miteruby_compressed_deltas_write(previous_value, location_id.value, &cursor, stack.end)) return MITERUBY_CONSUMER_DEDUP_STORAGE_FULL;
       previous_value = location_id.value;
     }
-    if (!miteruby_stack_dedup_commit(consumer_state.interned_events_queue, result.ok.id, stack_hash, cursor)) return MITERUBY_CONSUMER_DEDUP_STORAGE_FULL;
+    if (!miteruby_stack_dedup_commit(consumer_state.interned_events_queue, result.ok.stack_offset, stack_hash, cursor)) return MITERUBY_CONSUMER_DEDUP_STORAGE_FULL;
   }
 
   miteruby_interned_events_queue_t *queue = consumer_state.interned_events_queue;
@@ -564,7 +564,7 @@ static miteruby_consumer_exit_reason_t intern_event(const miteruby_event_header_
   uint16_t size_bytes = deduped->header.size_bytes;
   deduped->header = *header;
   deduped->thread_id = thread_id;
-  deduped->stack_id = result.ok.id;
+  deduped->stack_offset = result.ok.stack_offset;
   deduped->header.size_bytes = size_bytes;
   queue->pos += size_bytes;
 
