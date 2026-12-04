@@ -14,6 +14,11 @@
   #define DDTRACE_LIFETIMEBOUND
 #endif
 
+// Type inference for local variables, like C23's auto (which C23 compilers already provide).
+#if !defined(__STDC_VERSION__) || __STDC_VERSION__ < 202311L
+  #define auto __auto_type
+#endif
+
 #define KiB_AS_BYTES(value) ((value) * 1024ULL)
 #define MiB_AS_BYTES(value) ((value) * 1024ULL * 1024ULL)
 

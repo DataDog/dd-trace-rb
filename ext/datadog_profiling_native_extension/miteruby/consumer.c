@@ -450,7 +450,7 @@ void miteruby_consumer_prepare_serialize(VALUE serializer_instance) {
   mutex_lock(&consumer_state.mutex);
   rb_ensure(handoff_batch_locked, (VALUE) &args, handoff_batch_ensure, (VALUE) &args);
 
-  miteruby_serializer_exit_reason_t reason = serializer_step2_serialize_with_gvl_no_consumer_lock(serializer_instance);
+  auto reason = serializer_step2_serialize_with_gvl_no_consumer_lock(serializer_instance);
   miteruby_serializer_raise_if_failed(reason);
   reason = serializer_step3_serialize_no_gvl_no_consumer_lock(serializer_instance);
   miteruby_serializer_raise_if_failed(reason);
@@ -470,7 +470,7 @@ static VALUE handoff_batch_locked(VALUE args_pointer) {
   miteruby_serializer_check_available(args->serializer);
 
   // Transfer GC ownership before any Ruby call can observe the detached references.
-  miteruby_serializer_exit_reason_t reason = serializer_step1_serialize_with_gvl_with_consumer_lock(
+  auto reason = serializer_step1_serialize_with_gvl_with_consumer_lock(
     args->serializer, consumer_state.interned_events_queue,
     &consumer_state.interned_functions.array, &consumer_state.interned_locations.array, &consumer_state.interned_threads.array
   );
