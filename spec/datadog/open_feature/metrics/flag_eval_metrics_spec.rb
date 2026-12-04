@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "spec_helper"
+require "open3"
 
 # Tests run under the openfeature appraisal which includes the real OTel SDK
 require "opentelemetry-metrics-sdk"
@@ -190,37 +191,45 @@ RSpec.describe Datadog::OpenFeature::Metrics::FlagEvalMetrics do
           end
         end
 
-        context "with the Datadog OpenTelemetry bridge" do
-          let(:configuration) do
-            Datadog::Core::Configuration::Settings.new.tap do |settings|
-              settings.opentelemetry.metrics.enabled = true
+        it "restores the Datadog bridge trace after successful and failed recording" do
+          script = <<~'RUBY'
+            require "logger"
+            require "opentelemetry-metrics-sdk"
+            require "datadog/opentelemetry"
+            require "datadog/open_feature/metrics/flag_eval_metrics"
+
+            Datadog.configuration.opentelemetry.metrics.enabled = true
+            telemetry = Class.new do
+              def report(*_arguments)
+              end
+            end.new
+            logger = Logger.new(File::NULL)
+
+            [false, true].each do |fail_recording|
+              metrics = Datadog::OpenFeature::Metrics::FlagEvalMetrics.new(telemetry: telemetry, logger: logger)
+              counter = Class.new do
+                def initialize(fail_recording)
+                  @fail_recording = fail_recording
+                end
+
+                def add(*_arguments, **_options)
+                  raise "recording failed" if @fail_recording
+                end
+              end.new(fail_recording)
+              metrics.instance_variable_set(:@counter, counter)
+
+              Datadog::Tracing.trace("flag-evaluation") do |span, trace|
+                metrics.record("flag", variant: "on", reason: "STATIC", suppress_context: true)
+                raise "active trace was not restored" unless Datadog::Tracing.active_trace.equal?(trace)
+                raise "active span was not restored" unless Datadog::Tracing.active_span.equal?(span)
+              end
             end
-          end
+          RUBY
 
-          before { require "datadog/opentelemetry" }
+          lib_dir = File.expand_path("../../../../lib", __dir__)
+          stdout, stderr, status = Open3.capture3(Gem.ruby, "-I#{lib_dir}", "-e", script)
 
-          it "restores the active Datadog trace and span after recording" do
-            allow(counter).to receive(:add)
-
-            Datadog::Tracing.trace("flag-evaluation") do |span, trace|
-              metrics.record("flag", variant: "on", reason: "STATIC", suppress_context: true)
-
-              expect(Datadog::Tracing.active_trace).to be(trace)
-              expect(Datadog::Tracing.active_span).to be(span)
-            end
-          end
-
-          it "restores the active Datadog trace and span when recording fails" do
-            allow(counter).to receive(:add).and_raise("recording failed")
-            allow(telemetry).to receive(:report)
-
-            Datadog::Tracing.trace("flag-evaluation") do |span, trace|
-              metrics.record("flag", variant: "on", reason: "STATIC", suppress_context: true)
-
-              expect(Datadog::Tracing.active_trace).to be(trace)
-              expect(Datadog::Tracing.active_span).to be(span)
-            end
-          end
+          expect(status).to be_success, "Bridge subprocess failed:\n#{stdout}\n#{stderr}"
         end
       end
 
