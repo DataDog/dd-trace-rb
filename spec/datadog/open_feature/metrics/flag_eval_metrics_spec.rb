@@ -192,7 +192,7 @@ RSpec.describe Datadog::OpenFeature::Metrics::FlagEvalMetrics do
         end
 
         it "restores the Datadog bridge trace after successful and failed recording" do
-          script = <<~'RUBY'
+          script = <<~RUBY
             require "logger"
             require "opentelemetry-metrics-sdk"
             require "datadog/opentelemetry"
