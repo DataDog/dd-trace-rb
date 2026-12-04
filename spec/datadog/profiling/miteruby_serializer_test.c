@@ -749,11 +749,14 @@ static void test_batch_handoff(VALUE profiling) {
   rb_gc_register_address(&snapshot_serializer);
   miteruby_serializer_persistent_state_t *state = get_state(snapshot_serializer);
 
-  const char *allocations[] = {"interned_events_queue", "interned_functions.array", "interned_locations.array"};
+  const char *allocations[] = {"interned_events_queue", "interned_functions.array", "interned_locations.array", "interned_threads.array"};
   for (size_t i = 0; i < sizeof(allocations) / sizeof(allocations[0]); i++) {
     rb_eval_string("Datadog::Profiling.capture_snapshot_sample");
     consume_snapshot_sample(NULL);
     size_t bytes = miteruby_allocator_currently_allocated_bytes_stat();
+    size_t pos = consumer_state.interned_events_queue->pos;
+    size_t functions = consumer_state.interned_functions.array.count;
+    assert(pos > 0 && functions > 0);
     failed_allocation_name = allocations[i];
     int error = 0;
     rb_protect(prepare_consumer_batch, snapshot_serializer, &error);
@@ -761,8 +764,8 @@ static void test_batch_handoff(VALUE profiling) {
     assert(error != 0);
     rb_set_errinfo(Qnil);
     assert(miteruby_allocator_currently_allocated_bytes_stat() == bytes);
-    assert(consumer_state.interned_events_queue->pos == 0 && consumer_state.interned_functions.array.count == 0);
-    assert(consumer_state.interned_locations.array.count == 0 && consumer_state.interned_threads.array.count == 0);
+    // Failing to allocate the next batch's storage keeps the current batch for the next attempt.
+    assert(consumer_state.interned_events_queue->pos == pos && consumer_state.interned_functions.array.count == functions);
     assert(state->status == SERIALIZER_EMPTY && state->interned_events_queue == NULL);
     rb_eval_string("Datadog::Profiling.capture_snapshot_sample");
     pthread_t consumer;

@@ -214,6 +214,7 @@ static void test_reset_failure(const char *allocation, const char *message) {
   size_t function_count = interned_functions_set_index_size(&consumer_state.interned_functions.index);
   size_t threads_count = consumer_state.interned_threads.array.count;
   size_t stacks_count = verstable_unique_stacks_map_size(&stack_dedup_state.unique_stacks);
+  size_t pos = consumer_state.interned_events_queue->pos;
   size_t allocated_bytes = miteruby_allocator_currently_allocated_bytes_stat();
   assert(events_count > 0 && stacks_count > 0 && threads_count > 0 && function_count > 0);
 
@@ -228,12 +229,13 @@ static void test_reset_failure(const char *allocation, const char *message) {
   assert(array->entries == entries && array->count == 1);
   assert(array->capacity == INTERNED_FUNCTIONS_ARRAY_CAPACITY);
   assert(array->entries[0].cme == storage.event.frames[0].cme && array->entries[0].iseq == storage.event.frames[0].iseq);
-  assert(buffered_event_count() == 0);
+  // A failed reset leaves the consumer untouched.
+  assert(buffered_event_count() == events_count);
   assert(consumer_state.interned_events_queue->capacity == capacity);
   assert(consumer_state.interned_threads.array.count == threads_count);
   assert(interned_functions_set_index_size(&consumer_state.interned_functions.index) == function_count);
-  assert(consumer_state.interned_events_queue->pos == 0);
-  assert(verstable_unique_stacks_map_size(&stack_dedup_state.unique_stacks) == 0);
+  assert(consumer_state.interned_events_queue->pos == pos);
+  assert(verstable_unique_stacks_map_size(&stack_dedup_state.unique_stacks) == stacks_count);
   assert(miteruby_allocator_currently_allocated_bytes_stat() == allocated_bytes);
   assert_allocation_accounting();
 
@@ -242,8 +244,8 @@ static void test_reset_failure(const char *allocation, const char *message) {
   assert(pthread_join(thread, NULL) == 0);
 
   assert(buffer_event(&storage.event.header) == MITERUBY_CONSUMER_OK);
-  assert(buffered_event_count() == 1);
-  miteruby_stack_t stack = get_stack(event_at(0)->stack_id);
+  assert(buffered_event_count() == events_count + 1);
+  miteruby_stack_t stack = get_stack(event_at(events_count)->stack_id);
   assert(stack.frame_count == 1);
   miteruby_location_t location = consumer_state.interned_locations.array.entries[stack_location_id(stack, 0).value.value];
   miteruby_function_t function = consumer_state.interned_functions.array.entries[location.function_id.value];

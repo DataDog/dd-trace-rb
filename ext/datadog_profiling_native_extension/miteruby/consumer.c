@@ -121,12 +121,18 @@ typedef enum {
   MITERUBY_CONSUMER_INVALID_FUNCTION,
 } miteruby_consumer_exit_reason_t;
 
+// The buffers a batch is collected into. A handoff moves them to the serializer, and a reset frees them.
+typedef struct {
+  miteruby_interned_events_queue_t *events_queue;
+  miteruby_function_t *functions;
+  miteruby_location_t *locations;
+  VALUE *threads;
+} batch_storage_t;
+
 typedef struct {
   VALUE serializer;
-  miteruby_interned_events_queue_t *new_queue;
-  miteruby_function_t *new_functions;
-  miteruby_location_t *new_locations;
-  VALUE *new_threads;
+  // Empty once installed in the consumer; otherwise freed by the handoff's ensure.
+  batch_storage_t fresh;
 } batch_handoff_args;
 
 static VALUE consume_loop_body(VALUE args);
@@ -137,6 +143,10 @@ static void consume_unblock(void *args);
 static VALUE handoff_batch_locked(VALUE args);
 static VALUE handoff_batch_ensure(VALUE args);
 static void reset_serialization_metadata(void);
+static const char *batch_storage_alloc(batch_storage_t *storage);
+static void batch_storage_free(batch_storage_t *storage);
+static batch_storage_t take_batch_storage(void);
+static void install_batch_storage(batch_storage_t *storage);
 static miteruby_consumer_exit_reason_t buffer_event(const miteruby_event_header_t *header);
 
 static uint64_t function_hash(miteruby_function_t function) {
@@ -294,75 +304,76 @@ miteruby_raw_events_queue_t *miteruby_consumer_init(void) {
 }
 
 void miteruby_consumer_reset(void) {
+  batch_storage_t fresh;
+  const char *failed = batch_storage_alloc(&fresh);
+  if (failed != NULL) rb_raise(rb_eRuntimeError, "Failed to allocate miteruby.%s", failed);
+
   mutex_lock(&consumer_state.mutex);
-
-  // Do this first so if we raise we don't leave weird intermediate state
-  if (consumer_state.interned_events_queue != NULL) consumer_state.interned_events_queue->pos = 0;
   miteruby_stack_dedup_reset();
-
-  miteruby_interned_events_queue_t *new_queue = interned_events_queue_alloc();
-  if (new_queue == NULL) {
-    mutex_unlock(&consumer_state.mutex);
-    rb_raise(rb_eRuntimeError, "Failed to allocate miteruby.interned_events_queue");
-  }
-
-  miteruby_function_t *new_entries = miteruby_allocator_alloc(
-    INTERNED_FUNCTIONS_ARRAY_CAPACITY * sizeof(miteruby_function_t), "interned_functions.array"
-  );
-  if (new_entries == NULL) {
-    miteruby_allocator_free(new_queue);
-    mutex_unlock(&consumer_state.mutex);
-    rb_raise(rb_eRuntimeError, "Failed to allocate miteruby.interned_functions.array");
-  }
-
-  miteruby_location_t *new_locations = miteruby_allocator_alloc(
-    INTERNED_LOCATIONS_ARRAY_CAPACITY * sizeof(miteruby_location_t), "interned_locations.array"
-  );
-  if (new_locations == NULL) {
-    miteruby_allocator_free(new_entries);
-    miteruby_allocator_free(new_queue);
-    mutex_unlock(&consumer_state.mutex);
-    rb_raise(rb_eRuntimeError, "Failed to allocate miteruby.interned_locations.array");
-  }
-
-  VALUE *new_threads = miteruby_allocator_alloc(INTERNED_THREADS_ARRAY_CAPACITY * sizeof(VALUE), "interned_threads.array");
-  if (new_threads == NULL) {
-    miteruby_allocator_free(new_locations);
-    miteruby_allocator_free(new_entries);
-    miteruby_allocator_free(new_queue);
-    mutex_unlock(&consumer_state.mutex);
-    rb_raise(rb_eRuntimeError, "Failed to allocate miteruby.interned_threads.array");
-  }
-
-  miteruby_allocator_free(consumer_state.interned_events_queue);
-  consumer_state.interned_events_queue = new_queue;
-
-  interned_threads_set_clear(&consumer_state.interned_threads);
-  interned_functions_set_clear(&consumer_state.interned_functions);
-  interned_locations_set_clear(&consumer_state.interned_locations);
-
-  miteruby_allocator_free(consumer_state.interned_threads.array.entries);
-  consumer_state.interned_threads.array = (miteruby_interned_threads_array_t) {
-    .entries = new_threads,
-    .count = 0,
-    .capacity = INTERNED_THREADS_ARRAY_CAPACITY,
-  };
-
-  miteruby_allocator_free(consumer_state.interned_functions.array.entries);
-  consumer_state.interned_functions.array = (miteruby_interned_functions_array_t) {
-    .entries = new_entries,
-    .count = 0,
-    .capacity = INTERNED_FUNCTIONS_ARRAY_CAPACITY,
-  };
-
-  miteruby_allocator_free(consumer_state.interned_locations.array.entries);
-  consumer_state.interned_locations.array = (miteruby_interned_locations_array_t) {
-    .entries = new_locations,
-    .count = 0,
-    .capacity = INTERNED_LOCATIONS_ARRAY_CAPACITY,
-  };
-
+  batch_storage_t old = take_batch_storage();
+  install_batch_storage(&fresh);
+  reset_serialization_metadata();
   mutex_unlock(&consumer_state.mutex);
+
+  batch_storage_free(&old);
+}
+
+// Allocates all of a batch's buffers, or none: returns the name of the allocation that failed, or NULL.
+static const char *batch_storage_alloc(batch_storage_t *storage) {
+  *storage = (batch_storage_t) {
+    .events_queue = interned_events_queue_alloc(),
+    .functions = miteruby_allocator_alloc(INTERNED_FUNCTIONS_ARRAY_CAPACITY * sizeof(miteruby_function_t), "interned_functions.array"),
+    .locations = miteruby_allocator_alloc(INTERNED_LOCATIONS_ARRAY_CAPACITY * sizeof(miteruby_location_t), "interned_locations.array"),
+    .threads = miteruby_allocator_alloc(INTERNED_THREADS_ARRAY_CAPACITY * sizeof(VALUE), "interned_threads.array"),
+  };
+
+  const char *failed =
+    storage->events_queue == NULL ? "interned_events_queue" :
+    storage->functions == NULL ? "interned_functions.array" :
+    storage->locations == NULL ? "interned_locations.array" :
+    storage->threads == NULL ? "interned_threads.array" :
+    NULL;
+  if (failed != NULL) batch_storage_free(storage);
+  return failed;
+}
+
+static void batch_storage_free(batch_storage_t *storage) {
+  miteruby_allocator_free(storage->events_queue);
+  miteruby_allocator_free(storage->functions);
+  miteruby_allocator_free(storage->locations);
+  miteruby_allocator_free(storage->threads);
+  *storage = (batch_storage_t) {0};
+}
+
+// Requires the consumer mutex.
+static batch_storage_t take_batch_storage(void) {
+  batch_storage_t storage = {
+    .events_queue = consumer_state.interned_events_queue,
+    .functions = consumer_state.interned_functions.array.entries,
+    .locations = consumer_state.interned_locations.array.entries,
+    .threads = consumer_state.interned_threads.array.entries,
+  };
+  consumer_state.interned_events_queue = NULL;
+  consumer_state.interned_functions.array = (miteruby_interned_functions_array_t) {0};
+  consumer_state.interned_locations.array = (miteruby_interned_locations_array_t) {0};
+  consumer_state.interned_threads.array = (miteruby_interned_threads_array_t) {0};
+  return storage;
+}
+
+// Requires the consumer mutex, and that the consumer doesn't own any buffers (taken or handed off).
+// The interning sets' indexes still need clearing afterwards.
+static void install_batch_storage(batch_storage_t *storage) {
+  consumer_state.interned_events_queue = storage->events_queue;
+  consumer_state.interned_functions.array = (miteruby_interned_functions_array_t) {
+    .entries = storage->functions, .capacity = INTERNED_FUNCTIONS_ARRAY_CAPACITY,
+  };
+  consumer_state.interned_locations.array = (miteruby_interned_locations_array_t) {
+    .entries = storage->locations, .capacity = INTERNED_LOCATIONS_ARRAY_CAPACITY,
+  };
+  consumer_state.interned_threads.array = (miteruby_interned_threads_array_t) {
+    .entries = storage->threads, .capacity = INTERNED_THREADS_ARRAY_CAPACITY,
+  };
+  *storage = (batch_storage_t) {0};
 }
 
 void miteruby_consumer_consume_loop(miteruby_raw_events_queue_t *raw_events_queue) {
@@ -432,6 +443,10 @@ static VALUE consume_loop_ensure(DDTRACE_UNUSED VALUE unused) {
 
 void miteruby_consumer_prepare_serialize(VALUE serializer_instance) {
   batch_handoff_args args = {.serializer = serializer_instance};
+  // Allocating before taking the batch means a failure here keeps it for the next attempt.
+  const char *failed = batch_storage_alloc(&args.fresh);
+  if (failed != NULL) rb_raise(rb_eRuntimeError, "Failed to allocate miteruby.%s", failed);
+
   mutex_lock(&consumer_state.mutex);
   rb_ensure(handoff_batch_locked, (VALUE) &args, handoff_batch_ensure, (VALUE) &args);
 
@@ -446,40 +461,18 @@ static VALUE handoff_batch_locked(VALUE args_pointer) {
   // Reset all of these: they're only used for quick lookups during consumption. The data itself lives in the queue
   // and arrays we're handing off to the serializer below.
   //
-  // This does mean that any failure during handoff or serialization discards this batch. That's OK because we don't
+  // This does mean that any failure from here on, during handoff or serialization, discards this batch. That's OK because we don't
   // expect failures during serialization, and we can't recover the failed batch. The consumer can still collect a new
   // batch after the handoff; a serialization failure won't discard those new samples.
   miteruby_stack_dedup_reset();
   miteruby_serializer_check_available(args->serializer);
-
-  args->new_queue = interned_events_queue_alloc();
-  if (args->new_queue == NULL) rb_raise(rb_eRuntimeError, "Failed to allocate miteruby.interned_events_queue");
-  args->new_functions = miteruby_allocator_alloc(INTERNED_FUNCTIONS_ARRAY_CAPACITY * sizeof(miteruby_function_t), "interned_functions.array");
-  if (args->new_functions == NULL) rb_raise(rb_eRuntimeError, "Failed to allocate miteruby.interned_functions.array");
-  args->new_locations = miteruby_allocator_alloc(INTERNED_LOCATIONS_ARRAY_CAPACITY * sizeof(miteruby_location_t), "interned_locations.array");
-  if (args->new_locations == NULL) rb_raise(rb_eRuntimeError, "Failed to allocate miteruby.interned_locations.array");
-  args->new_threads = miteruby_allocator_alloc(INTERNED_THREADS_ARRAY_CAPACITY * sizeof(VALUE), "interned_threads.array");
-  if (args->new_threads == NULL) rb_raise(rb_eRuntimeError, "Failed to allocate miteruby.interned_threads.array");
 
   // Transfer GC ownership before any Ruby call can observe the detached references.
   miteruby_serializer_raise_if_failed(serializer_step1_serialize_with_gvl_with_consumer_lock(
     args->serializer, consumer_state.interned_events_queue,
     &consumer_state.interned_functions.array, &consumer_state.interned_locations.array, &consumer_state.interned_threads.array
   ));
-  consumer_state.interned_events_queue = args->new_queue;
-  args->new_queue = NULL;
-  consumer_state.interned_functions.array = (miteruby_interned_functions_array_t) {
-    .entries = args->new_functions, .capacity = INTERNED_FUNCTIONS_ARRAY_CAPACITY,
-  };
-  args->new_functions = NULL;
-  consumer_state.interned_locations.array = (miteruby_interned_locations_array_t) {
-    .entries = args->new_locations, .capacity = INTERNED_LOCATIONS_ARRAY_CAPACITY,
-  };
-  args->new_locations = NULL;
-  consumer_state.interned_threads.array = (miteruby_interned_threads_array_t) {
-    .entries = args->new_threads, .capacity = INTERNED_THREADS_ARRAY_CAPACITY,
-  };
-  args->new_threads = NULL;
+  install_batch_storage(&args->fresh);
 
   return Qnil;
 }
@@ -488,10 +481,7 @@ static VALUE handoff_batch_ensure(VALUE args_pointer) {
   batch_handoff_args *args = (batch_handoff_args *) args_pointer;
   reset_serialization_metadata();
   mutex_unlock(&consumer_state.mutex);
-  miteruby_allocator_free(args->new_queue);
-  miteruby_allocator_free(args->new_functions);
-  miteruby_allocator_free(args->new_locations);
-  miteruby_allocator_free(args->new_threads);
+  batch_storage_free(&args->fresh);
   return Qnil;
 }
 
