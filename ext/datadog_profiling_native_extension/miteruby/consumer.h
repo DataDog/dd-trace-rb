@@ -5,6 +5,7 @@
 #include "raw_events_queue.h"
 #include "event.h"
 #include "compressed_deltas.h"
+#include "interned_events_queue.h"
 
 // Index of an interned (cme, iseq) pair in the consumer's function array.
 typedef struct {
@@ -43,6 +44,14 @@ typedef struct {
   size_t count;
   size_t capacity;
 } miteruby_interned_locations_array_t;
+
+// The buffers a batch is collected into: the consumer fills them, and a handoff moves them to the serializer.
+typedef struct {
+  miteruby_interned_events_queue_t *events_queue;
+  miteruby_interned_functions_array_t functions;
+  miteruby_interned_locations_array_t locations;
+  miteruby_interned_threads_array_t threads;
+} miteruby_batch_storage_t;
 
 _Static_assert(sizeof(miteruby_function_id_t) == 2, "miteruby_function_id_t must be 2 bytes");
 _Static_assert(sizeof(miteruby_location_id_t) == 4, "miteruby_location_id_t must be 4 bytes");

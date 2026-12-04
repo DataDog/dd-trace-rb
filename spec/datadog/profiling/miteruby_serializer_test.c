@@ -123,7 +123,14 @@ static miteruby_serializer_exit_reason_t prepare_batch(
   VALUE serializer, miteruby_interned_events_queue_t *queue,
   miteruby_interned_functions_array_t *functions, miteruby_interned_locations_array_t *locations, miteruby_interned_threads_array_t *threads
 ) {
-  miteruby_serializer_exit_reason_t reason = serializer_step1_serialize_with_gvl_with_consumer_lock(serializer, queue, functions, locations, threads);
+  miteruby_batch_storage_t batch = {.events_queue = queue};
+  if (functions != NULL) batch.functions = *functions;
+  if (locations != NULL) batch.locations = *locations;
+  if (threads != NULL) batch.threads = *threads;
+  miteruby_serializer_exit_reason_t reason = serializer_step1_serialize_with_gvl_with_consumer_lock(serializer, &batch);
+  if (functions != NULL) *functions = batch.functions;
+  if (locations != NULL) *locations = batch.locations;
+  if (threads != NULL) *threads = batch.threads;
   return reason == MITERUBY_SERIALIZER_OK ? serializer_step2_serialize_with_gvl_no_consumer_lock(serializer) : reason;
 }
 

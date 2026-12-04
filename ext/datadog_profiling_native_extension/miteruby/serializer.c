@@ -621,21 +621,17 @@ static miteruby_serializer_exit_reason_t emit_sample_fragment(
 }
 
 MITERUBY_INTERNAL miteruby_serializer_exit_reason_t serializer_step1_serialize_with_gvl_with_consumer_lock(
-  VALUE serializer, miteruby_interned_events_queue_t *interned_events_queue,
-  miteruby_interned_functions_array_t *interned_functions, miteruby_interned_locations_array_t *interned_locations,
-  miteruby_interned_threads_array_t *interned_threads
+  VALUE serializer, miteruby_batch_storage_t *batch
 ) {
   miteruby_serializer_persistent_state_t *state = get_state(serializer);
   if (state->status == SERIALIZER_PREPARE || state->status == SERIALIZER_NO_GVL) return MITERUBY_SERIALIZER_ALREADY_WORKING;
 
   miteruby_allocator_free(state->interned_events_queue);
-  state->interned_events_queue = interned_events_queue;
-  state->interned_functions = *interned_functions;
-  *interned_functions = (miteruby_interned_functions_array_t) {0};
-  state->interned_locations = *interned_locations;
-  *interned_locations = (miteruby_interned_locations_array_t) {0};
-  state->interned_threads = *interned_threads;
-  *interned_threads = (miteruby_interned_threads_array_t) {0};
+  state->interned_events_queue = batch->events_queue;
+  state->interned_functions = batch->functions;
+  state->interned_locations = batch->locations;
+  state->interned_threads = batch->threads;
+  *batch = (miteruby_batch_storage_t) {0};
   state->status = SERIALIZER_PREPARE;
   return MITERUBY_SERIALIZER_OK;
 }
