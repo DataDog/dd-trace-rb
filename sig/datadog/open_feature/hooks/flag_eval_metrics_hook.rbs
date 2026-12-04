@@ -13,10 +13,11 @@ module Datadog
         def finally: (
           hook_context: ::OpenFeature::SDK::Hooks::HookContext,
           evaluation_details: ::OpenFeature::SDK::EvaluationDetails,
+          ?suppress_context: bool,
           **untyped _opts
         ) -> void
 
-        def capture: (String flag_key, ::OpenFeature::SDK::EvaluationDetails evaluation_details) -> void
+        def capture: (String flag_key, ::OpenFeature::SDK::EvaluationDetails evaluation_details, ?suppress_context: bool) -> void
 
         private
 

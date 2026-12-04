@@ -251,10 +251,16 @@ module Datadog
       def telemetry_hooks(component)
         return [] unless @evaluation_telemetry_enabled
 
-        hooks = [component&.flag_eval_metrics_hook, component&.flag_eval_evp_hook].compact
-        return hooks unless @enable_evaluation_telemetry_opt_out_parameter
+        metrics_hook = component&.flag_eval_metrics_hook
+        evp_hook = component&.flag_eval_evp_hook
+        if @enable_evaluation_telemetry_opt_out_parameter
+          if metrics_hook
+            metrics_hook = Hooks::EvaluationTelemetryOptOutHook.new(metrics_hook, record_without_context: true)
+          end
+          evp_hook = Hooks::EvaluationTelemetryOptOutHook.new(evp_hook) if evp_hook
+        end
 
-        hooks.map { |hook| Hooks::EvaluationTelemetryOptOutHook.new(hook) }
+        [metrics_hook, evp_hook].compact
       end
 
       def validate_switch(name, option)
@@ -556,7 +562,7 @@ module Datadog
       end
 
       def record_dependency_evaluations(result, evaluation_context, eval_time_ms)
-        return if evaluation_telemetry_opted_out?(evaluation_context)
+        return unless @evaluation_telemetry_enabled
         return if result.dependency_evaluations.nil? || result.dependency_evaluations.empty?
 
         component = Datadog.send(:components).open_feature
@@ -569,11 +575,19 @@ module Datadog
             details = sdk_error_details(dependency.value, dependency.error_code, dependency.error_message, dependency.reason, metadata)
           end
           evaluation_details = ::OpenFeature::SDK::EvaluationDetails.new(flag_key: key, resolution_details: details)
-          capture_dependency_telemetry do
-            component.flag_eval_evp_hook&.capture(key, evaluation_context, evaluation_details)
+          opted_out = evaluation_telemetry_opted_out?(evaluation_context)
+          unless opted_out
+            capture_dependency_telemetry do
+              component.flag_eval_evp_hook&.capture(key, evaluation_context, evaluation_details)
+            end
           end
           capture_dependency_telemetry do
-            component.flag_eval_metrics_hook&.capture(key, evaluation_details)
+            metrics_hook = component.flag_eval_metrics_hook
+            if opted_out
+              metrics_hook&.capture(key, evaluation_details, suppress_context: true)
+            else
+              metrics_hook&.capture(key, evaluation_details)
+            end
           end
         end
       # Best-effort prerequisite telemetry must not replace the root's result.

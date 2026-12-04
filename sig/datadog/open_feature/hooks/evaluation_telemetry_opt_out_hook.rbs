@@ -6,9 +6,11 @@ module Datadog
 
         @hook: FlagEvalMetricsHook | FlagEvalEVPHook
 
+        @record_without_context: bool
+
         def self.opted_out?: (::OpenFeature::SDK::EvaluationContext? evaluation_context) -> bool
 
-        def initialize: (FlagEvalMetricsHook | FlagEvalEVPHook hook) -> void
+        def initialize: (FlagEvalMetricsHook | FlagEvalEVPHook hook, ?record_without_context: bool) -> void
 
         def finally: (
           hook_context: ::OpenFeature::SDK::Hooks::HookContext,

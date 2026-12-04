@@ -1,0 +1,6 @@
+{
+  "type": "Fixed",
+  "product": "Open Feature",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6778",
+  "message": "Fix missing `feature_flag.evaluations` metrics when per-subject evaluation telemetry opt-out is enabled."
+}

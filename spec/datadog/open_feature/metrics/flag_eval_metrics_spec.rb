@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "spec_helper"
+require "open3"
 
 # Tests run under the openfeature appraisal which includes the real OTel SDK
 require "opentelemetry-metrics-sdk"
@@ -152,6 +153,83 @@ RSpec.describe Datadog::OpenFeature::Metrics::FlagEvalMetrics do
             reason: "TARGETING_MATCH",
             allocation_key: "rollout-1",
           )
+        end
+      end
+
+      context "with context suppression" do
+        let(:context_key) { OpenTelemetry::Context.create_key("evaluation-opt-out-test") }
+        let(:active_context) { OpenTelemetry::Context.empty.set_value(context_key, "active") }
+
+        it "records an opted-out evaluation under an empty context and restores the caller context" do
+          expect(counter).to receive(:add) do
+            expect(OpenTelemetry::Context.value(context_key)).to be_nil
+          end
+
+          OpenTelemetry::Context.with_current(active_context) do
+            metrics.record("flag", variant: "on", reason: "STATIC", suppress_context: true)
+            expect(OpenTelemetry::Context.value(context_key)).to eq("active")
+          end
+        end
+
+        it "retains the active context for a regular evaluation" do
+          expect(counter).to receive(:add) do
+            expect(OpenTelemetry::Context.value(context_key)).to eq("active")
+          end
+
+          OpenTelemetry::Context.with_current(active_context) do
+            metrics.record("flag", variant: "on", reason: "STATIC")
+          end
+        end
+
+        it "restores the caller context when recording fails" do
+          allow(counter).to receive(:add).and_raise("recording failed")
+          allow(telemetry).to receive(:report)
+
+          OpenTelemetry::Context.with_current(active_context) do
+            metrics.record("flag", variant: "on", reason: "STATIC", suppress_context: true)
+            expect(OpenTelemetry::Context.value(context_key)).to eq("active")
+          end
+        end
+
+        it "restores the Datadog bridge trace after successful and failed recording" do
+          script = <<~RUBY
+            require "logger"
+            require "opentelemetry-metrics-sdk"
+            require "datadog/opentelemetry"
+            require "datadog/open_feature/metrics/flag_eval_metrics"
+
+            Datadog.configuration.opentelemetry.metrics.enabled = true
+            telemetry = Class.new do
+              def report(*_arguments)
+              end
+            end.new
+            logger = Logger.new(File::NULL)
+
+            [false, true].each do |fail_recording|
+              metrics = Datadog::OpenFeature::Metrics::FlagEvalMetrics.new(telemetry: telemetry, logger: logger)
+              counter = Class.new do
+                def initialize(fail_recording)
+                  @fail_recording = fail_recording
+                end
+
+                def add(*_arguments, **_options)
+                  raise "recording failed" if @fail_recording
+                end
+              end.new(fail_recording)
+              metrics.instance_variable_set(:@counter, counter)
+
+              Datadog::Tracing.trace("flag-evaluation") do |span, trace|
+                metrics.record("flag", variant: "on", reason: "STATIC", suppress_context: true)
+                raise "active trace was not restored" unless Datadog::Tracing.active_trace.equal?(trace)
+                raise "active span was not restored" unless Datadog::Tracing.active_span.equal?(span)
+              end
+            end
+          RUBY
+
+          lib_dir = File.expand_path("../../../../lib", __dir__)
+          stdout, stderr, status = Open3.capture3(Gem.ruby, "-I#{lib_dir}", "-e", script)
+
+          expect(status).to be_success, "Bridge subprocess failed:\n#{stdout}\n#{stderr}"
         end
       end
 
