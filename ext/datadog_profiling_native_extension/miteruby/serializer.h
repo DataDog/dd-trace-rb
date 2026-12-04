@@ -32,8 +32,8 @@ typedef enum {
 
 void miteruby_serializer_init(VALUE profiling_module);
 MITERUBY_INTERNAL void miteruby_serializer_check_available(VALUE serializer);
-// Requires the GVL and consumer mutex. On success, takes ownership of the batch's buffers and empties `batch`.
-// Does not allocate Ruby objects or invoke Ruby callbacks during the transfer.
+// Requires the GVL and consumer mutex. On success, takes ownership of the batch's buffers and empties `batch`;
+// on failure, leaves `batch` untouched. Must not allocate Ruby objects or invoke Ruby callbacks (see the consumer's handoff).
 MITERUBY_INTERNAL miteruby_serializer_exit_reason_t serializer_step1_serialize_with_gvl_with_consumer_lock(
   VALUE serializer, miteruby_batch_storage_t *batch
 );

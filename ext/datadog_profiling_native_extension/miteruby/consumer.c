@@ -123,8 +123,9 @@ typedef enum {
 
 typedef struct {
   VALUE serializer;
-  // Empty once installed in the consumer; otherwise freed by the handoff's ensure.
-  miteruby_batch_storage_t fresh;
+  // Each is empty once its new owner has it; otherwise the handoff's ensure frees it.
+  miteruby_batch_storage_t fresh; // Installed in the consumer
+  miteruby_batch_storage_t taken; // Taken by the serializer
 } batch_handoff_args;
 
 static VALUE consume_loop_body(VALUE args);
@@ -137,7 +138,6 @@ static VALUE handoff_batch_ensure(VALUE args);
 static void reset_serialization_metadata(void);
 static const char *batch_storage_alloc(miteruby_batch_storage_t *storage);
 static void batch_storage_free(miteruby_batch_storage_t *storage);
-static miteruby_batch_storage_t current_batch_storage(void);
 static miteruby_batch_storage_t take_batch_storage(void);
 static void install_batch_storage(miteruby_batch_storage_t *storage);
 static miteruby_consumer_exit_reason_t intern_event(const miteruby_event_header_t *header);
@@ -347,19 +347,14 @@ static void batch_storage_free(miteruby_batch_storage_t *storage) {
   *storage = (miteruby_batch_storage_t) {0};
 }
 
-// Requires the consumer mutex. A copy: the consumer still owns these buffers.
-static miteruby_batch_storage_t current_batch_storage(void) {
-  return (miteruby_batch_storage_t) {
+// Requires the consumer mutex.
+static miteruby_batch_storage_t take_batch_storage(void) {
+  miteruby_batch_storage_t storage = {
     .events_queue = consumer_state.interned_events_queue,
     .functions = consumer_state.interned_functions.array,
     .locations = consumer_state.interned_locations.array,
     .threads = consumer_state.interned_threads.array,
   };
-}
-
-// Requires the consumer mutex.
-static miteruby_batch_storage_t take_batch_storage(void) {
-  miteruby_batch_storage_t storage = current_batch_storage();
   consumer_state.interned_events_queue = NULL;
   consumer_state.interned_functions.array = (miteruby_interned_functions_array_t) {0};
   consumer_state.interned_locations.array = (miteruby_interned_locations_array_t) {0};
@@ -472,12 +467,12 @@ static VALUE handoff_batch_locked(VALUE args_pointer) {
   miteruby_stack_dedup_reset();
   miteruby_serializer_check_available(args->serializer);
 
-  // Transfer GC ownership before any Ruby call can observe the detached references.
-  // On success the serializer owns these buffers, and installing fresh ones drops the consumer's pointers to them.
-  miteruby_batch_storage_t batch = current_batch_storage();
-  auto reason = serializer_step1_serialize_with_gvl_with_consumer_lock(args->serializer, &batch);
-  miteruby_serializer_raise_if_failed(reason);
+  args->taken = take_batch_storage();
   install_batch_storage(&args->fresh);
+
+  // Until step 1 succeeds, nothing marks the taken batch's references, so nothing in between may allocate Ruby objects.
+  auto reason = serializer_step1_serialize_with_gvl_with_consumer_lock(args->serializer, &args->taken);
+  miteruby_serializer_raise_if_failed(reason);
 
   return Qnil;
 }
@@ -487,6 +482,7 @@ static VALUE handoff_batch_ensure(VALUE args_pointer) {
   reset_serialization_metadata();
   mutex_unlock(&consumer_state.mutex);
   batch_storage_free(&args->fresh);
+  batch_storage_free(&args->taken); // On failure, this discards the batch
   return Qnil;
 }
 
