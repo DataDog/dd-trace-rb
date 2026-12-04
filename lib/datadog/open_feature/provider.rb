@@ -659,7 +659,7 @@ module Datadog
         SplitFeatures.write(metadata, features) if features && !features.empty?
 
         serial_id = result.serial_id
-        metadata[Ext::METADATA_SPLIT_SERIAL_ID] = serial_id if span_enrichment_hook && !serial_id.nil?
+        metadata[Ext::METADATA_SPLIT_SERIAL_ID] = serial_id if !serial_id.nil? && span_enrichment_hook
 
         # Eval-time stamped at provider entry; the EVP hook reads 'dd.eval.timestamp_ms' for
         # accurate first/last_evaluation bounds (it falls back to hook-fire time when absent).

@@ -1485,7 +1485,7 @@ RSpec.describe Datadog::OpenFeature::Provider do
     let(:details) do
       Datadog::OpenFeature::ResolutionDetails.new(
         value: "enabled", reason: "STATIC", variant: "enabled",
-        flag_metadata: metadata, serial_id: serial_id, log?: false, error?: false
+        flag_metadata: metadata, serial_id: serial_id, log?: false, error?: false,
       )
     end
 
