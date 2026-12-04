@@ -46,6 +46,9 @@
   #pragma clang diagnostic push
   #pragma clang diagnostic ignored "-Wcomma"
   #pragma clang diagnostic ignored "-Wcovered-switch-default"
+  #if __has_warning("-Wlifetime-safety-intra-tu-suggestions")
+    #pragma clang diagnostic ignored "-Wlifetime-safety-intra-tu-suggestions"
+  #endif
   #pragma clang diagnostic ignored "-Wsign-conversion"
   #pragma clang diagnostic ignored "-Wswitch-default"
   #pragma clang diagnostic ignored "-Wused-but-marked-unused"
