@@ -25,41 +25,49 @@ RSpec.describe Datadog::DI::Logger do
     described_class.new(settings, target)
   end
 
-  describe "#debug" do
+  shared_examples "a log level method delegated to the target logger" do |level|
     context "when called with a block" do
-      it "delegates to the target logger at debug level" do
-        expect(target).to receive(:debug) do |&block|
+      it "delegates to the target logger at #{level} level" do
+        expect(target).to receive(level) do |&block|
           expect(block.call).to eq("di: hello")
         end
 
-        logger.debug { "di: hello" }
+        logger.public_send(level) { "di: hello" }
       end
 
-      it "writes the block's message to the target's output" do
-        logger.debug { "di: hello" }
+      it "writes the block's message to the target's output at #{level} level" do
+        logger.public_send(level) { "di: hello" }
 
-        expect(io.string).to include("di: hello")
+        expect(io.string).to include("#{level.upcase} -- : di: hello")
       end
     end
 
     context "when called with a message argument" do
-      it "delegates the message to the target logger" do
-        expect(target).to receive(:debug).with("di: hello")
+      it "delegates the message to the target logger at #{level} level" do
+        expect(target).to receive(level).with("di: hello")
 
-        logger.debug("di: hello")
+        logger.public_send(level, "di: hello")
       end
 
-      it "writes the message to the target's output" do
-        logger.debug("di: hello")
+      it "writes the message to the target's output at #{level} level" do
+        logger.public_send(level, "di: hello")
 
-        expect(io.string).to include("di: hello")
+        expect(io.string).to include("#{level.upcase} -- : di: hello")
       end
     end
 
     it "returns nil on both forms" do
-      expect(logger.debug { "di: hello" }).to be_nil
-      expect(logger.debug("di: hello")).to be_nil
+      expect(logger.public_send(level) { "di: hello" }).to be_nil
+      expect(logger.public_send(level, "di: hello")).to be_nil
     end
+  end
+
+  describe "#debug" do
+    include_examples "a log level method delegated to the target logger", :debug
+  end
+
+  describe "#error" do
+    include_examples "a log level method delegated to the target logger", :error
   end
 
   describe "#trace" do
