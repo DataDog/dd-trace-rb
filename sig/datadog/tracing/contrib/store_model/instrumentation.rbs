@@ -1,0 +1,35 @@
+module Datadog
+  module Tracing
+    module Contrib
+      module StoreModel
+        module Instrumentation : _StoreModelType
+          interface _StoreModelType
+            def type: () -> Symbol
+
+            def instance_variable_get: (Symbol name) -> untyped
+
+            def cast_value: (untyped value) -> untyped
+
+            def deserialize: (untyped value) -> untyped
+
+            def serialize: (untyped value) -> untyped
+
+            def changed_in_place?: (untyped raw_old_value, untyped new_value) -> bool
+          end
+
+          SPAN_NAMES: Array[String]
+
+          def cast_value: (untyped value) -> untyped
+
+          def deserialize: (untyped value) -> untyped
+
+          def serialize: (untyped value) -> untyped
+
+          def changed_in_place?: (untyped raw_old_value, untyped new_value) -> bool
+
+          def self.trace: [T] (_StoreModelType type, String span_name, String operation, untyped payload) { (SpanOperation?) -> T } -> T
+        end
+      end
+    end
+  end
+end
