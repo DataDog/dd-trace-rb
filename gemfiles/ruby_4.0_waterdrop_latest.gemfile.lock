@@ -46,33 +46,27 @@ GEM
     json-schema (6.2.0)
       addressable (~> 2.8)
       bigdecimal (>= 3.1, < 5)
-    karafka-core (2.6.4)
+    karafka-core (2.6.9)
       karafka-rdkafka (>= 0.20.0)
       logger (>= 1.6.0)
-    karafka-rdkafka (0.30.0)
+    karafka-rdkafka (0.32.3)
       ffi (~> 1.17.1)
       json (> 2.0)
       logger
       mini_portile2 (~> 2.6)
       rake (> 12)
-    karafka-rdkafka (0.30.0-aarch64-linux-gnu)
+    karafka-rdkafka (0.32.3-aarch64-linux-gnu)
       ffi (~> 1.17.1)
       json (> 2.0)
       logger
-      mini_portile2 (~> 2.6)
-      rake (> 12)
-    karafka-rdkafka (0.30.0-arm64-darwin)
+    karafka-rdkafka (0.32.3-arm64-darwin)
       ffi (~> 1.17.1)
       json (> 2.0)
       logger
-      mini_portile2 (~> 2.6)
-      rake (> 12)
-    karafka-rdkafka (0.30.0-x86_64-linux-gnu)
+    karafka-rdkafka (0.32.3-x86_64-linux-gnu)
       ffi (~> 1.17.1)
       json (> 2.0)
       logger
-      mini_portile2 (~> 2.6)
-      rake (> 12)
     libdatadog (51.0.1.0.0)
     libdatadog (51.0.1.0.0-aarch64-linux)
     libdatadog (51.0.1.0.0-arm64-darwin)
@@ -132,9 +126,9 @@ GEM
     simplecov-html (0.13.2)
     simplecov_json_formatter (0.1.4)
     warning (1.6.0)
-    waterdrop (2.10.5)
-      karafka-core (>= 2.5.12, < 3.0.0)
-      karafka-rdkafka (>= 0.24.0)
+    waterdrop (2.10.12)
+      karafka-core (>= 2.6.8, < 3.0.0)
+      karafka-rdkafka (>= 0.32.0)
       zeitwerk (~> 2.3)
     webmock (3.26.4)
       addressable (>= 2.8.0)
@@ -213,11 +207,11 @@ CHECKSUMS
   io-console (0.9.4) sha256=a403304f32928ee85e56d457b4612ca43f2703b561a3258844992bd24085fbb1
   json (3.2.0) sha256=4a4e222a9ee6ffb296ab3171b6b39d85fec83afc4e7b57eee17edf68c74aec87
   json-schema (6.2.0) sha256=e8bff46ed845a22c1ab2bd0d7eccf831c01fe23bb3920caa4c74db4306813666
-  karafka-core (2.6.4) sha256=e08166ca7ef12fadf0500f2a3aba63b5ba918a98533c3feaac9f43c90f159363
-  karafka-rdkafka (0.30.0) sha256=e491744d47eddf1b04953b10961ad7f8ddbbc3a760ae23f53a103cf887a84377
-  karafka-rdkafka (0.30.0-aarch64-linux-gnu) sha256=fd5b29c76897df538e9f081fe7298629bdca5bc8ce8f9598ec541bf41e6844ea
-  karafka-rdkafka (0.30.0-arm64-darwin) sha256=c292798ac07de4aa4f37e62bc73a6288453ea6b708f94fd1fb395db1f2d8ef99
-  karafka-rdkafka (0.30.0-x86_64-linux-gnu) sha256=0c122df13168196ac5a1eecb034d40c18e3bc4094e43c31e1ed71ccf094f0a4f
+  karafka-core (2.6.9) sha256=af621329eec711dbb6e6f1921e2c78a8e41ab34e33e299de4b9f2207557bed0c
+  karafka-rdkafka (0.32.3) sha256=db76154e98ac830b89fc03868a434ced080a40367039b4d0aa66361c3da2ca9a
+  karafka-rdkafka (0.32.3-aarch64-linux-gnu) sha256=cb54667c77b9db57ec2ddfd5c057318a050241b693aca514574b4ea5e37a060d
+  karafka-rdkafka (0.32.3-arm64-darwin) sha256=17fd01c8aaecb74c83703fd83a2366b76ee7a6c917d8b0e05e04c28f013d39d3
+  karafka-rdkafka (0.32.3-x86_64-linux-gnu) sha256=12078e109b4bcbd0e45ed0789ba6473d3f2830801a70792ffd4a5560b3fc24d1
   libdatadog (51.0.1.0.0) sha256=f64119c55fd73c968696121cb3ab4158fe4c3ec92f4f6da16f71758fab600731
   libdatadog (51.0.1.0.0-aarch64-linux) sha256=9a0de4d00883c522e3e1972214edfae64b223e454edfaaf625f466c32d68f723
   libdatadog (51.0.1.0.0-arm64-darwin) sha256=71a5f2aa40342df00aca201d4a231d29a35b79a0ee7888c70cc29b94ef18d138
@@ -253,7 +247,7 @@ CHECKSUMS
   simplecov-html (0.13.2) sha256=bd0b8e54e7c2d7685927e8d6286466359b6f16b18cb0df47b508e8d73c777246
   simplecov_json_formatter (0.1.4) sha256=529418fbe8de1713ac2b2d612aa3daa56d316975d307244399fa4838c601b428
   warning (1.6.0) sha256=a49cdfae19fb77d19afff2efbe45f8ab759e9cd25b4e4ce2c79dbaf46bdb6c9e
-  waterdrop (2.10.5) sha256=3240f3f8270bfeecb4178b36fed41e269598bf3205523f4b399ce11afe0bc2a8
+  waterdrop (2.10.12) sha256=cbc27dff55cfa71e8300a773fa1d062909bee93959497c135681c4dbdef2baa2
   webmock (3.26.4) sha256=8d8da206d217ebe6968cfb09c77f4533c23074e1432bad865f3994eacbaad50d
   webrick (1.9.2) sha256=beb4a15fc474defed24a3bda4ffd88a490d517c9e4e6118c3edce59e45864131
   zeitwerk (2.8.3) sha256=2c85125a8467ce069e20123d1e709a08955c9d29c118c25b46b7b7fafdbb92e5
