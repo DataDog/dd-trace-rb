@@ -60,7 +60,7 @@ jobs:
   test:
     needs:
       - build
-    uses: DataDog/system-tests/.github/workflows/system-tests.yml@d05b1665bb775089be7f08f87f82eabf53de5968  # Automated: Updated by .github/workflows/update-system-tests.yml.
+    uses: DataDog/system-tests/.github/workflows/system-tests.yml@e6a3a0349b281b5838ce61164fc7f6a8d621c581  # Automated: Updated by .github/workflows/update-system-tests.yml.
     permissions:
       contents: read
       id-token: write
@@ -70,7 +70,7 @@ jobs:
       binaries_artifact: dd-trace-rb
       desired_execution_time: 600
       scenarios_groups: tracer_release
-      ref: d05b1665bb775089be7f08f87f82eabf53de5968 # Automated: Updated by .github/workflows/update-system-tests.yml.
+      ref: e6a3a0349b281b5838ce61164fc7f6a8d621c581 # Automated: Updated by .github/workflows/update-system-tests.yml.
       force_execute: ${{ needs.build.outputs.forced_tests }}
       _experimental_parametric_runs_on: '"ubuntu-24.04"'
       parametric_job_count: 32
