@@ -57,6 +57,10 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Install Ruby 4.1 build prerequisites
+        if: inputs.version == '4.1'
+        run: apt-get update && apt-get install -y --no-install-recommends xz-utils
+
       - name: Prepare bundle cache
         id: bundle-cache
         uses: $/.github/actions/bundle-cache
@@ -210,6 +214,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Install Ruby 4.1 build prerequisites
+        if: inputs.version == '4.1'
+        run: apt-get update && apt-get install -y --no-install-recommends xz-utils
       - name: Restore bundle cache
         uses: $/.github/actions/bundle-restore
         with:
@@ -299,6 +306,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Install Ruby 4.1 build prerequisites
+        if: inputs.version == '4.1'
+        run: apt-get update && apt-get install -y --no-install-recommends xz-utils
       - name: Restore bundle cache
         uses: $/.github/actions/bundle-restore
         with:
