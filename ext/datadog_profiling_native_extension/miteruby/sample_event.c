@@ -128,7 +128,7 @@ static __attribute__((noinline)) bool miteruby_sample_event_publish_internal(
       bytecode_position >= 0 && bytecode_position < UINT16_MAX ? (uint16_t) bytecode_position : UINT16_MAX;
   }
   memset((uint8_t *)event + used_bytes, 0, size_bytes - used_bytes); // Zero the tail padding
-  event->header.size_words = size_bytes / sizeof(uint64_t);
+  event->header.size_words = (uint32_t) (size_bytes / sizeof(uint64_t));
 
   return miteruby_raw_events_queue_try_write(raw_events_queue, (const uint64_t *)event, event->header.size_words, signal_mask);
 }
