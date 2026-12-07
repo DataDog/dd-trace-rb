@@ -9,6 +9,8 @@ gem 'benchmark-memory', '< 0.2' # V0.2 only works with 2.5+
 gem 'bigdecimal'
 gem 'climate_control', '~> 1.2.0'
 gem 'concurrent-ruby'
+# Preview1's unpublished ERB 6.1.0 cannot be fetched for Bundler's checksum generation.
+gem 'erb', '< 6.1'
 gem 'fiddle' # Required for Ruby 3.5+ where fiddle is no longer a default gem
 # Optional extensions
 # TODO: Move this to Appraisals?
