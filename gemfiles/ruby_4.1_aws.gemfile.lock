@@ -1,0 +1,2509 @@
+PATH
+  remote: ..
+  specs:
+    datadog (2.50.0.dev)
+      cgi
+      datadog-ruby_core_source (~> 3.5, >= 3.5.6)
+      libdatadog (~> 51.0.1.0.0)
+      libddwaf (~> 2.0.1.0.1)
+      logger
+      msgpack
+
+GEM
+  remote: https://rubygems.org/
+  specs:
+    addressable (2.10.0)
+      public_suffix (>= 2.0.2, < 8.0)
+    aws-eventstream (1.4.1)
+    aws-partitions (1.1316.0)
+    aws-sdk (3.3.0)
+      aws-sdk-resources (~> 3)
+    aws-sdk-abusesignal (1.1.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-accessanalyzer (1.109.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-account (1.78.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-accountaccess (1.16.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-accountaccessruntime (1.7.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+    aws-sdk-acm (1.126.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-acmpca (1.129.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-agentdiscovery (1.1.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-agentregistry (1.21.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-agentregistrycontrol (1.22.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-aiops (1.34.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-amplify (1.121.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-amplifybackend (1.81.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.1)
+    aws-sdk-amplifygen3 (1.1.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-amplifyuibuilder (1.75.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.1)
+    aws-sdk-apigateway (1.154.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-apigatewaymanagementapi (1.92.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-apigatewayv2 (1.111.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-apiportal (1.1.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-appconfig (1.100.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-appconfigcloudextension (1.1.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-appconfigdata (1.69.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.1)
+    aws-sdk-appfabric (1.59.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.1)
+    aws-sdk-appflow (1.109.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-appintegrationsservice (1.90.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-applicationautoscaling (1.140.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-applicationcostprofiler (1.72.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-applicationdiscoveryservice (1.119.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-applicationinsights (1.98.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-applicationsignals (1.61.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-appmesh (1.110.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.1)
+    aws-sdk-appmonetization (1.1.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-appregistry (1.81.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-apprunner (1.90.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-appstream (1.161.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-appsync (1.140.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-arcregionswitch (1.40.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-arczonalshift (1.66.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-artifact (1.56.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-assurance (1.1.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-athena (1.139.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-auditmanager (1.100.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-augmentedairuntime (1.86.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-autoscaling (1.182.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-autoscalingplans (1.104.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-b2bi (1.65.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-backup (1.135.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-backupexternal (1.1.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-backupgateway (1.71.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-backupsearch (1.39.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-batch (1.167.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-bcmdashboards (1.30.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-bcmdataexports (1.56.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-bcmpricingcalculator (1.48.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-bcmrecommendedactions (1.31.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-bedrock (1.109.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-bedrockagent (1.100.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-bedrockagentcore (1.76.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-bedrockagentcorecontrol (1.100.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-bedrockagentruntime (1.98.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-bedrockdataautomation (1.49.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-bedrockdataautomationruntime (1.43.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-bedrockruntime (1.99.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-billing (1.50.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-billingconductor (1.77.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-braket (1.89.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-budgets (1.128.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-chatbot (1.57.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-chime (1.135.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-chimesdkidentity (1.75.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-chimesdkmediapipelines (1.72.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-chimesdkmeetings (1.83.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-chimesdkmessaging (1.82.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-chimesdkvoice (1.75.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-cleanrooms (1.95.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-cleanroomsml (1.65.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-cloud9 (1.120.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-cloudcontrolapi (1.71.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-clouddirectory (1.108.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-cloudextensions (1.1.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-cloudformation (1.176.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-cloudfront (1.173.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-cloudfrontkeyvaluestore (1.55.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-cloudhsm (1.103.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-cloudhsmv2 (1.109.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-cloudsearch (1.106.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-cloudsearchdomain (1.89.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-cloudtrail (1.141.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-cloudtraildata (1.61.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.1)
+    aws-sdk-cloudwatch (1.164.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-cloudwatchevents (1.123.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-cloudwatchlogs (1.180.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-cloudwatchomni (1.17.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-cloudwatchrum (1.76.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-codeartifact (1.93.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-codebuild (1.192.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-codecatalyst (1.67.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+    aws-sdk-codecommit (1.118.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-codeconnections (1.55.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-codedeploy (1.119.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-codeguruprofiler (1.86.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.1)
+    aws-sdk-codegurureviewer (1.97.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-codegurusecurity (1.62.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-codepipeline (1.133.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-codestarconnections (1.92.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-codestarnotifications (1.84.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-cognitoidentity (1.106.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-cognitoidentityprovider (1.169.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-cognitosync (1.100.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-comprehend (1.132.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-comprehendmedical (1.100.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-computeoptimizer (1.116.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-computeoptimizerautomation (1.27.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-configservice (1.172.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-connect (1.305.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-connectcampaignservice (1.66.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.1)
+    aws-sdk-connectcampaignsv2 (1.47.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-connectcases (1.88.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-connectcontactlens (1.77.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-connecthealth (1.25.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-connectparticipant (1.97.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-connectscheduling (1.2.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-connectwisdomservice (1.80.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.1)
+    aws-sdk-context (1.1.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-continuum (1.11.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-controlcatalog (1.60.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-controltower (1.79.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-core (3.274.0)
+      aws-eventstream (~> 1, >= 1.4.1)
+      aws-partitions (~> 1, >= 1.992.0)
+      aws-sigv4 (~> 1.9)
+      base64
+      bigdecimal
+      jmespath (~> 1, >= 1.6.1)
+      logger
+      rexml (~> 3.4, >= 3.4.2)
+    aws-sdk-costandusagereportservice (1.106.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-costexplorer (1.172.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-costoptimizationhub (1.62.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-credentialbroker (1.1.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-credentialbrokercontrol (1.1.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-customerprofiles (1.111.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-databasemigrationservice (1.164.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-dataexchange (1.102.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-datapipeline (1.100.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-datasync (1.144.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-datazone (1.108.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-dax (1.104.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-deadline (1.78.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-detective (1.100.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-devicefarm (1.126.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-devopsagent (1.35.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-devopsguru (1.92.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-directconnect (1.131.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-directoryservice (1.121.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-directoryservicedata (1.42.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-dlm (1.121.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-docdb (1.125.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-docdbelastic (1.63.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-drs (1.86.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-dsql (1.48.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-dynamodb (1.188.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-dynamodbstreams (1.110.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-ebs (1.91.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-ec2 (1.677.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-ec2instanceconnect (1.89.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-ecr (1.150.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-ecrpublic (1.84.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-ecs (1.262.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-efs (1.129.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-eks (1.195.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-eksauth (1.52.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-elasticache (1.166.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-elasticbeanstalk (1.122.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-elasticloadbalancing (1.107.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-elasticloadbalancingv2 (1.173.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-elasticsearchservice (1.140.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-elbproxy (1.1.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-elementalinference (1.29.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-emr (1.151.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-emrcontainers (1.93.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-emrserverless (1.86.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-endusermessaging (1.13.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-entityresolution (1.68.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-eventbridge (1.118.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-eventbridgev2 (1.14.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-evs (1.40.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-firehose (1.127.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-fis (1.83.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-fms (1.125.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-forecastqueryservice (1.86.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-forecastservice (1.104.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-frauddetector (1.103.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-freetier (1.54.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-fsx (1.155.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-gamelift (1.151.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-gameliftstreams (1.50.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-geomaps (1.44.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-geoplaces (1.42.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-georoutes (1.43.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-glacier (1.111.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-globalaccelerator (1.111.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-glue (1.301.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-gluedatabrew (1.87.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-greengrass (1.113.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-greengrassv2 (1.89.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-groundstation (1.103.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-guardduty (1.181.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-health (1.119.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-healthlake (1.85.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-iam (1.170.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-iamtoolbox (1.15.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-identitystore (1.88.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-imagebuilder (1.128.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-importexport (1.89.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv2 (~> 1.0)
+    aws-sdk-inspector (1.108.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-inspector2 (1.101.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-inspectorscan (1.54.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-interconnect (1.19.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-internetmonitor (1.70.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-invoicing (1.44.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-iot (1.189.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-iotdataplane (1.108.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-iotdeviceadvisor (1.82.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-iotfleetwise (1.81.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-iotjobsdataplane (1.98.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-iotmanagedintegrations (1.40.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-iotsecuretunneling (1.85.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-iotsitewise (1.123.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-iotthingsgraph (1.88.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-iottwinmaker (1.73.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.1)
+    aws-sdk-iotwireless (1.106.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-ivs (1.107.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-ivschat (1.75.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-ivsrealtime (1.83.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-kafka (1.135.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-kafkaconnect (1.77.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-kendra (1.132.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-kendraranking (1.63.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-keyspaces (1.76.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-keyspacesstreams (1.34.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-kinesis (1.123.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-kinesisanalytics (1.104.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-kinesisanalyticsv2 (1.110.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-kinesisvideo (1.112.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-kinesisvideoarchivedmedia (1.107.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-kinesisvideomedia (1.100.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-kinesisvideosignalingchannels (1.82.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-kinesisvideowebrtcstorage (1.63.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.1)
+    aws-sdk-kms (1.146.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-lakeformation (1.111.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-lambda (1.217.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-lambdacore (1.18.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-lambdamicrovms (1.19.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-lambdaweb (1.17.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-launchwizard (1.56.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-lex (1.111.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-lexmodelbuildingservice (1.123.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-lexmodelsv2 (1.111.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-lexruntimev2 (1.86.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-licensemanager (1.110.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-licensemanagerlinuxsubscriptions (1.62.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-licensemanagerusersubscriptions (1.69.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-lightsail (1.153.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-locationservice (1.105.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-lookoutequipment (1.82.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-machinelearning (1.104.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-macie2 (1.120.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-mailmanager (1.62.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-mainframemodernization (1.69.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-managedblockchain (1.103.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-managedblockchainquery (1.61.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.1)
+    aws-sdk-managedgrafana (1.81.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-marketplaceagreement (1.62.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-marketplacecatalog (1.102.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-marketplacecommerceanalytics (1.106.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-marketplacedeployment (1.53.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-marketplacediscovery (1.24.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-marketplaceentitlementservice (1.104.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-marketplacemetering (1.120.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-marketplacereporting (1.39.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-mediaconnect (1.124.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-mediaconvert (1.209.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-medialive (1.215.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-mediapackage (1.121.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-mediapackagev2 (1.87.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-mediapackagevod (1.103.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-mediastore (1.105.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-mediastoredata (1.101.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-mediatailor (1.145.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-medicalimaging (1.65.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-memorydb (1.80.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-mgn (1.92.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-migrationhub (1.105.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-migrationhubconfig (1.83.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-migrationhuborchestrator (1.63.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.1)
+    aws-sdk-migrationhubrefactorspaces (1.72.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.1)
+    aws-sdk-migrationhubstrategyrecommendations (1.71.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.1)
+    aws-sdk-mpa (1.34.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-mq (1.115.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-mturk (1.104.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-mwaa (1.95.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-mwaaserverless (1.27.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-neptune (1.123.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-neptunedata (1.61.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-neptunegraph (1.70.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-networkfirewall (1.114.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-networkflowmonitor (1.43.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-networkmanager (1.101.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-networkmonitor (1.53.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.1)
+    aws-sdk-networksecuritymanager (1.14.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-notifications (1.40.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-notificationscontacts (1.37.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-novaact (1.24.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-oam (1.67.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-observabilityadmin (1.57.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-odb (1.46.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-omics (1.96.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-opensearchmemory (1.2.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-opensearchserverless (1.78.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-opensearchservice (1.126.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-organizations (1.165.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-osis (1.68.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-outposts (1.125.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-partnercentralaccount (1.28.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-partnercentralanalytics (1.0.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-partnercentralbenefits (1.24.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-partnercentralchannel (1.27.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-partnercentralmarketing (1.1.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-partnercentralrevenuemeasurement (1.17.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-partnercentralselling (1.56.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-paymentcryptography (1.75.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-paymentcryptographydata (1.72.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-payments (1.1.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-pcaconnectorad (1.56.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-pcaconnectorscep (1.48.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-pcs (1.70.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-personalize (1.116.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-personalizeevents (1.94.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-personalizeruntime (1.101.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-pi (1.114.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-pinpoint (1.140.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-pinpointemail (1.99.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-pinpointsmsvoice (1.95.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-pinpointsmsvoicev2 (1.79.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-pipes (1.71.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-polly (1.143.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-pricing (1.110.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-pricingplanmanager (1.16.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-prometheusservice (1.93.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-proton (1.87.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.1)
+    aws-sdk-qapps (1.49.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-qbusiness (1.76.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-qconnect (1.79.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-quicksight (1.217.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-ram (1.106.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-rds (1.340.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-rdsdataservice (1.105.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-recyclebin (1.72.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-redshift (1.182.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-redshiftdataapiservice (1.94.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-redshiftserverless (1.90.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-rekognition (1.150.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-repostspace (1.54.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-resiliencehub (1.83.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-resiliencehubv2 (1.21.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-resourceexplorer2 (1.69.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-resourcegroups (1.115.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-resourcegroupstaggingapi (1.114.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-resources (3.288.0)
+      aws-sdk-abusesignal (~> 1)
+      aws-sdk-accessanalyzer (~> 1)
+      aws-sdk-account (~> 1)
+      aws-sdk-accountaccess (~> 1)
+      aws-sdk-accountaccessruntime (~> 1)
+      aws-sdk-acm (~> 1)
+      aws-sdk-acmpca (~> 1)
+      aws-sdk-agentdiscovery (~> 1)
+      aws-sdk-agentregistry (~> 1)
+      aws-sdk-agentregistrycontrol (~> 1)
+      aws-sdk-aiops (~> 1)
+      aws-sdk-amplify (~> 1)
+      aws-sdk-amplifybackend (~> 1)
+      aws-sdk-amplifygen3 (~> 1)
+      aws-sdk-amplifyuibuilder (~> 1)
+      aws-sdk-apigateway (~> 1)
+      aws-sdk-apigatewaymanagementapi (~> 1)
+      aws-sdk-apigatewayv2 (~> 1)
+      aws-sdk-apiportal (~> 1)
+      aws-sdk-appconfig (~> 1)
+      aws-sdk-appconfigcloudextension (~> 1)
+      aws-sdk-appconfigdata (~> 1)
+      aws-sdk-appfabric (~> 1)
+      aws-sdk-appflow (~> 1)
+      aws-sdk-appintegrationsservice (~> 1)
+      aws-sdk-applicationautoscaling (~> 1)
+      aws-sdk-applicationcostprofiler (~> 1)
+      aws-sdk-applicationdiscoveryservice (~> 1)
+      aws-sdk-applicationinsights (~> 1)
+      aws-sdk-applicationsignals (~> 1)
+      aws-sdk-appmesh (~> 1)
+      aws-sdk-appmonetization (~> 1)
+      aws-sdk-appregistry (~> 1)
+      aws-sdk-apprunner (~> 1)
+      aws-sdk-appstream (~> 1)
+      aws-sdk-appsync (~> 1)
+      aws-sdk-arcregionswitch (~> 1)
+      aws-sdk-arczonalshift (~> 1)
+      aws-sdk-artifact (~> 1)
+      aws-sdk-assurance (~> 1)
+      aws-sdk-athena (~> 1)
+      aws-sdk-auditmanager (~> 1)
+      aws-sdk-augmentedairuntime (~> 1)
+      aws-sdk-autoscaling (~> 1)
+      aws-sdk-autoscalingplans (~> 1)
+      aws-sdk-b2bi (~> 1)
+      aws-sdk-backup (~> 1)
+      aws-sdk-backupexternal (~> 1)
+      aws-sdk-backupgateway (~> 1)
+      aws-sdk-backupsearch (~> 1)
+      aws-sdk-batch (~> 1)
+      aws-sdk-bcmdashboards (~> 1)
+      aws-sdk-bcmdataexports (~> 1)
+      aws-sdk-bcmpricingcalculator (~> 1)
+      aws-sdk-bcmrecommendedactions (~> 1)
+      aws-sdk-bedrock (~> 1)
+      aws-sdk-bedrockagent (~> 1)
+      aws-sdk-bedrockagentcore (~> 1)
+      aws-sdk-bedrockagentcorecontrol (~> 1)
+      aws-sdk-bedrockagentruntime (~> 1)
+      aws-sdk-bedrockdataautomation (~> 1)
+      aws-sdk-bedrockdataautomationruntime (~> 1)
+      aws-sdk-bedrockruntime (~> 1)
+      aws-sdk-billing (~> 1)
+      aws-sdk-billingconductor (~> 1)
+      aws-sdk-braket (~> 1)
+      aws-sdk-budgets (~> 1)
+      aws-sdk-chatbot (~> 1)
+      aws-sdk-chime (~> 1)
+      aws-sdk-chimesdkidentity (~> 1)
+      aws-sdk-chimesdkmediapipelines (~> 1)
+      aws-sdk-chimesdkmeetings (~> 1)
+      aws-sdk-chimesdkmessaging (~> 1)
+      aws-sdk-chimesdkvoice (~> 1)
+      aws-sdk-cleanrooms (~> 1)
+      aws-sdk-cleanroomsml (~> 1)
+      aws-sdk-cloud9 (~> 1)
+      aws-sdk-cloudcontrolapi (~> 1)
+      aws-sdk-clouddirectory (~> 1)
+      aws-sdk-cloudextensions (~> 1)
+      aws-sdk-cloudformation (~> 1)
+      aws-sdk-cloudfront (~> 1)
+      aws-sdk-cloudfrontkeyvaluestore (~> 1)
+      aws-sdk-cloudhsm (~> 1)
+      aws-sdk-cloudhsmv2 (~> 1)
+      aws-sdk-cloudsearch (~> 1)
+      aws-sdk-cloudsearchdomain (~> 1)
+      aws-sdk-cloudtrail (~> 1)
+      aws-sdk-cloudtraildata (~> 1)
+      aws-sdk-cloudwatch (~> 1)
+      aws-sdk-cloudwatchevents (~> 1)
+      aws-sdk-cloudwatchlogs (~> 1)
+      aws-sdk-cloudwatchomni (~> 1)
+      aws-sdk-cloudwatchrum (~> 1)
+      aws-sdk-codeartifact (~> 1)
+      aws-sdk-codebuild (~> 1)
+      aws-sdk-codecatalyst (~> 1)
+      aws-sdk-codecommit (~> 1)
+      aws-sdk-codeconnections (~> 1)
+      aws-sdk-codedeploy (~> 1)
+      aws-sdk-codeguruprofiler (~> 1)
+      aws-sdk-codegurureviewer (~> 1)
+      aws-sdk-codegurusecurity (~> 1)
+      aws-sdk-codepipeline (~> 1)
+      aws-sdk-codestarconnections (~> 1)
+      aws-sdk-codestarnotifications (~> 1)
+      aws-sdk-cognitoidentity (~> 1)
+      aws-sdk-cognitoidentityprovider (~> 1)
+      aws-sdk-cognitosync (~> 1)
+      aws-sdk-comprehend (~> 1)
+      aws-sdk-comprehendmedical (~> 1)
+      aws-sdk-computeoptimizer (~> 1)
+      aws-sdk-computeoptimizerautomation (~> 1)
+      aws-sdk-configservice (~> 1)
+      aws-sdk-connect (~> 1)
+      aws-sdk-connectcampaignservice (~> 1)
+      aws-sdk-connectcampaignsv2 (~> 1)
+      aws-sdk-connectcases (~> 1)
+      aws-sdk-connectcontactlens (~> 1)
+      aws-sdk-connecthealth (~> 1)
+      aws-sdk-connectparticipant (~> 1)
+      aws-sdk-connectscheduling (~> 1)
+      aws-sdk-connectwisdomservice (~> 1)
+      aws-sdk-context (~> 1)
+      aws-sdk-continuum (~> 1)
+      aws-sdk-controlcatalog (~> 1)
+      aws-sdk-controltower (~> 1)
+      aws-sdk-costandusagereportservice (~> 1)
+      aws-sdk-costexplorer (~> 1)
+      aws-sdk-costoptimizationhub (~> 1)
+      aws-sdk-credentialbroker (~> 1)
+      aws-sdk-credentialbrokercontrol (~> 1)
+      aws-sdk-customerprofiles (~> 1)
+      aws-sdk-databasemigrationservice (~> 1)
+      aws-sdk-dataexchange (~> 1)
+      aws-sdk-datapipeline (~> 1)
+      aws-sdk-datasync (~> 1)
+      aws-sdk-datazone (~> 1)
+      aws-sdk-dax (~> 1)
+      aws-sdk-deadline (~> 1)
+      aws-sdk-detective (~> 1)
+      aws-sdk-devicefarm (~> 1)
+      aws-sdk-devopsagent (~> 1)
+      aws-sdk-devopsguru (~> 1)
+      aws-sdk-directconnect (~> 1)
+      aws-sdk-directoryservice (~> 1)
+      aws-sdk-directoryservicedata (~> 1)
+      aws-sdk-dlm (~> 1)
+      aws-sdk-docdb (~> 1)
+      aws-sdk-docdbelastic (~> 1)
+      aws-sdk-drs (~> 1)
+      aws-sdk-dsql (~> 1)
+      aws-sdk-dynamodb (~> 1)
+      aws-sdk-dynamodbstreams (~> 1)
+      aws-sdk-ebs (~> 1)
+      aws-sdk-ec2 (~> 1)
+      aws-sdk-ec2instanceconnect (~> 1)
+      aws-sdk-ecr (~> 1)
+      aws-sdk-ecrpublic (~> 1)
+      aws-sdk-ecs (~> 1)
+      aws-sdk-efs (~> 1)
+      aws-sdk-eks (~> 1)
+      aws-sdk-eksauth (~> 1)
+      aws-sdk-elasticache (~> 1)
+      aws-sdk-elasticbeanstalk (~> 1)
+      aws-sdk-elasticloadbalancing (~> 1)
+      aws-sdk-elasticloadbalancingv2 (~> 1)
+      aws-sdk-elasticsearchservice (~> 1)
+      aws-sdk-elbproxy (~> 1)
+      aws-sdk-elementalinference (~> 1)
+      aws-sdk-emr (~> 1)
+      aws-sdk-emrcontainers (~> 1)
+      aws-sdk-emrserverless (~> 1)
+      aws-sdk-endusermessaging (~> 1)
+      aws-sdk-entityresolution (~> 1)
+      aws-sdk-eventbridge (~> 1)
+      aws-sdk-eventbridgev2 (~> 1)
+      aws-sdk-evs (~> 1)
+      aws-sdk-firehose (~> 1)
+      aws-sdk-fis (~> 1)
+      aws-sdk-fms (~> 1)
+      aws-sdk-forecastqueryservice (~> 1)
+      aws-sdk-forecastservice (~> 1)
+      aws-sdk-frauddetector (~> 1)
+      aws-sdk-freetier (~> 1)
+      aws-sdk-fsx (~> 1)
+      aws-sdk-gamelift (~> 1)
+      aws-sdk-gameliftstreams (~> 1)
+      aws-sdk-geomaps (~> 1)
+      aws-sdk-geoplaces (~> 1)
+      aws-sdk-georoutes (~> 1)
+      aws-sdk-glacier (~> 1)
+      aws-sdk-globalaccelerator (~> 1)
+      aws-sdk-glue (~> 1)
+      aws-sdk-gluedatabrew (~> 1)
+      aws-sdk-greengrass (~> 1)
+      aws-sdk-greengrassv2 (~> 1)
+      aws-sdk-groundstation (~> 1)
+      aws-sdk-guardduty (~> 1)
+      aws-sdk-health (~> 1)
+      aws-sdk-healthlake (~> 1)
+      aws-sdk-iam (~> 1)
+      aws-sdk-iamtoolbox (~> 1)
+      aws-sdk-identitystore (~> 1)
+      aws-sdk-imagebuilder (~> 1)
+      aws-sdk-importexport (~> 1)
+      aws-sdk-inspector (~> 1)
+      aws-sdk-inspector2 (~> 1)
+      aws-sdk-inspectorscan (~> 1)
+      aws-sdk-interconnect (~> 1)
+      aws-sdk-internetmonitor (~> 1)
+      aws-sdk-invoicing (~> 1)
+      aws-sdk-iot (~> 1)
+      aws-sdk-iotdataplane (~> 1)
+      aws-sdk-iotdeviceadvisor (~> 1)
+      aws-sdk-iotfleetwise (~> 1)
+      aws-sdk-iotjobsdataplane (~> 1)
+      aws-sdk-iotmanagedintegrations (~> 1)
+      aws-sdk-iotsecuretunneling (~> 1)
+      aws-sdk-iotsitewise (~> 1)
+      aws-sdk-iotthingsgraph (~> 1)
+      aws-sdk-iottwinmaker (~> 1)
+      aws-sdk-iotwireless (~> 1)
+      aws-sdk-ivs (~> 1)
+      aws-sdk-ivschat (~> 1)
+      aws-sdk-ivsrealtime (~> 1)
+      aws-sdk-kafka (~> 1)
+      aws-sdk-kafkaconnect (~> 1)
+      aws-sdk-kendra (~> 1)
+      aws-sdk-kendraranking (~> 1)
+      aws-sdk-keyspaces (~> 1)
+      aws-sdk-keyspacesstreams (~> 1)
+      aws-sdk-kinesis (~> 1)
+      aws-sdk-kinesisanalytics (~> 1)
+      aws-sdk-kinesisanalyticsv2 (~> 1)
+      aws-sdk-kinesisvideo (~> 1)
+      aws-sdk-kinesisvideoarchivedmedia (~> 1)
+      aws-sdk-kinesisvideomedia (~> 1)
+      aws-sdk-kinesisvideosignalingchannels (~> 1)
+      aws-sdk-kinesisvideowebrtcstorage (~> 1)
+      aws-sdk-kms (~> 1)
+      aws-sdk-lakeformation (~> 1)
+      aws-sdk-lambda (~> 1)
+      aws-sdk-lambdacore (~> 1)
+      aws-sdk-lambdamicrovms (~> 1)
+      aws-sdk-lambdaweb (~> 1)
+      aws-sdk-launchwizard (~> 1)
+      aws-sdk-lex (~> 1)
+      aws-sdk-lexmodelbuildingservice (~> 1)
+      aws-sdk-lexmodelsv2 (~> 1)
+      aws-sdk-lexruntimev2 (~> 1)
+      aws-sdk-licensemanager (~> 1)
+      aws-sdk-licensemanagerlinuxsubscriptions (~> 1)
+      aws-sdk-licensemanagerusersubscriptions (~> 1)
+      aws-sdk-lightsail (~> 1)
+      aws-sdk-locationservice (~> 1)
+      aws-sdk-lookoutequipment (~> 1)
+      aws-sdk-machinelearning (~> 1)
+      aws-sdk-macie2 (~> 1)
+      aws-sdk-mailmanager (~> 1)
+      aws-sdk-mainframemodernization (~> 1)
+      aws-sdk-managedblockchain (~> 1)
+      aws-sdk-managedblockchainquery (~> 1)
+      aws-sdk-managedgrafana (~> 1)
+      aws-sdk-marketplaceagreement (~> 1)
+      aws-sdk-marketplacecatalog (~> 1)
+      aws-sdk-marketplacecommerceanalytics (~> 1)
+      aws-sdk-marketplacedeployment (~> 1)
+      aws-sdk-marketplacediscovery (~> 1)
+      aws-sdk-marketplaceentitlementservice (~> 1)
+      aws-sdk-marketplacemetering (~> 1)
+      aws-sdk-marketplacereporting (~> 1)
+      aws-sdk-mediaconnect (~> 1)
+      aws-sdk-mediaconvert (~> 1)
+      aws-sdk-medialive (~> 1)
+      aws-sdk-mediapackage (~> 1)
+      aws-sdk-mediapackagev2 (~> 1)
+      aws-sdk-mediapackagevod (~> 1)
+      aws-sdk-mediastore (~> 1)
+      aws-sdk-mediastoredata (~> 1)
+      aws-sdk-mediatailor (~> 1)
+      aws-sdk-medicalimaging (~> 1)
+      aws-sdk-memorydb (~> 1)
+      aws-sdk-mgn (~> 1)
+      aws-sdk-migrationhub (~> 1)
+      aws-sdk-migrationhubconfig (~> 1)
+      aws-sdk-migrationhuborchestrator (~> 1)
+      aws-sdk-migrationhubrefactorspaces (~> 1)
+      aws-sdk-migrationhubstrategyrecommendations (~> 1)
+      aws-sdk-mpa (~> 1)
+      aws-sdk-mq (~> 1)
+      aws-sdk-mturk (~> 1)
+      aws-sdk-mwaa (~> 1)
+      aws-sdk-mwaaserverless (~> 1)
+      aws-sdk-neptune (~> 1)
+      aws-sdk-neptunedata (~> 1)
+      aws-sdk-neptunegraph (~> 1)
+      aws-sdk-networkfirewall (~> 1)
+      aws-sdk-networkflowmonitor (~> 1)
+      aws-sdk-networkmanager (~> 1)
+      aws-sdk-networkmonitor (~> 1)
+      aws-sdk-networksecuritymanager (~> 1)
+      aws-sdk-notifications (~> 1)
+      aws-sdk-notificationscontacts (~> 1)
+      aws-sdk-novaact (~> 1)
+      aws-sdk-oam (~> 1)
+      aws-sdk-observabilityadmin (~> 1)
+      aws-sdk-odb (~> 1)
+      aws-sdk-omics (~> 1)
+      aws-sdk-opensearchmemory (~> 1)
+      aws-sdk-opensearchserverless (~> 1)
+      aws-sdk-opensearchservice (~> 1)
+      aws-sdk-organizations (~> 1)
+      aws-sdk-osis (~> 1)
+      aws-sdk-outposts (~> 1)
+      aws-sdk-partnercentralaccount (~> 1)
+      aws-sdk-partnercentralanalytics (~> 1)
+      aws-sdk-partnercentralbenefits (~> 1)
+      aws-sdk-partnercentralchannel (~> 1)
+      aws-sdk-partnercentralmarketing (~> 1)
+      aws-sdk-partnercentralrevenuemeasurement (~> 1)
+      aws-sdk-partnercentralselling (~> 1)
+      aws-sdk-paymentcryptography (~> 1)
+      aws-sdk-paymentcryptographydata (~> 1)
+      aws-sdk-payments (~> 1)
+      aws-sdk-pcaconnectorad (~> 1)
+      aws-sdk-pcaconnectorscep (~> 1)
+      aws-sdk-pcs (~> 1)
+      aws-sdk-personalize (~> 1)
+      aws-sdk-personalizeevents (~> 1)
+      aws-sdk-personalizeruntime (~> 1)
+      aws-sdk-pi (~> 1)
+      aws-sdk-pinpoint (~> 1)
+      aws-sdk-pinpointemail (~> 1)
+      aws-sdk-pinpointsmsvoice (~> 1)
+      aws-sdk-pinpointsmsvoicev2 (~> 1)
+      aws-sdk-pipes (~> 1)
+      aws-sdk-polly (~> 1)
+      aws-sdk-pricing (~> 1)
+      aws-sdk-pricingplanmanager (~> 1)
+      aws-sdk-prometheusservice (~> 1)
+      aws-sdk-proton (~> 1)
+      aws-sdk-qapps (~> 1)
+      aws-sdk-qbusiness (~> 1)
+      aws-sdk-qconnect (~> 1)
+      aws-sdk-quicksight (~> 1)
+      aws-sdk-ram (~> 1)
+      aws-sdk-rds (~> 1)
+      aws-sdk-rdsdataservice (~> 1)
+      aws-sdk-recyclebin (~> 1)
+      aws-sdk-redshift (~> 1)
+      aws-sdk-redshiftdataapiservice (~> 1)
+      aws-sdk-redshiftserverless (~> 1)
+      aws-sdk-rekognition (~> 1)
+      aws-sdk-repostspace (~> 1)
+      aws-sdk-resiliencehub (~> 1)
+      aws-sdk-resiliencehubv2 (~> 1)
+      aws-sdk-resourceexplorer2 (~> 1)
+      aws-sdk-resourcegroups (~> 1)
+      aws-sdk-resourcegroupstaggingapi (~> 1)
+      aws-sdk-rolesanywhere (~> 1)
+      aws-sdk-route53 (~> 1)
+      aws-sdk-route53domains (~> 1)
+      aws-sdk-route53globalresolver (~> 1)
+      aws-sdk-route53profiles (~> 1)
+      aws-sdk-route53recoverycluster (~> 1)
+      aws-sdk-route53recoverycontrolconfig (~> 1)
+      aws-sdk-route53recoveryreadiness (~> 1)
+      aws-sdk-route53resolver (~> 1)
+      aws-sdk-rtbfabric (~> 1)
+      aws-sdk-s3 (~> 1)
+      aws-sdk-s3control (~> 1)
+      aws-sdk-s3files (~> 1)
+      aws-sdk-s3outposts (~> 1)
+      aws-sdk-s3tables (~> 1)
+      aws-sdk-s3vectors (~> 1)
+      aws-sdk-sagemaker (~> 1)
+      aws-sdk-sagemakeredgemanager (~> 1)
+      aws-sdk-sagemakerfeaturestoreruntime (~> 1)
+      aws-sdk-sagemakergatewayruntime (~> 1)
+      aws-sdk-sagemakergeospatial (~> 1)
+      aws-sdk-sagemakerinferencerouterruntime (~> 1)
+      aws-sdk-sagemakerjobruntime (~> 1)
+      aws-sdk-sagemakermetrics (~> 1)
+      aws-sdk-sagemakerruntime (~> 1)
+      aws-sdk-sagemakerruntimehttp2 (~> 1)
+      aws-sdk-sagemakertrainingsessionruntime (~> 1)
+      aws-sdk-savingsplans (~> 1)
+      aws-sdk-scheduler (~> 1)
+      aws-sdk-schemas (~> 1)
+      aws-sdk-secretsmanager (~> 1)
+      aws-sdk-securityagent (~> 1)
+      aws-sdk-securityhub (~> 1)
+      aws-sdk-securityir (~> 1)
+      aws-sdk-securitylake (~> 1)
+      aws-sdk-serverlessapplicationrepository (~> 1)
+      aws-sdk-servicecatalog (~> 1)
+      aws-sdk-servicediscovery (~> 1)
+      aws-sdk-servicequotas (~> 1)
+      aws-sdk-ses (~> 1)
+      aws-sdk-sesv2 (~> 1)
+      aws-sdk-shield (~> 1)
+      aws-sdk-signer (~> 1)
+      aws-sdk-signerdata (~> 1)
+      aws-sdk-simpledb (~> 1)
+      aws-sdk-simpledbv2 (~> 1)
+      aws-sdk-snowball (~> 1)
+      aws-sdk-snowdevicemanagement (~> 1)
+      aws-sdk-sns (~> 1)
+      aws-sdk-socialmessaging (~> 1)
+      aws-sdk-sqs (~> 1)
+      aws-sdk-ssm (~> 1)
+      aws-sdk-ssmcontacts (~> 1)
+      aws-sdk-ssmguiconnect (~> 1)
+      aws-sdk-ssmincidents (~> 1)
+      aws-sdk-ssmquicksetup (~> 1)
+      aws-sdk-ssmsap (~> 1)
+      aws-sdk-ssoadmin (~> 1)
+      aws-sdk-states (~> 1)
+      aws-sdk-storagegateway (~> 1)
+      aws-sdk-supplychain (~> 1)
+      aws-sdk-support (~> 1)
+      aws-sdk-supportapp (~> 1)
+      aws-sdk-supportauthz (~> 1)
+      aws-sdk-sustainability (~> 1)
+      aws-sdk-swf (~> 1)
+      aws-sdk-synthetics (~> 1)
+      aws-sdk-taxsettings (~> 1)
+      aws-sdk-textract (~> 1)
+      aws-sdk-timestreaminfluxdb (~> 1)
+      aws-sdk-timestreamquery (~> 1)
+      aws-sdk-timestreamwrite (~> 1)
+      aws-sdk-transcribeservice (~> 1)
+      aws-sdk-transcribestreamingservice (~> 1)
+      aws-sdk-transfer (~> 1)
+      aws-sdk-translate (~> 1)
+      aws-sdk-trustedadvisor (~> 1)
+      aws-sdk-uxc (~> 1)
+      aws-sdk-verifiedpermissions (~> 1)
+      aws-sdk-voiceid (~> 1)
+      aws-sdk-vpclattice (~> 1)
+      aws-sdk-waf (~> 1)
+      aws-sdk-wafregional (~> 1)
+      aws-sdk-wafv2 (~> 1)
+      aws-sdk-wellarchitected (~> 1)
+      aws-sdk-wickr (~> 1)
+      aws-sdk-workdocs (~> 1)
+      aws-sdk-workmail (~> 1)
+      aws-sdk-workmailmessageflow (~> 1)
+      aws-sdk-workspaces (~> 1)
+      aws-sdk-workspacesinstances (~> 1)
+      aws-sdk-workspacesthinclient (~> 1)
+      aws-sdk-workspacesweb (~> 1)
+      aws-sdk-xray (~> 1)
+    aws-sdk-rolesanywhere (1.72.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-route53 (1.155.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-route53domains (1.115.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-route53globalresolver (1.28.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-route53profiles (1.52.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-route53recoverycluster (1.75.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-route53recoverycontrolconfig (1.75.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-route53recoveryreadiness (1.73.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-route53resolver (1.119.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-rtbfabric (1.33.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-s3 (1.247.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sdk-kms (~> 1)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-s3control (1.152.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-s3files (1.21.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-s3outposts (1.79.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-s3tables (1.50.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-s3vectors (1.36.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-sagemaker (1.421.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-sagemakeredgemanager (1.76.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-sagemakerfeaturestoreruntime (1.83.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-sagemakergatewayruntime (1.1.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-sagemakergeospatial (1.63.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.1)
+    aws-sdk-sagemakerinferencerouterruntime (1.2.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-sagemakerjobruntime (1.16.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-sagemakermetrics (1.64.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-sagemakerruntime (1.117.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-sagemakerruntimehttp2 (1.23.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-sagemakertrainingsessionruntime (1.13.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-savingsplans (1.95.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-scheduler (1.65.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-schemas (1.85.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-secretsmanager (1.150.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-securityagent (1.39.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-securityhub (1.183.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-securityir (1.42.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-securitylake (1.72.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-serverlessapplicationrepository (1.108.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-servicecatalog (1.147.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-servicediscovery (1.119.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-servicequotas (1.91.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-ses (1.117.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-sesv2 (1.125.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-shield (1.114.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-signer (1.102.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-signerdata (1.20.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-simpledb (1.94.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv2 (~> 1.0)
+    aws-sdk-simpledbv2 (1.20.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-snowball (1.120.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-snowdevicemanagement (1.69.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.1)
+    aws-sdk-sns (1.134.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-socialmessaging (1.46.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-sqs (1.132.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-ssm (1.238.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-ssmcontacts (1.79.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-ssmguiconnect (1.35.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-ssmincidents (1.84.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.1)
+    aws-sdk-ssmquicksetup (1.47.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-ssmsap (1.71.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-ssoadmin (1.95.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-states (1.126.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-storagegateway (1.144.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-supplychain (1.58.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-support (1.110.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-supportapp (1.64.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.1)
+    aws-sdk-supportauthz (1.16.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-sustainability (1.20.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-swf (1.104.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-synthetics (1.102.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-taxsettings (1.61.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-textract (1.111.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-timestreaminfluxdb (1.63.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.1)
+    aws-sdk-timestreamquery (1.86.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-timestreamwrite (1.81.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-transcribeservice (1.160.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-transcribestreamingservice (1.120.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-transfer (1.162.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-translate (1.115.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-trustedadvisor (1.57.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-uxc (1.19.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-verifiedpermissions (1.83.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-voiceid (1.75.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.1)
+    aws-sdk-vpclattice (1.70.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-waf (1.111.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-wafregional (1.112.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-wafv2 (1.156.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-wellarchitected (1.88.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-wickr (1.26.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-workdocs (1.107.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-workmail (1.116.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-workmailmessageflow (1.84.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-workspaces (1.182.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-workspacesinstances (1.35.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-workspacesthinclient (1.62.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-workspacesweb (1.81.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sdk-xray (1.117.0)
+      aws-sdk-core (~> 3, >= 3.274.0)
+      aws-sigv4 (~> 1.5)
+    aws-sigv2 (1.3.1)
+    aws-sigv4 (1.12.1)
+      aws-eventstream (~> 1, >= 1.0.2)
+    base64 (0.3.0)
+    benchmark (0.5.0)
+    benchmark-ips (2.15.1)
+    benchmark-memory (0.1.2)
+      memory_profiler (~> 0.9)
+    bigdecimal (4.1.3)
+    byebug (13.0.0)
+      reline (>= 0.6.0)
+    cgi (0.5.2)
+    climate_control (1.2.0)
+    coderay (1.1.3)
+    concurrent-ruby (1.3.8)
+    crack (1.0.1)
+      bigdecimal
+      rexml
+    datadog-ruby_core_source (3.5.6)
+    diff-lcs (1.6.2)
+    docile (1.4.1)
+    dogstatsd-ruby (5.7.1)
+    erb (6.0.7)
+    ffi (1.17.4)
+    fiddle (1.1.8)
+    google-protobuf (3.25.8)
+    hashdiff (1.3.0)
+    io-console (0.9.5)
+    jmespath (1.6.2)
+    json-schema (6.2.1)
+      addressable (~> 2.8)
+      bigdecimal (>= 3.1, < 5)
+    libdatadog (51.0.1.0.0)
+    libdatadog (51.0.1.0.0-x86_64-linux)
+    libddwaf (2.0.1.0.1)
+      ffi (~> 1.0)
+    libddwaf (2.0.1.0.1-x86_64-linux)
+      ffi (~> 1.0)
+    logger (1.7.0)
+    memory_profiler (0.9.14)
+    method_source (1.1.0)
+    msgpack (1.8.7)
+    mutex_m (0.3.0)
+    os (1.1.4)
+    ostruct (0.6.3)
+    pry (0.16.1)
+      coderay (~> 1.1)
+      method_source (~> 1.0)
+      reline (>= 0.6.0)
+    public_suffix (7.1.0)
+    rake (13.4.2)
+    rake-compiler (1.3.3)
+      rake
+    reline (0.7.0)
+      io-console (~> 0.5)
+    rexml (3.4.5)
+    rspec (3.13.2)
+      rspec-core (~> 3.13.0)
+      rspec-expectations (~> 3.13.0)
+      rspec-mocks (~> 3.13.0)
+    rspec-collection_matchers (1.2.1)
+      rspec-expectations (>= 2.99.0.beta1)
+    rspec-core (3.13.7)
+      rspec-support (~> 3.13.0)
+    rspec-expectations (3.13.6)
+      diff-lcs (>= 1.2.0, < 2.0)
+      rspec-support (~> 3.13.0)
+    rspec-mocks (3.13.9)
+      diff-lcs (>= 1.2.0, < 2.0)
+      rspec-support (~> 3.13.0)
+    rspec-support (3.13.8)
+    rspec-wait (0.0.10)
+      rspec (>= 3.0)
+    rspec_junit_formatter (0.8.0)
+      rspec-core (>= 3.13, < 4)
+    shoryuken (7.0.4)
+      aws-sdk-sqs (>= 1.66.0)
+      concurrent-ruby
+      thor
+      zeitwerk (~> 2.6)
+    simplecov (0.22.0)
+      docile (~> 1.1)
+      simplecov-html (~> 0.11)
+      simplecov_json_formatter (~> 0.1)
+    simplecov-html (0.13.2)
+    simplecov_json_formatter (0.1.4)
+    thor (1.5.0)
+    warning (1.6.0)
+    webmock (4.4.0)
+      addressable (>= 2.8.0)
+      crack (>= 0.4.6)
+      diff-lcs (~> 1.3)
+      hashdiff (>= 0.4.0, < 2.0.0)
+    webrick (1.9.2)
+    zeitwerk (2.8.3)
+    zstd-ruby (2.0.10)
+
+PLATFORMS
+  aarch64-linux
+  arm64-darwin
+  ruby
+  x86_64-darwin
+  x86_64-linux
+
+DEPENDENCIES
+  aws-sdk
+  base64
+  benchmark
+  benchmark-ips (~> 2.8)
+  benchmark-memory (< 0.2)
+  bigdecimal
+  byebug
+  climate_control (~> 1.2.0)
+  concurrent-ruby
+  datadog!
+  dogstatsd-ruby (>= 3.3.0, != 5.1.0, != 5.0.1, != 5.0.0)
+  erb (< 6.1)
+  fiddle
+  google-protobuf (~> 3.0, != 3.7.1, != 3.7.0)
+  json-schema (~> 6.2)
+  memory_profiler (~> 0.9)
+  mutex_m
+  os (~> 1.1)
+  ostruct
+  pry
+  rake (>= 10.5)
+  rake-compiler (~> 1.1, >= 1.1.1)
+  rspec (~> 3.13)
+  rspec-collection_matchers (~> 1.1)
+  rspec-wait (~> 0)
+  rspec_junit_formatter (>= 0.5.1)
+  shoryuken
+  simplecov (~> 0.22.0)
+  warning (~> 1)
+  webmock (>= 3.10.0)
+  webrick (>= 1.8.2)
+  zstd-ruby
+
+CHECKSUMS
+  addressable (2.10.0) sha256=5e13b9c001adf01dd65ad6e0d2a91d2bc07885c0ff2b83f48cbcd95e08d9de62
+  aws-eventstream (1.4.1) sha256=ceb6a99c61df4bb00344e54aed0351574beca24f87a0d1487d1d2ed80929ce96
+  aws-partitions (1.1316.0) sha256=93313e142d436c8f07c2962fb52acc2bcc02e7d090657a1ef60899c55252fb11
+  aws-sdk (3.3.0) sha256=f8c1222706957a6427fe293bafacf8f58bbde3f0a24fa2bf897fa3a220a4ccbc
+  aws-sdk-abusesignal (1.1.0) sha256=435a13789d2f38522bb974cf96ef27dc3f8661289e8ce696fbf09ac7d124826a
+  aws-sdk-accessanalyzer (1.109.0) sha256=5dbacbe56376d313db71710ad86ffc433411594eca9196ef884f14aa55882f45
+  aws-sdk-account (1.78.0) sha256=df5166a3c8a63058fb1f514696d801ea283b3e83e8439fa9864b914aa8d592f2
+  aws-sdk-accountaccess (1.16.0) sha256=9c0cd754ab2dd06e3339bbdba1983a5384f5d544d252e4ac8fb98661ccf1d3b3
+  aws-sdk-accountaccessruntime (1.7.0) sha256=04d3b6ce2542b79413f94b4aa2bd9a8e1e12b9ca18a1267596b04254c0a985e6
+  aws-sdk-acm (1.126.0) sha256=31a567e0130d2709290934304e339e1decc2ea20ad40dddbcd7d7da2ff531c87
+  aws-sdk-acmpca (1.129.0) sha256=4cc1aecde551d21cf1261e9512569a296e1a081a72756fec005f12890462cf2b
+  aws-sdk-agentdiscovery (1.1.0) sha256=c4013d320e8c90da9896287063719980cfa3440ce88e6b64ed05e7925696e0fa
+  aws-sdk-agentregistry (1.21.0) sha256=452f24a0589f9651f746dba0b61155365bed86806ee0080f3d3f40285f2a9f15
+  aws-sdk-agentregistrycontrol (1.22.0) sha256=3cbe641a078bbfe2c6de17f277df43208c527b078988d5e885b6780c24b26f61
+  aws-sdk-aiops (1.34.0) sha256=e96c29234299dc83c9232170c8f10875c258dbae50ba3ff4dff1251e1bf286af
+  aws-sdk-amplify (1.121.0) sha256=cf1b846b88661886a7e55fcec31b8d1d77e30f61ccb48e9e63abace567294f79
+  aws-sdk-amplifybackend (1.81.0) sha256=55ae927c0d2f22ec88f27200868172d7b636f764abd6d661dd6e0b7ef9c6e58a
+  aws-sdk-amplifygen3 (1.1.0) sha256=a683e2ba8a14fc2d2d5d0c0a539b0c7560e3f7a65d3e8aa2a78a16f0c68792c6
+  aws-sdk-amplifyuibuilder (1.75.0) sha256=b16c913e10a7dc4623d5bf2ce1b2b4200def8c41fddfb053e948bd9c73d20d3a
+  aws-sdk-apigateway (1.154.0) sha256=12add3ddb5712bf05fc2ad6710f8431b4efdeb90b23886fc3181e7033eb42d7a
+  aws-sdk-apigatewaymanagementapi (1.92.0) sha256=eaa5bea03494130215bb817984b40e65b51bc8a5d775eaeeebca7c044bcd4500
+  aws-sdk-apigatewayv2 (1.111.0) sha256=bd14fbf78068b14513d16df602be18fd73473cdbe763b8c580221a03e81e9b0c
+  aws-sdk-apiportal (1.1.0) sha256=eeb92a700187cc27b7af7a72415a38b76c5eb5e40fc2b6008c88bb7bc5eb9384
+  aws-sdk-appconfig (1.100.0) sha256=1585d4874edc4431f13b6c4d63c47558e2bb1590e4514f750d8e99593c0f4a48
+  aws-sdk-appconfigcloudextension (1.1.0) sha256=a0ab85132cd53a28e97ba83a2157f23ef854d054ff13442ee25f2fc53d12726f
+  aws-sdk-appconfigdata (1.69.0) sha256=1f2246678058d3afe0544c269667db2ebb9c2095f9f73dc9e8690facaac5c887
+  aws-sdk-appfabric (1.59.0) sha256=dcb30018f171a6cc01eaf00797c977640b224fce0177d3211d10676931e1912f
+  aws-sdk-appflow (1.109.0) sha256=32ef96a6e8c8292e454cb1a7184c26e7371e0ff57ad8694e1eda68c61c2149d8
+  aws-sdk-appintegrationsservice (1.90.0) sha256=e179a21fb851a43aa1fb436430576085d18aa74ac877e2f36093112c171b52d2
+  aws-sdk-applicationautoscaling (1.140.0) sha256=ddb3861ae4394898a7494226faf09939e8a73c41ad93419373b7d619398aa33e
+  aws-sdk-applicationcostprofiler (1.72.0) sha256=ff55038314a182c5925c345141bff0fe7084e069fdd288571a1bd41e444d5ab4
+  aws-sdk-applicationdiscoveryservice (1.119.0) sha256=942cf8906214fe6bbf83366f466f7e7b14e61d4648b55652ff050d9d819b9ef8
+  aws-sdk-applicationinsights (1.98.0) sha256=7badc3667f7ac1df6b8360cfc0a22a27961c7f8eb2d3cd25bd00b3a1a6cf4a91
+  aws-sdk-applicationsignals (1.61.0) sha256=ab664a96648a02bc44481964dfb2b640475d935d381cb7c4a29a8469ffa89b52
+  aws-sdk-appmesh (1.110.0) sha256=4bcb404d88b7f4934006ffb2381c81c3d26b9471b8ff95d21a8a21b5af7cc248
+  aws-sdk-appmonetization (1.1.0) sha256=92eba6f0586f08053d5ffbaf20b5954d874e59575d41320ba67ff66ce7f0f806
+  aws-sdk-appregistry (1.81.0) sha256=99210679a1625d3760cee544e30a706dac33576ea0de245360c5fbb8fcf18f4e
+  aws-sdk-apprunner (1.90.0) sha256=16f2137ae4d8f7c94fc4264b43ad20c43719bb9c6208b4fb4cda045aef90d0ae
+  aws-sdk-appstream (1.161.0) sha256=70a439f54d286cfd8afeb2fd0b586b68717115a20770433d7a737705ed0903f9
+  aws-sdk-appsync (1.140.0) sha256=0cbb8026b4a23313b15c479d530f13098d3e32298c50ce98b210b3135c50bc47
+  aws-sdk-arcregionswitch (1.40.0) sha256=f67e2c831cdbed16e0bed535c252f7f77d1d16831c2ca290f007ca45a89c5a67
+  aws-sdk-arczonalshift (1.66.0) sha256=0983de292c4b1d33b4982a6808ed5c6da91ef92e63b0f758d38d8ac5d0e23b51
+  aws-sdk-artifact (1.56.0) sha256=7f9aa7f08a5dd88a1221a41032bab6e3d3c47b46243aac4ea238999eab9d3de8
+  aws-sdk-assurance (1.1.0) sha256=ec0d56768b0e1769f146566f3c1c3ec4ac7435d9902f92a3c250751df74d1f1c
+  aws-sdk-athena (1.139.0) sha256=6a158cab8fe3249142efc22036f4389856cbe01d3a81c3ece5558c7c19333ea3
+  aws-sdk-auditmanager (1.100.0) sha256=14397b0adc5ea8591badf58c113e8cc588b1c8b1aedae84671a94fe87c862e4b
+  aws-sdk-augmentedairuntime (1.86.0) sha256=7cb3902706ab219476d72d4775dae15f53589c430501684597dfd02f65b5b094
+  aws-sdk-autoscaling (1.182.0) sha256=a676f90abaa877d4a107eca7fa616e4abfdcaeb77eaad3b3607d5e8a6d98684c
+  aws-sdk-autoscalingplans (1.104.0) sha256=5fa479e8469c8492b9ebb0bed2b123fd7beb56508ccd77095ac8a62f9e38f072
+  aws-sdk-b2bi (1.65.0) sha256=8af285ee45ae856f173fa71468360faa9ce6232cf304d44ba6052aa8e87cae92
+  aws-sdk-backup (1.135.0) sha256=9de297129706604f841b3167906d2456cd5f86bfa72b8e983173280bbe80dfa2
+  aws-sdk-backupexternal (1.1.0) sha256=f913f0604438c919da1facca124634982f45444f5f61a4306e36a80ff0152322
+  aws-sdk-backupgateway (1.71.0) sha256=e72269c3a1105d2bc3ff978973c3a3b2407296666629b8d855fdfc6972a434b9
+  aws-sdk-backupsearch (1.39.0) sha256=be4c970d2f40de97dca20caa3d6d2bcfbd28d5c4d15c0ef27b5ac1a464dcc64b
+  aws-sdk-batch (1.167.0) sha256=fedffe0955038da3c3a3651f16a3c3cefcb2cda543c535b3af245a35dd8c396c
+  aws-sdk-bcmdashboards (1.30.0) sha256=16f93d3ead0fb1929423250f219c41008aa2ca452ff5a6f6b72b01f22cc953e4
+  aws-sdk-bcmdataexports (1.56.0) sha256=9ba3ad7623bc2e2cedd448886ce1abda7f12dd54e78c3a6eb1658bb039c455d1
+  aws-sdk-bcmpricingcalculator (1.48.0) sha256=c89ff67f5e785f2ed07f7c086636b44da6f1cb345e17b80f3371e263dc7c1315
+  aws-sdk-bcmrecommendedactions (1.31.0) sha256=46b5199b0d12bb6edf70d23b15b32c8186e2ef479de86209d506dc7e89eaac1e
+  aws-sdk-bedrock (1.109.0) sha256=9ade4115558f923f3a8bb83ee31905b675f30bdef530af3a678a6496c7cb64aa
+  aws-sdk-bedrockagent (1.100.0) sha256=eb5b66c670c3e9e92973c0d392ac0c3a6673f712d7ab4aae427979186fd47b0d
+  aws-sdk-bedrockagentcore (1.76.0) sha256=69120452e95870b8afc398f23f8ed6e8de85ccd4049dbdd65b7aa877aedffb74
+  aws-sdk-bedrockagentcorecontrol (1.100.0) sha256=249fbeaa4c50ddd7e65c0fcb537dacc82d3db27d719e1cffcc5ee76a1808266a
+  aws-sdk-bedrockagentruntime (1.98.0) sha256=f09311cfecf072e214393a31faa640c11387bc3246b52d83b9c9311738c02db8
+  aws-sdk-bedrockdataautomation (1.49.0) sha256=553f8d8f639d5188e251bb9a4fa8af60e62b000c936f34e0ae544e62e4d9b3dd
+  aws-sdk-bedrockdataautomationruntime (1.43.0) sha256=772c711c34ba7178ee02481dcbd520a60c3e16cd20cc0a9d208a57267fba3a29
+  aws-sdk-bedrockruntime (1.99.0) sha256=bfb48ddabdc4fde2b0e5ec32b23b228375ce0b1c70eb2e59c9102138525b7e85
+  aws-sdk-billing (1.50.0) sha256=6a91a47d4571a435813f5708b4dc758616744b1808f560ffe673227362b4fdd9
+  aws-sdk-billingconductor (1.77.0) sha256=da42fd4f1c3da905b037d0751d5e32ed3f4c7245d1b94b0608176caee5930e64
+  aws-sdk-braket (1.89.0) sha256=0f27c951886bb6ff616cfbae5e547ed8e3d6d3df3dc77fd8a7d714766847e2a0
+  aws-sdk-budgets (1.128.0) sha256=ce3ce562a83f1da157fc2064b00a275bec0835e7c6ff32c635827b49f4904dd3
+  aws-sdk-chatbot (1.57.0) sha256=b084a7bdeeba8fad045d9d5048083e48127bdb4768fe857bda561dcdf5d4556a
+  aws-sdk-chime (1.135.0) sha256=3c92e590f2a0fa7a9f1a7eb25245870332f969890bbb00e01bdbf8ac262942dd
+  aws-sdk-chimesdkidentity (1.75.0) sha256=0bc5576dbeb19e094b9f40d4a271bb6bc86b97d36e6500c4ca19ed7ba620c05d
+  aws-sdk-chimesdkmediapipelines (1.72.0) sha256=1288a2f06cb66fd7cafb4f182e88b6cd6882dfb831c00f4e6c8af6de8b1523ba
+  aws-sdk-chimesdkmeetings (1.83.0) sha256=6351f930cb8835153cb5b1d864c5bb900cbb04f969413605bca60d6538da95a5
+  aws-sdk-chimesdkmessaging (1.82.0) sha256=b3c5f8e4dfff0595a5bac02059e9c614577d7c24616b25ff203fab31577f10b3
+  aws-sdk-chimesdkvoice (1.75.0) sha256=767298e59f6659e74daecf92c094ec4b238868a333260895d2e51d598ba9032a
+  aws-sdk-cleanrooms (1.95.0) sha256=ffae7b726104a7b7007702ac9e22b39c3e51e62cbea9e348a9b9b639c5033f8a
+  aws-sdk-cleanroomsml (1.65.0) sha256=e6f5a6d253ba9df0c2b4a6cdf7885f83249111126ba1a36336bcc528c71b0637
+  aws-sdk-cloud9 (1.120.0) sha256=e7e2c917e60f81aadb0738b67e8d0797ba42ed6add7097b80ae8fc7be9cc378f
+  aws-sdk-cloudcontrolapi (1.71.0) sha256=0c6530210ec90ee3da8f07c9a8fe061fdfc5f20980b27fb07df1aecb8ebfbcf4
+  aws-sdk-clouddirectory (1.108.0) sha256=48125da488447604c20717f536892eb98a2b01eae2c745e8e1e0e92256a4a8aa
+  aws-sdk-cloudextensions (1.1.0) sha256=83734fea66628e7a6b674e8494cbe0dc219a5e51f7bfb2dc1f096e1d4eeb2938
+  aws-sdk-cloudformation (1.176.0) sha256=dea5b2548fe1893fa460220468caa1396f165421e707f0775190da84cf20d192
+  aws-sdk-cloudfront (1.173.0) sha256=753e69d79a4dcfd3a9718cab7eb9144c66444406872331d3de55853bfaffe1a3
+  aws-sdk-cloudfrontkeyvaluestore (1.55.0) sha256=fab37fbb6a33ab12ab4b6c098ddaadd601633d7309e928da6b9acd06e4764a74
+  aws-sdk-cloudhsm (1.103.0) sha256=485dbe89bb77125f9073b68c526384d158c3a6bd9a6f8cd78403a1005605cd6d
+  aws-sdk-cloudhsmv2 (1.109.0) sha256=1305b6fce04abce9c4b36494fd9150a0564c1cdf3ddb1d0bd31e5882f93d0f83
+  aws-sdk-cloudsearch (1.106.0) sha256=8f3044b5b5b166e2cdfc9b8bbb08a4373029b0e623e8ca2768aad80c05550630
+  aws-sdk-cloudsearchdomain (1.89.0) sha256=d6f0ea049a6b13b9ce8da505a581bb50b2b4a605e1e69150d3fbf5c2726c0027
+  aws-sdk-cloudtrail (1.141.0) sha256=cc95931bd94221af3422974d3a78be009b957fad3c48510fcb2e5488b5e762dc
+  aws-sdk-cloudtraildata (1.61.0) sha256=b3223e47f3d875d2e5702126fe8fdf22cf9890773cb653cefb7448ceb3cfc599
+  aws-sdk-cloudwatch (1.164.0) sha256=d130c188424c92c39581366b6b474ff6cc2c9e19fc957b0d780ca41f271c2d56
+  aws-sdk-cloudwatchevents (1.123.0) sha256=4244ecbbcd3cb62841334436a2e86cb8fef7bf10cba293a21ce22bd1c3b9d82e
+  aws-sdk-cloudwatchlogs (1.180.0) sha256=ebc677b178bad6384256b87927f8c63ceb0c9a4d484b8c256bf85325f82a4117
+  aws-sdk-cloudwatchomni (1.17.0) sha256=4262a112ccb99a00d7163e290bc79c58e3fce74b8bee4d7b2de3d030a2c56901
+  aws-sdk-cloudwatchrum (1.76.0) sha256=4481e4fd4e876ed43b9bc6737e67aec7cc06af3a746a77db3d0a6ca9b0a7fa49
+  aws-sdk-codeartifact (1.93.0) sha256=3504a89c78e8c7dacf433be55496bc830b2837f34ed21091249ae57c334aa5a7
+  aws-sdk-codebuild (1.192.0) sha256=0ffcd5132b56efec6ee00cb694b9731acdb1ab038c98f2a78c93c77810748e32
+  aws-sdk-codecatalyst (1.67.0) sha256=dac73ee665ce43cbd01b5f2ffc26c5b1490449a5ab167eabfd3832013aecccfb
+  aws-sdk-codecommit (1.118.0) sha256=1699a55babc0bd47818629527bb49c738f0dce3691c0b3bbe630f3d3167df4f4
+  aws-sdk-codeconnections (1.55.0) sha256=01cb38d1869805cfd26924f924362b7485ead0b327768dff0633d785148b0876
+  aws-sdk-codedeploy (1.119.0) sha256=46a9a031deaf5003c7da65e1857127146fd5c9c8b561d0fe726a106b028565bb
+  aws-sdk-codeguruprofiler (1.86.0) sha256=b255c43033c2466f251f7da9833c7831b6239665bdc2cf4a252ae6db4060b984
+  aws-sdk-codegurureviewer (1.97.0) sha256=5f7a42bdc45d5b32ab8cbe95999ed3d02089111071fd4b1a65e0cc01cd1362b7
+  aws-sdk-codegurusecurity (1.62.0) sha256=15fc662d701c83476be9fd60069e6d315083bce7bbaffc02375d31569f5203f2
+  aws-sdk-codepipeline (1.133.0) sha256=f21fab256347c29da197886b20da1f147b7403a6995789e0a780a011bc89fd7c
+  aws-sdk-codestarconnections (1.92.0) sha256=81ec50483d675b4b07e490a101d19c1a9b2a620424776de2a35dff7730bcf053
+  aws-sdk-codestarnotifications (1.84.0) sha256=56e9d42c5331e22ca0e2f705336444f5495ff5b3ca629cd8e56dd06595505b17
+  aws-sdk-cognitoidentity (1.106.0) sha256=12733f660967c7a8a81f4b65f3fa64b780ad561a34e00d5e9fd3270b59e35524
+  aws-sdk-cognitoidentityprovider (1.169.0) sha256=948ed1a688ece4032ad0447aebd05940123725323c422560ec924249e6dba3fe
+  aws-sdk-cognitosync (1.100.0) sha256=622dfd7accf2a84fd47dafa5d1963203a1e5fe42c5b8e931f220ecf052fff3fc
+  aws-sdk-comprehend (1.132.0) sha256=0c11b39b2a9737ba7d71d4a2d30f275b3dc8680abf08b65f59e9a58be956dbe3
+  aws-sdk-comprehendmedical (1.100.0) sha256=96922b27f553378c353638acc563780f7e4b7468958a8fb92d4299f2d794fd28
+  aws-sdk-computeoptimizer (1.116.0) sha256=7e05635c1361d16a5d5975023c0b6104609538d8dccd94f0a4c79c1a0011eea0
+  aws-sdk-computeoptimizerautomation (1.27.0) sha256=fea9b72e87e1b9e6f99c60a7944faee12e63d757b1f03392b2a59470a721e690
+  aws-sdk-configservice (1.172.0) sha256=ecfd95f8f78dc5570874ddba50b7eab58c275125d95ff6fff638978f89c7e8ac
+  aws-sdk-connect (1.305.0) sha256=1acb0c19fe1c65362ed5c3b445f5c9972581c9427a1b88eabc11ea0a7e134d02
+  aws-sdk-connectcampaignservice (1.66.0) sha256=14f4ffa1961fb332e1fbd038fca0263adb4e660a537428e1df5a7abcf99e5349
+  aws-sdk-connectcampaignsv2 (1.47.0) sha256=ee9621a6c501516ddf0a63226947295d6daf398b8b98731aaa39be221284efe6
+  aws-sdk-connectcases (1.88.0) sha256=e8ea341ad3078e7e35d1d2aaf39a4df7de409e53213f5994d76f42ac1cabe752
+  aws-sdk-connectcontactlens (1.77.0) sha256=153cf13dbeda144edbe7c4b39497efc33718dbdf569736579ee87d89977dfae0
+  aws-sdk-connecthealth (1.25.0) sha256=5841c531420acf3b50aad178773e48553ba52268ecabec33a9e20db8acf99270
+  aws-sdk-connectparticipant (1.97.0) sha256=c3cbabf868764a97bdf6a30f5ed5ebe06966879d08729dd1474ced6b9bdc97b7
+  aws-sdk-connectscheduling (1.2.0) sha256=9aa3f7a7350daec349692a6e92a8becff09747f3644a213a6d1bf35a04f3aa8b
+  aws-sdk-connectwisdomservice (1.80.0) sha256=4531f2566170af2b913c1945f91fdbea942eb2800f37f2d2593dc1d69de36edb
+  aws-sdk-context (1.1.0) sha256=8a6129236f3d3017ae3f443dda81f2bb7cf5b4958a6598660c3a5a9e28a79690
+  aws-sdk-continuum (1.11.0) sha256=f00ecc4f457f9c88099a41f9b0aabf645959551ee6a5af4a8aa25244ac6a1fa7
+  aws-sdk-controlcatalog (1.60.0) sha256=3a98ba0ad3a12d848effe219318fd0f42c2170201394b280c824a11e26bfad8d
+  aws-sdk-controltower (1.79.0) sha256=70ab3af09f7b494035fa7a828731cd281eed159d1f4feee9fb152511cb78d69c
+  aws-sdk-core (3.274.0) sha256=9f851298562ac5cfd5a20894327e6c41746718a19d2ba60a2dd8d8f93143a670
+  aws-sdk-costandusagereportservice (1.106.0) sha256=fabe63a70852baa528969b78463a7387133ec6b54d9ff85961df8f9363585272
+  aws-sdk-costexplorer (1.172.0) sha256=68a651cd81ad044be9ea1b5f096fe34e6f117e8df85cb20f15225a47b3e3d4ce
+  aws-sdk-costoptimizationhub (1.62.0) sha256=4bc66304e866667ce579facc0ece8e5488b8e412355b755e9300134c48e6cda4
+  aws-sdk-credentialbroker (1.1.0) sha256=c17f37d1195c21b42cd47501057f5f666b3ff0add0cc1e9c5991a1d6c75d4c0c
+  aws-sdk-credentialbrokercontrol (1.1.0) sha256=43b549eba3c8ba7a6bb1d67f830a1ef8af143905c2867a4492c981c466daf389
+  aws-sdk-customerprofiles (1.111.0) sha256=117728114387650c1fcab4cd57415cde449a90fe870ac84e13ff0592c310a270
+  aws-sdk-databasemigrationservice (1.164.0) sha256=d3933ee516686f7923b2d70aca030e6ad36e753bb807630a95f4b794b0ab1b21
+  aws-sdk-dataexchange (1.102.0) sha256=0245c8652eee74dabeac3d511f7c7a5911800441c9931bd72519d73892ef8e52
+  aws-sdk-datapipeline (1.100.0) sha256=b5805f7afa908003e34383a023f14d68ce6f1d1705f94335344dd17f3a041ca1
+  aws-sdk-datasync (1.144.0) sha256=9e15d9bbe211f5587dee05c0e76574e052895556c5fa2496efb4d17ec3435722
+  aws-sdk-datazone (1.108.0) sha256=b083356630f586cdedcc5d44ef1b4090915d8696bb7e9a31598f34dcebefa23b
+  aws-sdk-dax (1.104.0) sha256=5b8dc4164bd0c278b15fa09f9a0ee941dba7510678fe8e7b469f1c5b2d73ac0a
+  aws-sdk-deadline (1.78.0) sha256=8b3ddff8800d249c7ef61edf63a2600536b22a655c5080d26998967b92fa6c1e
+  aws-sdk-detective (1.100.0) sha256=aed8e4acb9f3edeaf7d043491a05cf92c7bcfcc4bd0c34da7cf7a5d8576a16b4
+  aws-sdk-devicefarm (1.126.0) sha256=56f8b3eb7e8fc30fc910d0899aae8d577d6b5554d62b9b0200c84938046eae1a
+  aws-sdk-devopsagent (1.35.0) sha256=6533af36defc0951e468eeeadf205161419e921dd5d573f868aee5f97006a8da
+  aws-sdk-devopsguru (1.92.0) sha256=8ca012fefcd544b1196c8e2e20b18122b26c9279f3b955b312a4419fe944a9e4
+  aws-sdk-directconnect (1.131.0) sha256=03b94c6d3fd8780c554257910bbc7cb511103aeab1fb7c0b6476f3175a5a374f
+  aws-sdk-directoryservice (1.121.0) sha256=cef51a191c05a04587da5dbd1aa69ab444fe8a0861fb75fa7c99ab037fb96303
+  aws-sdk-directoryservicedata (1.42.0) sha256=350587d4b29505f9f73549c6a1cbe6dde39e3e6071f1046baf5f8320c0cc9d2f
+  aws-sdk-dlm (1.121.0) sha256=be24f0ee79ebada3a57524ae762c1a805a31ab4efb3ec9023a8a28055f808887
+  aws-sdk-docdb (1.125.0) sha256=02b782e37935abf8299ec89e31b31b238c3df613be24fca67be39a20f83010fe
+  aws-sdk-docdbelastic (1.63.0) sha256=1b4a33b004b25816f577259073c0946b52fbfedba5afb35916432f1a11fbefa3
+  aws-sdk-drs (1.86.0) sha256=e39320244e88baa0a5c54e4ae62aa3afd9e076ef21e42d35289e543cd8a4fdc2
+  aws-sdk-dsql (1.48.0) sha256=6821d52cee4066cdf912bd41060df43da6b6ae2989e760f1eccc4a56dbe28f97
+  aws-sdk-dynamodb (1.188.0) sha256=eceedb9fb22cd6f14ffdb008486d2bdbfe17a454420e0637482c5450802e99a3
+  aws-sdk-dynamodbstreams (1.110.0) sha256=d2e5e9cf52e9a78d1ef99c317174b40ad1ced74af9209c92aa3bdfb7aa7514ff
+  aws-sdk-ebs (1.91.0) sha256=15723c0746f1fdb18d48a96bfea21ac78cef77cc475a7c0cc16c6c4a29b06b91
+  aws-sdk-ec2 (1.677.0) sha256=10ea8cb1f437b7e7f62f95b404dadc429a274d4112444c317135f480760130e9
+  aws-sdk-ec2instanceconnect (1.89.0) sha256=d7bfcf957009bcc054734aeb39948825dec973e48de5a06a478610d0d2bd5f35
+  aws-sdk-ecr (1.150.0) sha256=a70a5e87ce04f76c5240198dc9de6c5e47bbec2d1fdd8acf10c51958142cb579
+  aws-sdk-ecrpublic (1.84.0) sha256=c315060b0bfd01e1f45a08b5e5532d1d959a991c9a56159c7eb0b4de965f097d
+  aws-sdk-ecs (1.262.0) sha256=3194c4d0f555ddc996c498b06f1af7411817d695ff1f7f432f0a9339ec4f70f3
+  aws-sdk-efs (1.129.0) sha256=835cbac976a54e055939583ef7d584c5dd9e9d9551637d214c09985409e41749
+  aws-sdk-eks (1.195.0) sha256=69c302606ebe0ea7c387917a19a818162336d3a66bf62d9090f422111ee2d543
+  aws-sdk-eksauth (1.52.0) sha256=f96d05205a4c49202d3f355099e5990f7a4abe0af5b7a19f05f3a67345b4b686
+  aws-sdk-elasticache (1.166.0) sha256=92e8883ca2f1f0a865e5a2b74dc3f892cd42ee6a1cd435e2a240e4d5b0f03339
+  aws-sdk-elasticbeanstalk (1.122.0) sha256=ff7a1131f4197439798375ab029a898679e54a9659a86f91fadbb7fba5d54d8e
+  aws-sdk-elasticloadbalancing (1.107.0) sha256=231006fc75dd10c086d4b012640e1242fb45dec89762817dc731203445134afc
+  aws-sdk-elasticloadbalancingv2 (1.173.0) sha256=c772246977465e81d6712a8c402d05c2dc4a6ffb8d203aab1242f1a64136912b
+  aws-sdk-elasticsearchservice (1.140.0) sha256=8372238133e31c613ba611e2b9aaf52731b10f72712b21b9d60fca428290fc83
+  aws-sdk-elbproxy (1.1.0) sha256=46eb6d8e8c5ef631453d63cfbf50bdbb507b0074aa9bd247a949a01b85065836
+  aws-sdk-elementalinference (1.29.0) sha256=aad80af3bfa116fb31fe61dbaa6a8c89d399cf56fef5b760e7a6a57837323818
+  aws-sdk-emr (1.151.0) sha256=a99c48b4ef69979f5bc6b4cdb228b818345d680baac740485210277dc03d692f
+  aws-sdk-emrcontainers (1.93.0) sha256=21eaf86e222ef3641b0780dcf9641d6f02be894265163813d296c5f3c3654ee7
+  aws-sdk-emrserverless (1.86.0) sha256=c2cec8523b1c34b7c624e0bb317f62a71b66944cdd5e14902be6ae24bc763465
+  aws-sdk-endusermessaging (1.13.0) sha256=31bc07c7ba0a1bc1503c038dad4c6d89ffdd20849712ea2997a5095c59bd3b0b
+  aws-sdk-entityresolution (1.68.0) sha256=4c9b27411f9e47555432721d990cdc10b45702f3fee066e8bbfbea25e1a4100d
+  aws-sdk-eventbridge (1.118.0) sha256=ccaaf93007a2d52930ad795693ea682603b0e663f5b2f9ff1916f974ba568e0b
+  aws-sdk-eventbridgev2 (1.14.0) sha256=5cc98479bac7757d1d3e6ba3c8b23c002fa1f3dbfcb8b63ca15659de5bd75690
+  aws-sdk-evs (1.40.0) sha256=a2f267ba84b2e5ef19adc4ed48227b0579a5f157ec898b924dfbffd1256f94d1
+  aws-sdk-firehose (1.127.0) sha256=83d523b1450d0a07c44936ee841793b15431ec275485738942c2943a97d53b65
+  aws-sdk-fis (1.83.0) sha256=a941be502ce05766f741ea0a61842b8965edfd50e51d15f1e2ef27a158b6af2d
+  aws-sdk-fms (1.125.0) sha256=bed7cc27fa50c23ef1099af1907bf778f31b1e7a18062aab63b80d7892d3d3c5
+  aws-sdk-forecastqueryservice (1.86.0) sha256=a21d3c4957794fec9cbf781d302233043d4d1c6815e85370fa5cf06a4694ae95
+  aws-sdk-forecastservice (1.104.0) sha256=53e415f10a9e75f264f0e35cb54a79f5c268e48c43de81a5a6277a8fe379c16e
+  aws-sdk-frauddetector (1.103.0) sha256=800a6663fea9507673a2e7d5fdd60b7de67c5e7c963bcbce93b3edb2d80163ea
+  aws-sdk-freetier (1.54.0) sha256=1a48e084684f79d001c7300e1a61edaa1efcf7214d52011ec1242f72e1ab8b23
+  aws-sdk-fsx (1.155.0) sha256=36f9a2218267da214783778856f959b5098b7e73512171fa9964aef931d7189b
+  aws-sdk-gamelift (1.151.0) sha256=bcbd4e6ead627b33c3163baa7bb8fa7baf3cd272d3792290288428e25abb0218
+  aws-sdk-gameliftstreams (1.50.0) sha256=5e9e62909aef5b8c0efb3c838d3de6f2c55b1d74d39aa475217dc3f878acbbb7
+  aws-sdk-geomaps (1.44.0) sha256=880c2ecd77c2dc0eb397b886cc3eca614ce35c3b3f4c59379e46dd4cdde2711e
+  aws-sdk-geoplaces (1.42.0) sha256=2551526bd1f2cf149af123e10cb6d509fc6f5bfcbb3cfdebf545af8693012469
+  aws-sdk-georoutes (1.43.0) sha256=25e5034cc7a7d695fe23b4848a1442a45bf9596fd0ef2747addb4cb2de1cafca
+  aws-sdk-glacier (1.111.0) sha256=f08be791d7b148e9800c8fe97bd48c6827f8ec2733075f1d9bac2797a9fd2483
+  aws-sdk-globalaccelerator (1.111.0) sha256=fc69c8b6d263ea69206f3d015ecdee236dafb22602d7e6a7822ca63701c4ca5a
+  aws-sdk-glue (1.301.0) sha256=b88fd5adb3a8b01e86be209a12929fb72e4440f91657e2bdd8d3d738a2278b57
+  aws-sdk-gluedatabrew (1.87.0) sha256=ad4ec01a816d31921fdeec5a69a43b5eb3bfc2465d78e5f78d363b592e2fa336
+  aws-sdk-greengrass (1.113.0) sha256=9df802208c42179e4b959356d259b11b853ac51db148f661948587e165ba1987
+  aws-sdk-greengrassv2 (1.89.0) sha256=4751bc33e97d9824744841c15d58cb7d76dad76d2a7a17c78bedd59890b82f65
+  aws-sdk-groundstation (1.103.0) sha256=a80adcde9e535b571b79bf47804f54987dc5e266e7e5171e211804c6273cef48
+  aws-sdk-guardduty (1.181.0) sha256=046119d41100168669c5316cf62d7157f78358d7124be4977af03ef6e8b34e5f
+  aws-sdk-health (1.119.0) sha256=99767ba9511ad0aa261aa40f9b946eca0eb228400a6c927cabb5621ca7f5eb2e
+  aws-sdk-healthlake (1.85.0) sha256=f68bea79197d55e3281a471f5736c7394d0858d2ca3b8e423aba0b7e57090bfd
+  aws-sdk-iam (1.170.0) sha256=c03b13284b20eee820a986da9ae80a8c9d197262d3258d84af8d15fc65627464
+  aws-sdk-iamtoolbox (1.15.0) sha256=a1ac9bf126e7af56e7d424e25e3bb15518fdbbc8033b51459bea9cf593a24755
+  aws-sdk-identitystore (1.88.0) sha256=d9a482c07fc75df491bc73cff9b547222db1e7cd0bd3cc8ea7166ca79edcd34d
+  aws-sdk-imagebuilder (1.128.0) sha256=768e1a6f1c3ad3e43d1dcaccce0bb9b21759f82138bb959cda27b43a70abd183
+  aws-sdk-importexport (1.89.0) sha256=b4cf750e45b8d8cbc8766dc35df6e777d5ebb7031dd90a235de89ed2fee02e56
+  aws-sdk-inspector (1.108.0) sha256=2b6c88e638b299ca8dac1b892f04d1e630ae0e13648e2d5dd30710bf242e8ff5
+  aws-sdk-inspector2 (1.101.0) sha256=ccee52015226f89b20bbcaa2f882d13b1228d445be0a3cedd76335663b7f7179
+  aws-sdk-inspectorscan (1.54.0) sha256=ffae736188b59392dc836dcd11e7ad0dfd2643923a96d173f60b915e088b8a09
+  aws-sdk-interconnect (1.19.0) sha256=ac597f9e7077aa88e8af432e22dceb1dec25cf4c1789ca3211ec492c0c1f94e9
+  aws-sdk-internetmonitor (1.70.0) sha256=3a32c1ddfe2a94dc6a9b4a93f20b9a5bd7f5755e5a4ec6d77dc9392c42477ffd
+  aws-sdk-invoicing (1.44.0) sha256=7de5d5753aa96b5875c81da35af4e2a7efa7eb546d48a7b854ee5ba6785c14e5
+  aws-sdk-iot (1.189.0) sha256=3a90c53bfab614f836d67dfb62d0b78c511880214751c2ca129dfd502b94d35f
+  aws-sdk-iotdataplane (1.108.0) sha256=1183613db9ca8a2ea49aa40d315e9f9c8d5a4aa98e1f94b7f6cec31547f92529
+  aws-sdk-iotdeviceadvisor (1.82.0) sha256=6634bf1a7632187721ba3c488fca6b0bb82f294fe9197df2291ccdcd193bb11f
+  aws-sdk-iotfleetwise (1.81.0) sha256=552d9ff9a88e037f18158d76987487154165ef7e96287ddd8d7ad74745620cb4
+  aws-sdk-iotjobsdataplane (1.98.0) sha256=2f0c544c35bd365d1179bd546e25e005f7f597ff4673aa705eb3058bc3e04e12
+  aws-sdk-iotmanagedintegrations (1.40.0) sha256=85c56805b940ff6aa803e2cd15ce65129b61de499b3bb8b7b44464093753b2c3
+  aws-sdk-iotsecuretunneling (1.85.0) sha256=53c46f60354d29e5466fa98cff7c697852ee7d0801fb4a639ac4349a833b70ec
+  aws-sdk-iotsitewise (1.123.0) sha256=b24e22aead01da71cff9137ed5f4113667cc9594da225958c9e0878c9e71488a
+  aws-sdk-iotthingsgraph (1.88.0) sha256=c8f296e6b808b553559ecfb0f072ef20ebd4d9977d48a6327f381d0f44ce2f8b
+  aws-sdk-iottwinmaker (1.73.0) sha256=b3f62a4f300ca0bbf94ad1c402dd15136b3bf09a71999f7908fe0f304674e1cb
+  aws-sdk-iotwireless (1.106.0) sha256=125bff5f5b5e1b5800faab3955aea7f7b4d6f70460584301f5fa0cc12653bc65
+  aws-sdk-ivs (1.107.0) sha256=f024eea10c246b40b07f647ebd0b3fba6fbc1a23b55a855bf90b14d8bfafc63c
+  aws-sdk-ivschat (1.75.0) sha256=3b47396c53512e27efb5608cd70ac88de8637162d098bffa6ac469610946bc3a
+  aws-sdk-ivsrealtime (1.83.0) sha256=a432c9a526fb3c042cc1ba1deb7fc17edd244c14a05c515e058a82eb6ad035a3
+  aws-sdk-kafka (1.135.0) sha256=0097d3027b1f15a8ba37da09188bbc26ae3e27518bfb447889cdfec4d5319699
+  aws-sdk-kafkaconnect (1.77.0) sha256=5bef7e100bf2dc31d3c8791214ef8c1ee6523efee4ecbd55f7c4542bae8d9446
+  aws-sdk-kendra (1.132.0) sha256=9236b4885b0162f0b8a936cc506b29cc9dcac0fec8baca88abb258f2d14aaee0
+  aws-sdk-kendraranking (1.63.0) sha256=12646a9f8e05e8585555e4329cb88be27cf8e89c8499211da378849189adb157
+  aws-sdk-keyspaces (1.76.0) sha256=fc0e283adcf2a9033ebbd1d95f5f6165853c5288007a38071bf2cc5433e1d105
+  aws-sdk-keyspacesstreams (1.34.0) sha256=655536d54ac4961adb81b321a423715e20510f40d56abbf3e8ce1a2d64f50310
+  aws-sdk-kinesis (1.123.0) sha256=59d0ca2c58f1b0de9a04af9ea1f940028e20dbf20d00ccaae6cd747f56471def
+  aws-sdk-kinesisanalytics (1.104.0) sha256=0640507a771b231782954a3e53a57ad910b6f69be2f16c47617f601701c2e33d
+  aws-sdk-kinesisanalyticsv2 (1.110.0) sha256=f38cb18925aea43e3716b9a5cc0180e101a730c2c6937f73316abd42852ccc30
+  aws-sdk-kinesisvideo (1.112.0) sha256=771d6c579faff8e48a120720628d928198b477da3a97b32fb66092284c1e86ab
+  aws-sdk-kinesisvideoarchivedmedia (1.107.0) sha256=43028699c1c4beb9ea2b1c7d209f69e91abafb0a2914b8eed54685c2d7b5bb8f
+  aws-sdk-kinesisvideomedia (1.100.0) sha256=5e248aa67b4179edcc6e0274dd58c8e55859818f9a0d3ef30ca5389595f6ab6a
+  aws-sdk-kinesisvideosignalingchannels (1.82.0) sha256=375e2e42fcb5d5ff451744a6d65c0f9f27d839168808b70ae6ca18ecbecc6225
+  aws-sdk-kinesisvideowebrtcstorage (1.63.0) sha256=3558b293c9a5a35a9f19566edeffe33b3e7f145f4e6a21f7a450ad235aaef7d0
+  aws-sdk-kms (1.146.0) sha256=3c99d0fc02244c4d5ca5c916b322f0ee1faa3f1bd52de4324b9431d87c68665e
+  aws-sdk-lakeformation (1.111.0) sha256=12d383d2b62735b2221436106d59a2b25d4aa9dc86b19f0a507ef3b7863f55e3
+  aws-sdk-lambda (1.217.0) sha256=e07f0d9a89800565df23bfc784fa85fb9f5586ac1cce51852455882c77e01b3b
+  aws-sdk-lambdacore (1.18.0) sha256=c5e3a3daff3a6c47da41ce8025ebaae46b580be66261653e3bb1841a752a9dfc
+  aws-sdk-lambdamicrovms (1.19.0) sha256=302459fa682233367614016b9b452e8f25f90a45826437a06ced3900af6ef6bc
+  aws-sdk-lambdaweb (1.17.0) sha256=80c4f9f180fffa7febd59fe4b5cbdda06c9c3bbf948e0c73abf850bff19674ca
+  aws-sdk-launchwizard (1.56.0) sha256=bfcbd89ac9e80db4873da48759540d338ecd9ffd48e6f55af667ae2678c8d08a
+  aws-sdk-lex (1.111.0) sha256=3bf5ba368d7682bbfd82d84c13070d996967ed73f7e519c48ef14aefdb5dee59
+  aws-sdk-lexmodelbuildingservice (1.123.0) sha256=3b42192918cf3aa070bedeec6f78d4cc1ce8eff3ec21290279ee1fb8358f1860
+  aws-sdk-lexmodelsv2 (1.111.0) sha256=14f557d45abe13f90c00e8f7ce748f2cd25d24df524dc786789ee67ff79eb148
+  aws-sdk-lexruntimev2 (1.86.0) sha256=caf3f07f44afbf7f2803eec3271da310c523470e783938a4a68dd6b9d83f0370
+  aws-sdk-licensemanager (1.110.0) sha256=29a05d3680ad20de6b1d070605a4f14109e6889a7f3f87d6930437c4e2b80faf
+  aws-sdk-licensemanagerlinuxsubscriptions (1.62.0) sha256=dfba577fbe7bcaec9dcc3585ec07006bcb3343211a86587b03e5e4858fcc5d50
+  aws-sdk-licensemanagerusersubscriptions (1.69.0) sha256=a55019374ab1d1d488ef44a393706760fe992fa6f030ea2f52a4fb0826fbf5c9
+  aws-sdk-lightsail (1.153.0) sha256=88493685d4d1b41e3d0ae27d702f27a536498552929ff3e6ed4c92da080783da
+  aws-sdk-locationservice (1.105.0) sha256=a3dc82227a44cfb4de274ab1cc47b43d9d3c306e6131ec7f1f894b4ed2a9a1e7
+  aws-sdk-lookoutequipment (1.82.0) sha256=c710c8bd450bdfe912db355b17986410b5007ab650146247418528a433856c96
+  aws-sdk-machinelearning (1.104.0) sha256=637fad4b24aa444769bceb03718b8db5e6960da04c2f60ba079d03fef5de8ba9
+  aws-sdk-macie2 (1.120.0) sha256=d97786a664b2468cd694134cae9ebd517586d4d2cf86eb2b16cba8a1042ee86c
+  aws-sdk-mailmanager (1.62.0) sha256=be23819542c149a633da7dfb7bf936c840d3fc29bee9c6f3a2a162cce1604a14
+  aws-sdk-mainframemodernization (1.69.0) sha256=9cef2f6e749a9dfb4949a9530e544131ba44a92845b071eb386c06a1f75d980a
+  aws-sdk-managedblockchain (1.103.0) sha256=5bcad2f3a79b4d4dcab4c1fbe3d45238fca759886d9e9308a1db893e1a077119
+  aws-sdk-managedblockchainquery (1.61.0) sha256=04dc2bb40d55eeeb70e1a50bead91b37cf21898edcde88589009dbd7218a8f67
+  aws-sdk-managedgrafana (1.81.0) sha256=6c499dcc2a7d4cb5f475282283edfd31fb6e8b2e38565d260ca60099b0b588c4
+  aws-sdk-marketplaceagreement (1.62.0) sha256=9cf6c37f9af01451928fc9d28b0446ccf4866c2d163cdd53346a0fa50610f1d5
+  aws-sdk-marketplacecatalog (1.102.0) sha256=b0fc60c25d764c0722a38dd029690bfed655279a97a1e6862c6943acbcd2253b
+  aws-sdk-marketplacecommerceanalytics (1.106.0) sha256=5b8cfcd8e06f6e4882d0919398921e611fa63532bcd11d4f8eb97139a6ee3626
+  aws-sdk-marketplacedeployment (1.53.0) sha256=8f42edfb02c8d75a0baaeeed48b1ad2ab4eab1b3e138e4b36a373fcd2c5dd2bf
+  aws-sdk-marketplacediscovery (1.24.0) sha256=f4d1c6fce424c4e7d7a954ea640b4d95df97d918edbd7de4fd32cda238469a3f
+  aws-sdk-marketplaceentitlementservice (1.104.0) sha256=9764c83b5280cf00dbdfcd30b83afab251b800984bd1456c7f38df17cdc76ec7
+  aws-sdk-marketplacemetering (1.120.0) sha256=2f6f2bca15c4e7edaeb6d88fac86cdbeaa7651ce6b7f76fb3b12481446467116
+  aws-sdk-marketplacereporting (1.39.0) sha256=2991004695e7a20426d5a32d4b7ed9e3c5738fecccc7eca1a6d2f516b68acd35
+  aws-sdk-mediaconnect (1.124.0) sha256=9d8c79447195b8d19e8910da99a3c489068608f6fc219602ce007dbe88fc0ceb
+  aws-sdk-mediaconvert (1.209.0) sha256=d32075e0076b1c8f1fe525cabf41f38478d55873be11f50070afead04d6c2ef5
+  aws-sdk-medialive (1.215.0) sha256=e2580488ed559edf832045e80166020594a4c7b1e5d6ed29e7990072ec74fd92
+  aws-sdk-mediapackage (1.121.0) sha256=fadd9d5d0d6dee74d985d0b24d401683014a064e4ea44f52241be063eb2b9245
+  aws-sdk-mediapackagev2 (1.87.0) sha256=e17259985638c3b5f350ad37d195f9ef00f96d372ba28d645903b41811a88fb3
+  aws-sdk-mediapackagevod (1.103.0) sha256=d1837beba293c50eec96cdd0f3d59165937d6fc3baa6366e97b2f40d90e84095
+  aws-sdk-mediastore (1.105.0) sha256=d0798f96e756f7fe7b417b0f80c820c4fe005ad9518bbdcde9cefd8f1eaee864
+  aws-sdk-mediastoredata (1.101.0) sha256=eaa8ade4def55cfc3ca986dfbc59a29acd60c81998576a7c833236247708f081
+  aws-sdk-mediatailor (1.145.0) sha256=ba097f0431bc5e94ba0ce907093db0dd5e0b5f2e0135e4b86067466ec5e7a8bb
+  aws-sdk-medicalimaging (1.65.0) sha256=76a14f5a84b504b4f44ee44ec788d55fbe33d9bdf18576cf232881fd4bcaba0b
+  aws-sdk-memorydb (1.80.0) sha256=6565ac6c094fa7d0fef2d8891872ec907db02349a89b4f70b20ba93c2e0d5f88
+  aws-sdk-mgn (1.92.0) sha256=0c9e0e98f1c15102bee1639df01152fa3b5b162e1eb9e993ab9c230698b44365
+  aws-sdk-migrationhub (1.105.0) sha256=d0a8508e59efac10c72b6df726595f0ada011c6a138eb8dad878f0a279644514
+  aws-sdk-migrationhubconfig (1.83.0) sha256=47684629ef921d5b069fbfb30f80bc24ada54fadd92ec53ed4b151cd76c4114d
+  aws-sdk-migrationhuborchestrator (1.63.0) sha256=18e1942c0e62a4f0841cc7a31f4c39b22c91f8d37d46fbf52973fb27eb190811
+  aws-sdk-migrationhubrefactorspaces (1.72.0) sha256=f52abf61009cda57547bf38271da60cec56fb4bedc4b834d9c0b1a355f59e355
+  aws-sdk-migrationhubstrategyrecommendations (1.71.0) sha256=307273e33a89e38edae7dc3de060df11dee45701250c86a219e756b93c80387a
+  aws-sdk-mpa (1.34.0) sha256=42c995b56f97ac10d840816e02db269df881d926495ec908acb149268240aa29
+  aws-sdk-mq (1.115.0) sha256=452f4ad8cd03e5a93bbf002f3e9b22656e774c94ac5b9d62815b16e1f45f0cea
+  aws-sdk-mturk (1.104.0) sha256=4ea8be2658a635fc771f0c7c66d3f4411352d9264d5e2a20f3e3134605c13105
+  aws-sdk-mwaa (1.95.0) sha256=8e7e24f5eacc0335a73f7499ebbead39c50b68ef8fa346d26d66114fabbaa938
+  aws-sdk-mwaaserverless (1.27.0) sha256=796e90f05fc78a7ce4c705b47ae522d6371c7ff6ef8ce57c9ddfdf55aa5c4382
+  aws-sdk-neptune (1.123.0) sha256=e20fbda00de0cb9e65f3f6e60e9707a4ba62050a9715391c5c8dd89586024d90
+  aws-sdk-neptunedata (1.61.0) sha256=03b8da409bb58931bddf54860521102a2c43bb66d74f9be43e15006befa927f4
+  aws-sdk-neptunegraph (1.70.0) sha256=ac128d33a39d510281af6b5656349ee3b34238b4cf24de5b3f36f01676fec9be
+  aws-sdk-networkfirewall (1.114.0) sha256=02192223f1812be7364c7bddbba055ac205b91e00e8c8dea12a6baf0ca28043e
+  aws-sdk-networkflowmonitor (1.43.0) sha256=0ae92481faeebeb1450ed07f7bd12f1ec2b7206aad9cd7a7dd87510fada36700
+  aws-sdk-networkmanager (1.101.0) sha256=84b2962ab9828c8fa3920049b314bb43240af3640012753206a301639d9171fd
+  aws-sdk-networkmonitor (1.53.0) sha256=0b87c07b5af890bee05db9051d6efd1b27326eb5b17ad89349d0264c484a889f
+  aws-sdk-networksecuritymanager (1.14.0) sha256=b6c8082c8aa6b3dc0fdd2278af9c0cca983d1a044bab01fa64f0f1dfa7f2f0c7
+  aws-sdk-notifications (1.40.0) sha256=b3b649c40931d2832681edee7eb1077f091652dcf962756cb6bb129e870c02f6
+  aws-sdk-notificationscontacts (1.37.0) sha256=27bef353c332e82550c8d019e29c623036b3ac389450eb4a1563807b48c5c639
+  aws-sdk-novaact (1.24.0) sha256=d062c17f52e04f995185cf4c3102bf1dd5c207de1217fb993c7f4230f638347c
+  aws-sdk-oam (1.67.0) sha256=f0420267fcda4ec31a69911a7d9b57b9da55e8e05ecf25acd3f8391dc466b01f
+  aws-sdk-observabilityadmin (1.57.0) sha256=039221c8b08a4ed6d63b93a9360d2fcd3a0989ff8da8acc9f50a30d5f1bc185c
+  aws-sdk-odb (1.46.0) sha256=b4b418199eeb26c1e642027611b3cf3f09717477cbe25994e656d83505c55302
+  aws-sdk-omics (1.96.0) sha256=8ac549f6dd37781a830d23e4f8f30a7878ff1df720184ee5077beddb8166607c
+  aws-sdk-opensearchmemory (1.2.0) sha256=35bb3d47b138ddf8eee73959e4764c7b31e2e1e61e85c51f1fd8c2019c03b0c5
+  aws-sdk-opensearchserverless (1.78.0) sha256=835d4091f41efdf4e6d508f684075031e952e3b3639d6d064f2e3ef8857ec330
+  aws-sdk-opensearchservice (1.126.0) sha256=e6afbe511992e0d2aeb978c794a63d2efd235cdffa86d8470799fd38670039a0
+  aws-sdk-organizations (1.165.0) sha256=1e9dcc7d53c7392ad883c5709474969278bd845a95e2f2ccb62f1d2102c68207
+  aws-sdk-osis (1.68.0) sha256=ed2e7da169ca4bd27fd62c4f2175d28a59884128931903128768409bc6c47329
+  aws-sdk-outposts (1.125.0) sha256=12b65e372a32ae1c30a8b77c498fd3e701d052565cf3c84796552c42e754a3de
+  aws-sdk-partnercentralaccount (1.28.0) sha256=4a9a9248d1de4495a4788b35c1b43f0ee42241811058f724a640037c623ce375
+  aws-sdk-partnercentralanalytics (1.0.0) sha256=ebe33796a5f2220ea57cf70ec985185e7edbe9293d9d23b953789fb224e16826
+  aws-sdk-partnercentralbenefits (1.24.0) sha256=a1f0da0114806aa592287482b2e5468e6dc6e3f81e7db9a3fd6cbea7254be4ed
+  aws-sdk-partnercentralchannel (1.27.0) sha256=8086771fcf7e2e66e1a15b0ccfa60a87e4a441695044270d4f8905b279f0fe4a
+  aws-sdk-partnercentralmarketing (1.1.0) sha256=bbaa10cc1a08cb90e54884b51f32941ccc711a044e009d77cd40f929dbe93218
+  aws-sdk-partnercentralrevenuemeasurement (1.17.0) sha256=c228acecf551182bb2d47be7ae5f8a87dd52e6fe26bc500ed3bfe3ee067ced22
+  aws-sdk-partnercentralselling (1.56.0) sha256=ec94bcad458ac63db20b8eefcc4d760c90744d04cf25d80a61c3e12898617e93
+  aws-sdk-paymentcryptography (1.75.0) sha256=7436ade712f5acbd34bfede907f636821902be1e7022835f8d82b7b41457a765
+  aws-sdk-paymentcryptographydata (1.72.0) sha256=a136f05d6d438fd13acdea74fd1f1e8b2aa4484ed4e399cecf0bb4a86085ef00
+  aws-sdk-payments (1.1.0) sha256=958ff04855105130eb31b7f99f161d61f2abb5b88bf3e41605776e7682a6450b
+  aws-sdk-pcaconnectorad (1.56.0) sha256=1f4a45b677b75b11fddf4c9a2829828fc2ddedd6cdb507a6281a902be161a383
+  aws-sdk-pcaconnectorscep (1.48.0) sha256=036a09f6a2403594b1e3cdf36c3b66946559f31ac6b6d8d8242ef26d3c89803b
+  aws-sdk-pcs (1.70.0) sha256=672ae2a9cd41b8fd882e067523215f56a1b767c853c628584b63a3db69c67b38
+  aws-sdk-personalize (1.116.0) sha256=35c912c8f0261dcf6a5a606d27954ae0e0943c412358253eaa55d84175852811
+  aws-sdk-personalizeevents (1.94.0) sha256=aa26da5caf7d39097ddb555afc06a0c6449990328de841e29f11256c3cd354aa
+  aws-sdk-personalizeruntime (1.101.0) sha256=c546b5173375337f79ca54779702880fd5cc193228a4c089615b0a78bb4a1dd1
+  aws-sdk-pi (1.114.0) sha256=856e2e6b48b3c1feb980902427cf3d2912f716b47f9d6417ca5e3aef0e2e2366
+  aws-sdk-pinpoint (1.140.0) sha256=85c573bf3d1ff095cea483e9ab562615e8e9ece233437afc0cb6ca5875fda00f
+  aws-sdk-pinpointemail (1.99.0) sha256=79a89961b009777b595f63bb9137f3afa5a756f49d81b10d76d481d06eb15e3a
+  aws-sdk-pinpointsmsvoice (1.95.0) sha256=43ddf3eb493b17a58ab23e13ded9aede22291af30feed58a731a3465a34ad41c
+  aws-sdk-pinpointsmsvoicev2 (1.79.0) sha256=7dfa3038d57abbc1fb3dfa99694224d812992ba223d992bb15d4b385664fe360
+  aws-sdk-pipes (1.71.0) sha256=92b62f93c290d1d6362b750814a5031bd09eea4cdf2a811545871a608135813a
+  aws-sdk-polly (1.143.0) sha256=dcfe216394f62c04cf890d5e87fb8b2678ae4e86b2c1dda502b661db186a49d9
+  aws-sdk-pricing (1.110.0) sha256=5677fad19045fde7f6d020d2b0234792eb3f0424f99fb039351867d5a79b1fc7
+  aws-sdk-pricingplanmanager (1.16.0) sha256=42bedb99c778f7a3bd025b527ea8e13a644db752618020caf213784f38d3a9ea
+  aws-sdk-prometheusservice (1.93.0) sha256=2273d4c4488061d89adc5eb3d6b9650618d13aeea629fc2b4b6d9fb7c9a22c4b
+  aws-sdk-proton (1.87.0) sha256=576e0014ad8fd42dfac0e8b07728d210ee092a573c88aa6b87471610de8280b6
+  aws-sdk-qapps (1.49.0) sha256=ae70a3aaad5bb5032a52859fa3faa3558875c586b37a2a4383b98289480e42bd
+  aws-sdk-qbusiness (1.76.0) sha256=585bbd0f6ce7d2450c1c72213c5187fecc04605f8ec4d5a3839658584a170901
+  aws-sdk-qconnect (1.79.0) sha256=6840f7e31a6d7c75ef3031662259eadfff6e79e16dc82f781fc5fa27b4d3cb87
+  aws-sdk-quicksight (1.217.0) sha256=722dfa0e1ed5fd6ae9483ef2725c12fec0c7d7121a8a45c74f813e3b3c06af57
+  aws-sdk-ram (1.106.0) sha256=9eec316db69b842d551c1f66ce1cc6a1beb64c30b0ca373eb7fa6de7b1928f15
+  aws-sdk-rds (1.340.0) sha256=29258a21071c6d0981334bece14ffe19670dbdf8ce8c12614180884096225f94
+  aws-sdk-rdsdataservice (1.105.0) sha256=70943ce64fd1a0c12d02b9005803ce887e2c733dfaa72d2243a61eade93431a1
+  aws-sdk-recyclebin (1.72.0) sha256=9663168e459cb2f5019ab5aff577df2fa77775c2f2be36c5996a36285949014d
+  aws-sdk-redshift (1.182.0) sha256=969daf0e4fb559cb7f7156404a9e57bb0653c2928b674c6491832a5da09bb48c
+  aws-sdk-redshiftdataapiservice (1.94.0) sha256=9a9277f53df941a3704a1318378347cd5032250f5a50bfadd2882e9dfddba497
+  aws-sdk-redshiftserverless (1.90.0) sha256=67985fbe0dee3d36ff908fac9b67c4dbf5cc3028203370c1e111dfa49f7abcc1
+  aws-sdk-rekognition (1.150.0) sha256=6ad534ad5aa3a298e8b1dd0db7dbf3eebc502a865888e803fef1e69ba961e585
+  aws-sdk-repostspace (1.54.0) sha256=1b4f11af5ae211897325e08109278d3d32081be57469884c7972b4d483df224c
+  aws-sdk-resiliencehub (1.83.0) sha256=aff3eb0cafbc3e248b8aee10eba0e22d9044bb9055967c30616e85672ff1b626
+  aws-sdk-resiliencehubv2 (1.21.0) sha256=4af98bba691167ab71363f6713aa4383289dbac710b062bb0310a6d966e3c26b
+  aws-sdk-resourceexplorer2 (1.69.0) sha256=4f0309e514bde196126e6093bca0f3fc5fb46ddb8d7026048cd3d4ec3635951c
+  aws-sdk-resourcegroups (1.115.0) sha256=6cd26a277e07622101cfa1e28350840058f54d1d19b7cbc37e8fd4c7166a2790
+  aws-sdk-resourcegroupstaggingapi (1.114.0) sha256=30c347ffdd6af6d895ad17d7188a765b716d69a493e51b044983f9285358647e
+  aws-sdk-resources (3.288.0) sha256=f5fa1114126ec32df54a19489ee98831d8446df83845a8aa4ea7f7e40704548e
+  aws-sdk-rolesanywhere (1.72.0) sha256=7be04c08334488696934ac8ed76173bda7aa425cd638903cc21242e6bdfad931
+  aws-sdk-route53 (1.155.0) sha256=70468cc05e88b926fc991c9d8acaf6b870d8c3684314c7dd3b26a781067c1083
+  aws-sdk-route53domains (1.115.0) sha256=4381f026afcd2a3881cd347ddd9650bc3efc635853d073b43def9e191e75f530
+  aws-sdk-route53globalresolver (1.28.0) sha256=b99affa18c7a1064ef571002bb9ab0c60b14f38a228af32f284cf2e53a337678
+  aws-sdk-route53profiles (1.52.0) sha256=55b687e478fca4999d56bcd541814dc774b4d098474f5128564fb2e6750bff87
+  aws-sdk-route53recoverycluster (1.75.0) sha256=1ebfffe311c6c3f2081f654d446648e7df9b049ad823ee86e81c070685e44f50
+  aws-sdk-route53recoverycontrolconfig (1.75.0) sha256=13fc371e49efa389a6221f1c33c7b37286cbb229b01c2d57ce427ee9aa73f129
+  aws-sdk-route53recoveryreadiness (1.73.0) sha256=a3d3ea6c0d1806262f04dc4ab635445ff5f60b3093a320484d2cb6be66123fa8
+  aws-sdk-route53resolver (1.119.0) sha256=86d10387d26b551878108d3294bed52fd11ebbf593523693629548ce6c100919
+  aws-sdk-rtbfabric (1.33.0) sha256=be2a640a69f2cc3af0b742d606763a245b35a97f6a5fd501af649f0f4c36a2f6
+  aws-sdk-s3 (1.247.0) sha256=51c9b7825e81304ebdd2eb0f451fec9e86d368893126884e5f847e216fb0e3c4
+  aws-sdk-s3control (1.152.0) sha256=331ca7f74a2955b6d1033e600239b209c3e5d8fbbe1a8195875867f7b7181b4a
+  aws-sdk-s3files (1.21.0) sha256=99c150bcfbab040e7147d44dc5cd3f0dec93ddb1941d146b14c3239205de9dd1
+  aws-sdk-s3outposts (1.79.0) sha256=4b0a9d1b36da2fd624534fc389ab16421390431ffabd9749d33ff9b52ab2da4b
+  aws-sdk-s3tables (1.50.0) sha256=d9c8476b4e16226fe40deded9659d687c773c388348551bc33fa52a9c940fb1f
+  aws-sdk-s3vectors (1.36.0) sha256=5ef727fd06bafe7a6ed006ec640d15ca663bc4f68273fad1f63f735f0ec6d67f
+  aws-sdk-sagemaker (1.421.0) sha256=1d96f8b43ed6c4faca376fa1581f3d6a6f73752d850aedafcf1470753c34b597
+  aws-sdk-sagemakeredgemanager (1.76.0) sha256=faab5b23387fe137acb3a0265cdc02dad3e46ac8b368c74670127ce7347dcd41
+  aws-sdk-sagemakerfeaturestoreruntime (1.83.0) sha256=086b1eebbaa629816665fbbfe482a855e1dd68528cf96714d476b7bad82ecd24
+  aws-sdk-sagemakergatewayruntime (1.1.0) sha256=f136640ea80a5b7230fe85826619113d3da65eb7e72469ee8152728562bd16d6
+  aws-sdk-sagemakergeospatial (1.63.0) sha256=4d376819c7ebca9d992417628f9f6d723c12ce820527441d29f160e501d511c8
+  aws-sdk-sagemakerinferencerouterruntime (1.2.0) sha256=014d1a1a7ec242c27180f0447ddd571a917e86519ef2e24b3b25caf1f236281a
+  aws-sdk-sagemakerjobruntime (1.16.0) sha256=5b68e8cc3c01843efdcb24e79ae1427ada7c5d91a9e9f676c3a3d1dabce6c7c1
+  aws-sdk-sagemakermetrics (1.64.0) sha256=08c7788b3f602d6e067a83c4a99034c75baf55d9ebceef4a299a3d9aea185b43
+  aws-sdk-sagemakerruntime (1.117.0) sha256=aa09de0b047c2f44693724198ca23e55d14c6c009805fe2b877c99a3b84f8bc8
+  aws-sdk-sagemakerruntimehttp2 (1.23.0) sha256=8f988300e14383b939e040b636ac76f06edc50649e9eb028bf3a44ed809a9c91
+  aws-sdk-sagemakertrainingsessionruntime (1.13.0) sha256=dc9e989524bb2abb32b9b9e508bc77096c2850a6afc9955ade46bcae6e2fea9d
+  aws-sdk-savingsplans (1.95.0) sha256=fc4860d5e79a3b3962599a8d67d9bd8de973250e8b1d621d4a13888501e0f062
+  aws-sdk-scheduler (1.65.0) sha256=3af1575fd5587001345772d7fb0f19da80a7a68679f996a99985f6cd7e983b54
+  aws-sdk-schemas (1.85.0) sha256=3660322dd45658b56a3740db978e2b31dbd86d2c354426d8780aa14f3a6bb0eb
+  aws-sdk-secretsmanager (1.150.0) sha256=8f5fadd05f40822acac9adc6ed2b7554a38c71497ca3f8ae57da0829ac811333
+  aws-sdk-securityagent (1.39.0) sha256=9b54efdec4ff9d672e11bc07eb6800d12bdeff86338a7549e86aaac0a1b1d837
+  aws-sdk-securityhub (1.183.0) sha256=ffef3f6e3c3d0fbbb2a1127e7e6d9f10f642b938679d01fb3b183a99caade428
+  aws-sdk-securityir (1.42.0) sha256=6f9fb5d579f5d28e52018732726e1472530cc975f39ef9938a3ef54977dba729
+  aws-sdk-securitylake (1.72.0) sha256=5f4ad84d226545c16aca93861f092857bb27af5fcf970e3213432ed6259e6549
+  aws-sdk-serverlessapplicationrepository (1.108.0) sha256=d1cef837e1fb8d8af0d3be880a581c555efd367eb421c6a5cf31107d839b3997
+  aws-sdk-servicecatalog (1.147.0) sha256=a17ac89a9fdae4b0dafb527745d115fb7b8b911f24aa450258e73cc93afc9ebf
+  aws-sdk-servicediscovery (1.119.0) sha256=db1c7bb5e4b788ff644dfd8e352c4f850751cd1e29bf30646d11e637568774d1
+  aws-sdk-servicequotas (1.91.0) sha256=31c8ebff516308beca63c1a5bc89c8ad4fa2b467672ab88a4b10e472f5f01f12
+  aws-sdk-ses (1.117.0) sha256=4a4f117fec79868d2e79c04c0d3c18e35fb1cdaca97564cdc77419fbb1262140
+  aws-sdk-sesv2 (1.125.0) sha256=bb2cb373ae2e073e1bcfd6a8d70288a9cd92741fd306075e2b882b5770de5ca6
+  aws-sdk-shield (1.114.0) sha256=9dee719b4396077307ea53c3f07d279935c1f146f090166c2bd0daefbab1c9e7
+  aws-sdk-signer (1.102.0) sha256=d881b5b2c9256a643f030901e695e97b2162bfdbe8db6573e26f3795866f3a12
+  aws-sdk-signerdata (1.20.0) sha256=698c869caf3a7da90c208e8ae960a20b9e8f09a19caaf88e189975f1c66100e2
+  aws-sdk-simpledb (1.94.0) sha256=410feb2f34a99fb9a5c33d99ec0769ed1180962ef9fd5be14891ba9c241bf52a
+  aws-sdk-simpledbv2 (1.20.0) sha256=57387b56bd4c15f8c849a705f6227e5ae96b57bb5476216224caad20573306f8
+  aws-sdk-snowball (1.120.0) sha256=2fe7aeb974746debf8c35a91a8ef59b3d3923ec01ef00eca3d48324ec6fd58b0
+  aws-sdk-snowdevicemanagement (1.69.0) sha256=79c8deab74c73caa950582c87367b136fcc6308f7ae2db6c53d1f108a2eff0d5
+  aws-sdk-sns (1.134.0) sha256=82c0f1e39c97d8ef3697d213f20c81f12fa4b94bc57289a3aa7b9a805e3fc0c1
+  aws-sdk-socialmessaging (1.46.0) sha256=a57f0fd184686597a48c0ce2b589e9a9f85694a6f29c31f22f922d559e3d3fdb
+  aws-sdk-sqs (1.132.0) sha256=a16f4a11e04d9246a5b6c7856bc1cf88cca2eb55b80c82cd70f9cadd91516a5a
+  aws-sdk-ssm (1.238.0) sha256=62ddfa77c57025cfdf8e1c890031bcaf14ccef58d11bb9f20d1ae6b66fa273e6
+  aws-sdk-ssmcontacts (1.79.0) sha256=4c56cfcd1a4cf831bf5b80e38898bf7ed5f218824fe33257f93299fd743ad85b
+  aws-sdk-ssmguiconnect (1.35.0) sha256=fbd2d82fc6fce34e7287bcddf3ba278504641303ff68b5616d40d1f39e1a5a65
+  aws-sdk-ssmincidents (1.84.0) sha256=386c2b3a95e8e913a00f65f7c35898e1e3582f25df489a894bd4ae1b08aefc23
+  aws-sdk-ssmquicksetup (1.47.0) sha256=fe50d4dc48ae2b8ede10b0455a254020110e2939e4ac61ae4193bd4ce5010af5
+  aws-sdk-ssmsap (1.71.0) sha256=86802f0d35b69a684e6603ec26858069be6c29aa19f559456f7ae85a76562fcd
+  aws-sdk-ssoadmin (1.95.0) sha256=4d6abd9b53efbee9f1f356936d57bc113513685da6d693e358eec1c9d04341a7
+  aws-sdk-states (1.126.0) sha256=084240d17572e184a11a7600670a9f15d07504f6fb21670b71a0e0f6fb14e839
+  aws-sdk-storagegateway (1.144.0) sha256=444e09f2944848fdef324fa87efb77f322f2cd82303b44094471aee6c2a80605
+  aws-sdk-supplychain (1.58.0) sha256=928073d9d8d8ff238aa3457a3d1c0f44a4b1605a67dd11a8a044fcc596bc4412
+  aws-sdk-support (1.110.0) sha256=4c162833a5805707229bc9f9719e6eaebbcfcc0788dd71585383e35658968c82
+  aws-sdk-supportapp (1.64.0) sha256=f4ffd5668da48d3840d89d6a92a9c9da6255e0bc08da19babb69966fd4ccbfd1
+  aws-sdk-supportauthz (1.16.0) sha256=b8e2b5da5b0b932a6fcac3ac6cba5920ef008cb49ad5f7ccc7ed264248b1983f
+  aws-sdk-sustainability (1.20.0) sha256=bef3ca5b6544300aed7f7c4b7d5c68fcbb0547513e1bc8aa3e240cc8b481dd72
+  aws-sdk-swf (1.104.0) sha256=9693fe6cf0b5946cd39f7071a6d96572e5433ef306188826a236078015aa2381
+  aws-sdk-synthetics (1.102.0) sha256=3f484f3fa262d96882082da0d1802911abcdf26b4f770d1bb8905020034a7af1
+  aws-sdk-taxsettings (1.61.0) sha256=15a99c7af848936f5fd5062a0da9a9245d484726326efa46750017607a7e653b
+  aws-sdk-textract (1.111.0) sha256=8aa4b145b035131e1d696367ee6648f393e43af1b717151b1cbdc9b2d3ae5aa2
+  aws-sdk-timestreaminfluxdb (1.63.0) sha256=f617b17260a0ee3c16757ca81d07f8a5dcd5968da00f5098debfe60ab9001146
+  aws-sdk-timestreamquery (1.86.0) sha256=5c81f3bd9c27bf2ec56a7298dc23d7046f28cfa8c4ae2c2410b73038ed65af01
+  aws-sdk-timestreamwrite (1.81.0) sha256=05505f4766b75721876ffe9f1a6da610c3edc5483839788d1e1d3503a4bed53b
+  aws-sdk-transcribeservice (1.160.0) sha256=17719b4967fd1a4c01ddde6ead0bd0f26d6f4b05168fd671b8c98d092ed9cd91
+  aws-sdk-transcribestreamingservice (1.120.0) sha256=c1590dfdb73ee0c9f4b9666a8fc2acc2b6e4a89f1b3ef487a812067858ad68df
+  aws-sdk-transfer (1.162.0) sha256=8d6f9b06d14ca954652cdc79cd46efb902c80e3453aae8c0e8ec520b19f23ce5
+  aws-sdk-translate (1.115.0) sha256=773c5eaa4198e636b62905428feb6ba11fb4e5c190fdc2c12a3c947ec104a1a2
+  aws-sdk-trustedadvisor (1.57.0) sha256=df8cfc561e21dc9076e992a456cdc6a8c52918f10922a419a35beb611ee97674
+  aws-sdk-uxc (1.19.0) sha256=e9ac69181d31751ebfbbee2678776dd074416194d2f896071bc27b0e8456eeb1
+  aws-sdk-verifiedpermissions (1.83.0) sha256=5b6bd49b3ebeb8eba87f7b4d57a2fd7157e0dc120c951287f5fb5602351c422c
+  aws-sdk-voiceid (1.75.0) sha256=69f9bc8fb0e8031b4ebea2ecbfbd1510445248d9f8abe6682a8bfe303dfde970
+  aws-sdk-vpclattice (1.70.0) sha256=5c2957e679671353607b7dd67467cb0aa722a3ac746d0063df8c30fe8a582bfb
+  aws-sdk-waf (1.111.0) sha256=3623f3011b7c876af8024657f429ecdad24717eb7e4a82a5923c52f97c684a35
+  aws-sdk-wafregional (1.112.0) sha256=61b6cff5662586c5ec8ece1d26cf670a23abeb2a9c44562660ca7479566067e1
+  aws-sdk-wafv2 (1.156.0) sha256=0da5d3f03561331d5e1984b0e8bb4f7086eeed284d68c68e798773c8a3effb60
+  aws-sdk-wellarchitected (1.88.0) sha256=8b55dabd0957f9f06d756515fbbbb1e0905421553e726fdf64c057c2752f3f5a
+  aws-sdk-wickr (1.26.0) sha256=e771dbd3b8102dacaadfc46b9dce33c76630fed888a93fe8e8558f0a3f11998e
+  aws-sdk-workdocs (1.107.0) sha256=0b74d1478205a12486b0904341e034ce1a6a7894ed3c5272f116d4fe2e3b7f59
+  aws-sdk-workmail (1.116.0) sha256=efd2e28def9c97c59e7c430e0a669a2d27d3e4ae30f676d1d6a31e792d95564f
+  aws-sdk-workmailmessageflow (1.84.0) sha256=3e9ec24613574046f759f3dd56893a8b5c713db5df431159ba727428c4512dc4
+  aws-sdk-workspaces (1.182.0) sha256=d2ab7390bf87b83bbf9eeaf556c2be572520195967931f44c99263bcb7913146
+  aws-sdk-workspacesinstances (1.35.0) sha256=cb5a46dad1d3b55f9b4637ec14c4efe263af47fe7ba04707a20affdfbd796676
+  aws-sdk-workspacesthinclient (1.62.0) sha256=b5cd1a66a6738603384ed6fa4bdfa9470c42e6adf6557da29219dfba29f37a0e
+  aws-sdk-workspacesweb (1.81.0) sha256=f6067d97e1a8ed9080e3f52131c1a57d06e913b435125f71a8d5ca140266f443
+  aws-sdk-xray (1.117.0) sha256=d4440efc7796d58d83d023cd529f317f787faada5e94ac3eb0cf3078bdfd64d9
+  aws-sigv2 (1.3.1) sha256=dd7b72e867d611a0da310ebd8bee2071c6c9d4cc70f7e3d2526d1c1fa24c9410
+  aws-sigv4 (1.12.1) sha256=6973ff95cb0fd0dc58ba26e90e9510a2219525d07620c8babeb70ef831826c00
+  base64 (0.3.0) sha256=27337aeabad6ffae05c265c450490628ef3ebd4b67be58257393227588f5a97b
+  benchmark (0.5.0) sha256=465df122341aedcb81a2a24b4d3bd19b6c67c1530713fd533f3ff034e419236c
+  benchmark-ips (2.15.1) sha256=07a1a9f3c6105ecaf68c174fc3fbcddd71a0e9ada6236ae03093a0dcfd812d59
+  benchmark-memory (0.1.2) sha256=aa7bfe6776174d0ddefe6fb39945d88fff6d76eac165690188391d9acd441c87
+  bigdecimal (4.1.3) sha256=61ebe1e5e559bdc3cc6f2c0ee7f427321fc838f59611c294356eb04d6e21cf66
+  bundler (4.0.19) sha256=b48056e4c77fb3853cc47775b5447ede44aaa4f53c32f168014ab4fe86587d47
+  byebug (13.0.0) sha256=d2263efe751941ca520fa29744b71972d39cbc41839496706f5d9b22e92ae05d
+  cgi (0.5.2) sha256=61ca30298171190fd4fa0d8018e57ada456eae9b7a2b78526debf7f0a0e6f8bb
+  climate_control (1.2.0) sha256=36b21896193fa8c8536fa1cd843a07cf8ddbd03aaba43665e26c53ec1bd70aa5
+  coderay (1.1.3) sha256=dc530018a4684512f8f38143cd2a096c9f02a1fc2459edcfe534787a7fc77d4b
+  concurrent-ruby (1.3.8) sha256=b2f1be836e968ccc78ccfce277ea79c72a88633f22306782c16ff23fb415d1e1
+  crack (1.0.1) sha256=ff4a10390cd31d66440b7524eb1841874db86201d5b70032028553130b6d4c7e
+  datadog (2.50.0.dev)
+  datadog-ruby_core_source (3.5.6) sha256=07d8909b9314af709da80966cf7e160da19ca1c396a8f45d175615f675a89569
+  diff-lcs (1.6.2) sha256=9ae0d2cba7d4df3075fe8cd8602a8604993efc0dfa934cff568969efb1909962
+  docile (1.4.1) sha256=96159be799bfa73cdb721b840e9802126e4e03dfc26863db73647204c727f21e
+  dogstatsd-ruby (5.7.1) sha256=d2e211f9635d6bbe773e152e00fd4cb9f165d26e10356dbef8f917f7a9e5d58c
+  erb (6.0.7) sha256=c5ca6dc25b0ef974a44dc8f59fe847577122483b1968a38dec305c60bf91ee92
+  ffi (1.17.4) sha256=bcd1642e06f0d16fc9e09ac6d49c3a7298b9789bcb58127302f934e437d60acf
+  fiddle (1.1.8) sha256=7fa8ee3627271497f3add5503acdbc3f40b32f610fc1cf49634f083ef3f32eee
+  google-protobuf (3.25.8) sha256=102c8500502e224a5daa7447bdd2c458a25a6c7b0bf5d8496a559ada131952b7
+  hashdiff (1.3.0) sha256=0b6724b8f3fef3961acc09489b175698ce0b7fd22c9cc5aa559d280cc6b65649
+  io-console (0.9.5) sha256=83dd9bbf4c4680416629245b39cd4212eb5f4d9a4ea91804870c1f6b846414d5
+  jmespath (1.6.2) sha256=238d774a58723d6c090494c8879b5e9918c19485f7e840f2c1c7532cf84ebcb1
+  json-schema (6.2.1) sha256=c0bf6113d772348bfd159fb096950beeb1e1e25aaeea50b676bd45191d8dbdf3
+  libdatadog (51.0.1.0.0) sha256=f64119c55fd73c968696121cb3ab4158fe4c3ec92f4f6da16f71758fab600731
+  libdatadog (51.0.1.0.0-x86_64-linux) sha256=84077c6f70b810b605373775a9b3fc61ca4d6f92a24431a4f58daaaa6e799786
+  libddwaf (2.0.1.0.1) sha256=4d6f1a831df44b0df0948b40fff668efb871a34f59101a16f2b1d271adf6add6
+  libddwaf (2.0.1.0.1-x86_64-linux) sha256=0d2813b88675f4fc7942e95a1ab4c63063f22b64647537f2285daa1a2dbb8543
+  logger (1.7.0) sha256=196edec7cc44b66cfb40f9755ce11b392f21f7967696af15d274dde7edff0203
+  memory_profiler (0.9.14) sha256=de558cf6525d8d56d2c0ea465b1664517fbe45560f892dc7a898d3b8c2863b12
+  method_source (1.1.0) sha256=181301c9c45b731b4769bc81e8860e72f9161ad7d66dd99103c9ab84f560f5c5
+  msgpack (1.8.7) sha256=dfefec761b5f9047e6e8d95d2c7f8af4b3725d984a01942adc533aa819a2df33
+  mutex_m (0.3.0) sha256=cfcb04ac16b69c4813777022fdceda24e9f798e48092a2b817eb4c0a782b0751
+  os (1.1.4) sha256=57816d6a334e7bd6aed048f4b0308226c5fb027433b67d90a9ab435f35108d3f
+  ostruct (0.6.3) sha256=95a2ed4a4bd1d190784e666b47b2d3f078e4a9efda2fccf18f84ddc6538ed912
+  pry (0.16.1) sha256=d92d82c86e7f2dc34beec6d2892d5cf5ea517eea22eed3ceabb38ee62a98accc
+  public_suffix (7.1.0) sha256=065ce917c650e71ed3b79f29f950cc64bcec8bf360baf664e0d850a8f3d79db9
+  rake (13.4.2) sha256=cb825b2bd5f1f8e91ca37bddb4b9aaf345551b4731da62949be002fa89283701
+  rake-compiler (1.3.3) sha256=8ed1a2cebd91ef02f2fd8285f85009d5b066ba219a1c03c5739c428ee84ceff9
+  reline (0.7.0) sha256=5b012d8e55dbf9d450f12bde2cf7d15ff546ae80b3f8f3b30e570d431815583d
+  rexml (3.4.5) sha256=65533089925a7cdfd416ba865d44f5bb1d13e106a3d7f2551de678e7bcd3be24
+  rspec (3.13.2) sha256=206284a08ad798e61f86d7ca3e376718d52c0bc944626b2349266f239f820587
+  rspec-collection_matchers (1.2.1) sha256=ff7626d2bbf16ac237fbb46439694c78b7d9c6dc49c4b216df437968133b56a2
+  rspec-core (3.13.7) sha256=c64ff16d9788119805cbc6a3f4b6d87cc22417c2d25976a3330de136896b5469
+  rspec-expectations (3.13.6) sha256=bf538ca6d367ff5b0d85a87fdb5c0c6038f2cd1308a0eeba07476caa02d22f35
+  rspec-mocks (3.13.9) sha256=ea5c7ff3054a6098ca6039aacef80aec69d5a8a3ef80be8fc88337359b672a30
+  rspec-support (3.13.8) sha256=e4160030309b7e3e9d9863dfe720a35dfcc577162f5402cd68fc8c5258a0ffd6
+  rspec-wait (0.0.10) sha256=092d2ec9fa6bf4afa2119647024c78bc13ef658fe660c9e1e04ad1bf52d1f4b2
+  rspec_junit_formatter (0.8.0) sha256=2c505d4a79713d298bc8361532cc3eb3427d9279ffe3f8ceeeeeb72ffc279a20
+  shoryuken (7.0.4) sha256=576fcf514d7776fa930108efa04f69c3b5c596d5223dfc54ebe8ee852c228c25
+  simplecov (0.22.0) sha256=fe2622c7834ff23b98066bb0a854284b2729a569ac659f82621fc22ef36213a5
+  simplecov-html (0.13.2) sha256=bd0b8e54e7c2d7685927e8d6286466359b6f16b18cb0df47b508e8d73c777246
+  simplecov_json_formatter (0.1.4) sha256=529418fbe8de1713ac2b2d612aa3daa56d316975d307244399fa4838c601b428
+  thor (1.5.0) sha256=e3a9e55fe857e44859ce104a84675ab6e8cd59c650a49106a05f55f136425e73
+  warning (1.6.0) sha256=a49cdfae19fb77d19afff2efbe45f8ab759e9cd25b4e4ce2c79dbaf46bdb6c9e
+  webmock (4.4.0) sha256=69d50c320368c5751ac1985a5f7aaa2466bada0b94fe8f5c3b034868782ae642
+  webrick (1.9.2) sha256=beb4a15fc474defed24a3bda4ffd88a490d517c9e4e6118c3edce59e45864131
+  zeitwerk (2.8.3) sha256=2c85125a8467ce069e20123d1e709a08955c9d29c118c25b46b7b7fafdbb92e5
+  zstd-ruby (2.0.10) sha256=b5f9410ccfad78ae25c3a5d7dfe16234d2bde8841fc79d8166773fd0a4028f9d
+
+BUNDLED WITH
+  4.0.19
