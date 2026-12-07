@@ -42,14 +42,24 @@ jobs:
           ruby-version: "4.0.1"
           bundler-cache: true
 
-      # Validate the dispatched version before writing anything. The senders'
-      # publish jobs already await the release (rubygems/release-gem runs
-      # rubygems-await), so the short timeout is a backstop, not a propagation wait.
+      # Validate the dispatched version is published before writing anything.
+      # The sending repos' publish jobs already await propagation, so this
+      # short poll is a backstop. It queries the compact index info endpoint,
+      # which is what the lockfile regeneration on the opened PR resolves
+      # against.
       - name: Await ${{ env.GEM }} release on rubygems.org
-        # zizmor: ignore[adhoc-packages] pinned tool install for validating a release, not an app dependency
         run: |
-          gem install rubygems-await --version 0.5.4 --no-document
-          gem exec rubygems-await "${GEM}:${VERSION}" --timeout 60
+          info_url="https://index.rubygems.org/info/${GEM}"
+          deadline=$(( SECONDS + 60 ))
+          until curl -fsSL --retry 5 --retry-delay 2 "$info_url" \
+            | awk -v version="$VERSION" '$1 == version { found = 1 } END { exit found ? 0 : 1 }'; do
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "::error::${GEM} ${VERSION} is not available on rubygems.org after 60s"
+              exit 1
+            fi
+            sleep 2
+          done
+          echo "${GEM} ${VERSION} is available on rubygems.org"
 
       - name: Pin ${{ env.GEM }}
         run: bundle exec rake "dependency:${GEM}:pin[$VERSION]"
