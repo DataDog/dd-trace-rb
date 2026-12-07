@@ -41,6 +41,9 @@ namespace :github do
 
   desc "Run one batch end to end and record the run's durations"
   task :run_batch do
-    TestBatching::Runner.run(JSON.parse(ENV["BATCHED_TASKS"] || {}))
+    TestBatching::Runner.run(
+      JSON.parse(ENV["BATCHED_TASKS"] || {}),
+      continue_on_failure: ENV["CI_TEST_CONTINUE_ON_FAILURE"] == "true",
+    )
   end
 end

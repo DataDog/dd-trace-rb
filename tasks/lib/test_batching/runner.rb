@@ -15,9 +15,10 @@ module TestBatching
     # The write happens even when a task fails: the durations completed
     # before the failure survive for the weights to aggregate, and the
     # upload step publishes them on any outcome.
-    def run(tasks)
+    def run(tasks, continue_on_failure: false)
       rng = Random.new(ENV["CI_TEST_SEED"].to_i)
       run_timings = RunTimings.new(ruby_version: RUBY_VERSION[0..2], timings: [])
+      failures = []
 
       durations = tasks.map { |hash| Task.from_h(hash) }.map do |task|
         build_seconds = install(task)
@@ -31,9 +32,17 @@ module TestBatching
         )
 
         [task.name, junit_seconds]
-      end
+      rescue RuntimeError => e
+        raise unless continue_on_failure
+
+        name = task.group.empty? ? task.name : "#{task.name} (#{task.group})"
+        failures << name
+        warn "#{name} failed: #{e.message}"
+        nil
+      end.compact
 
       report_task_durations(durations)
+      raise "Failed test tasks: #{failures.join(", ")}" unless failures.empty?
     ensure
       run_timings.write unless run_timings.nil? || run_timings.timings.empty?
     end

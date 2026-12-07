@@ -66,9 +66,37 @@ RSpec.describe TestBatching::Runner do
     end
     allow(described_class).to receive(:sleep)
 
-    expect { described_class.run([task_json("main"), task_json("contrib")]) }.to raise_error(RuntimeError)
+    expect { described_class.run([task_json("main"), task_json("contrib"), task_json("later")]) }.to raise_error(RuntimeError)
 
     expect(written_run.timings.map { |entry| entry.fetch("task") }).to eq(["main"])
     expect(written_run.timings.map { |entry| entry["test_seconds"] }).to eq([10.0])
+  end
+
+  it "collects install and spec failures, runs later tasks, and still fails the batch when requested" do
+    allow(described_class).to receive(:install) do |task|
+      raise "Bundle failed" if task.name == "install_failure"
+
+      10.0
+    end
+    allow(described_class).to receive(:execute) do |task, _rng|
+      raise "RSpec failed" if task.name == "spec_failure"
+
+      [10.0, 0.0]
+    end
+    allow(described_class).to receive(:warn)
+    expect(described_class).not_to receive(:execute).with(have_attributes(name: "install_failure"), anything)
+
+    tasks = %w[main install_failure spec_failure later].map { |name| task_json(name) }
+    expect { described_class.run(tasks, continue_on_failure: true) }
+      .to raise_error(RuntimeError, "Failed test tasks: install_failure, spec_failure")
+
+    expect(written_run.timings.map { |entry| entry.fetch("task") }).to eq(["main", "later"])
+  end
+
+  it "succeeds when continuation is enabled and every task passes" do
+    allow(described_class).to receive(:run_command)
+
+    expect { described_class.run([task_json("main")], continue_on_failure: true) }.not_to raise_error
+    expect(written_run.timings.map { |entry| entry.fetch("task") }).to eq(["main"])
   end
 end

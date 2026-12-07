@@ -143,6 +143,7 @@ jobs:
     timeout-minutes: 30
     env:
       BATCHED_TASKS: "${{ toJSON(matrix.tasks) }}"
+      CI_TEST_CONTINUE_ON_FAILURE: ${{ inputs.version == '4.1' && 'true' || 'false' }}
     strategy:
       fail-fast: false
       matrix:
@@ -236,6 +237,7 @@ jobs:
     timeout-minutes: 30
     env:
       BATCHED_TASKS: "${{ toJSON(matrix.tasks) }}"
+      CI_TEST_CONTINUE_ON_FAILURE: ${{ inputs.version == '4.1' && 'true' || 'false' }}
     strategy:
       fail-fast: false
       matrix:
