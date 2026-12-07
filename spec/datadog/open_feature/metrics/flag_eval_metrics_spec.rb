@@ -166,7 +166,7 @@ RSpec.describe Datadog::OpenFeature::Metrics::FlagEvalMetrics do
           end
 
           OpenTelemetry::Context.with_current(active_context) do
-            metrics.record("flag", variant: "on", reason: "STATIC", suppress_context: true)
+            metrics.record("flag", variant: "on", reason: "STATIC", without_trace_context: true)
             expect(OpenTelemetry::Context.value(context_key)).to eq("active")
           end
         end
@@ -186,7 +186,7 @@ RSpec.describe Datadog::OpenFeature::Metrics::FlagEvalMetrics do
           allow(telemetry).to receive(:report)
 
           OpenTelemetry::Context.with_current(active_context) do
-            metrics.record("flag", variant: "on", reason: "STATIC", suppress_context: true)
+            metrics.record("flag", variant: "on", reason: "STATIC", without_trace_context: true)
             expect(OpenTelemetry::Context.value(context_key)).to eq("active")
           end
         end
@@ -219,7 +219,7 @@ RSpec.describe Datadog::OpenFeature::Metrics::FlagEvalMetrics do
               metrics.instance_variable_set(:@counter, counter)
 
               Datadog::Tracing.trace("flag-evaluation") do |span, trace|
-                metrics.record("flag", variant: "on", reason: "STATIC", suppress_context: true)
+                metrics.record("flag", variant: "on", reason: "STATIC", without_trace_context: true)
                 raise "active trace was not restored" unless Datadog::Tracing.active_trace.equal?(trace)
                 raise "active span was not restored" unless Datadog::Tracing.active_span.equal?(span)
               end

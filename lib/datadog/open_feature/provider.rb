@@ -255,7 +255,7 @@ module Datadog
         evp_hook = component&.flag_eval_evp_hook
         if @enable_evaluation_telemetry_opt_out_parameter
           if metrics_hook
-            metrics_hook = Hooks::EvaluationTelemetryOptOutHook.new(metrics_hook, record_without_context: true)
+            metrics_hook = Hooks::EvaluationTelemetryOptOutHook.new(metrics_hook, record_without_trace_context: true)
           end
           evp_hook = Hooks::EvaluationTelemetryOptOutHook.new(evp_hook) if evp_hook
         end
@@ -584,7 +584,7 @@ module Datadog
           capture_dependency_telemetry do
             metrics_hook = component.flag_eval_metrics_hook
             if opted_out
-              metrics_hook&.capture(key, evaluation_details, suppress_context: true)
+              metrics_hook&.capture(key, evaluation_details, without_trace_context: true)
             else
               metrics_hook&.capture(key, evaluation_details)
             end

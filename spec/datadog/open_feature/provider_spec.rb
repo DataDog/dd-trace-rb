@@ -1588,7 +1588,7 @@ RSpec.describe Datadog::OpenFeature::Provider, "prerequisite observations" do
 
       expect(evp_hook).not_to have_received(:capture)
       expect(metrics_hook).to have_received(:capture)
-        .with("parent", kind_of(OpenFeature::SDK::EvaluationDetails), suppress_context: true)
+        .with("parent", kind_of(OpenFeature::SDK::EvaluationDetails), without_trace_context: true)
     end
 
     it "preserves prerequisite errors in the context-free metric" do
@@ -1599,10 +1599,30 @@ RSpec.describe Datadog::OpenFeature::Provider, "prerequisite observations" do
 
       record
 
-      expect(metrics_hook).to have_received(:capture) do |_key, details, suppress_context:|
+      expect(metrics_hook).to have_received(:capture) do |_key, details, without_trace_context:|
         expect(details.error_code).to eq("FLAG_NOT_FOUND")
         expect(details.reason).to eq("ERROR")
-        expect(suppress_context).to be(true)
+        expect(without_trace_context).to be(true)
+      end
+    end
+  end
+
+  [[true, false], [true, nil], [false, true]].each do |parameter_enabled, opt_out_value|
+    context "with opt-out parameter #{parameter_enabled} and subject value #{opt_out_value.inspect}" do
+      let(:provider) { described_class.new(enable_evaluation_telemetry_opt_out_parameter: parameter_enabled) }
+      let(:evaluation_context) do
+        OpenFeature::SDK::EvaluationContext.new(
+          targeting_key: "subject", dd_evaluation_telemetry_opt_out: opt_out_value,
+        )
+      end
+
+      it "records prerequisite events and metrics with the caller context" do
+        record
+
+        expect(evp_hook).to have_received(:capture)
+          .with("parent", evaluation_context, kind_of(OpenFeature::SDK::EvaluationDetails)).once
+        expect(metrics_hook).to have_received(:capture)
+          .with("parent", kind_of(OpenFeature::SDK::EvaluationDetails)).once
       end
     end
   end

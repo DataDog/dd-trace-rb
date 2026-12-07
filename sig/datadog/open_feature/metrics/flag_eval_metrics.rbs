@@ -32,7 +32,7 @@ module Datadog
           reason: String?,
           ?error_code: String?,
           ?allocation_key: String?,
-          ?suppress_context: bool
+          ?without_trace_context: bool
         ) -> void
 
         private

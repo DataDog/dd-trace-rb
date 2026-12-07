@@ -1,6 +1,6 @@
 {
-  "type": "Fixed",
+  "type": "Changed",
   "product": "Open Feature",
   "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6778",
-  "message": "Fix missing `feature_flag.evaluations` metrics when per-subject evaluation telemetry opt-out is enabled."
+  "message": "Count opted-out evaluations in `feature_flag.evaluations` without trace context when per-subject opt-out is on; events and span tags stay suppressed. Set `evaluation_telemetry_enabled: false` to disable all provider evaluation telemetry."
 }

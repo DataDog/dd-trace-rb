@@ -437,6 +437,28 @@ RSpec.describe "OpenFeature evaluation telemetry opt-out" do
     expect(span_hook).to have_received(:capture).once
   end
 
+  if OpenFeature::SDK::Hooks::HookContext.method_defined?(:hook_data_for)
+    it "retains opt-out when an application after hook replaces the evaluation context" do
+      allow(application_hook).to receive(:after) do |hook_context:, **|
+        hook_context.evaluation_context = context("changed", false)
+      end
+      trace.measure("root") { evaluate("subject", true, hooks: [application_hook]) }
+
+      expect_signals(evaluations: 0, metrics: 1, exposures: 1)
+      expect(span_hook).not_to have_received(:capture)
+    end
+
+    it "retains telemetry consent when an application after hook replaces the evaluation context" do
+      allow(application_hook).to receive(:after) do |hook_context:, **|
+        hook_context.evaluation_context = context("changed", true)
+      end
+      trace.measure("root") { evaluate("subject", false, hooks: [application_hook]) }
+
+      expect_signals(evaluations: 1, metrics: 1, exposures: 1)
+      expect(span_hook).to have_received(:capture).once
+    end
+  end
+
   it "suppresses evaluation events and span tags when an application before hook fails" do
     allow(application_hook).to receive(:before).and_raise("application before failure")
     details = nil
