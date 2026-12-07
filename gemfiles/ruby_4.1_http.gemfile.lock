@@ -44,6 +44,7 @@ GEM
     httpclient (2.11.0)
       mutex_m
     io-console (0.9.5)
+    json (2.21.2)
     json-schema (6.2.1)
       addressable (~> 2.8)
       bigdecimal (>= 3.1, < 5)
@@ -96,6 +97,7 @@ GEM
       simplecov_json_formatter (~> 0.1)
     simplecov-html (0.13.2)
     simplecov_json_formatter (0.1.4)
+    tsort (0.2.0)
     typhoeus (1.8.0)
       ethon (>= 0.19.2, < 0.20.0)
     warning (1.6.0)
@@ -130,6 +132,7 @@ DEPENDENCIES
   fiddle
   google-protobuf (~> 3.0, != 3.7.1, != 3.7.0)
   httpclient
+  json (< 3)
   json-schema (~> 6.2)
   memory_profiler (~> 0.9)
   mutex_m
@@ -143,6 +146,7 @@ DEPENDENCIES
   rspec-wait (~> 0)
   rspec_junit_formatter (>= 0.5.1)
   simplecov (~> 0.22.0)
+  tsort
   typhoeus
   warning (~> 1)
   webmock (>= 3.10.0)
@@ -176,6 +180,7 @@ CHECKSUMS
   hashdiff (1.3.0) sha256=0b6724b8f3fef3961acc09489b175698ce0b7fd22c9cc5aa559d280cc6b65649
   httpclient (2.11.0) sha256=9ebadb93fa2815f1916932546db49dc03e85902af04deb2c4a6ddf7bbd54ea89
   io-console (0.9.5) sha256=83dd9bbf4c4680416629245b39cd4212eb5f4d9a4ea91804870c1f6b846414d5
+  json (2.21.2) sha256=1f1d3b7cf2b3ba1a69beca0bb6db13d5438b80bff3cd54cdaaa620b9b07c1c6a
   json-schema (6.2.1) sha256=c0bf6113d772348bfd159fb096950beeb1e1e25aaeea50b676bd45191d8dbdf3
   libdatadog (51.0.1.0.0) sha256=f64119c55fd73c968696121cb3ab4158fe4c3ec92f4f6da16f71758fab600731
   libdatadog (51.0.1.0.0-x86_64-linux) sha256=84077c6f70b810b605373775a9b3fc61ca4d6f92a24431a4f58daaaa6e799786
@@ -205,6 +210,7 @@ CHECKSUMS
   simplecov (0.22.0) sha256=fe2622c7834ff23b98066bb0a854284b2729a569ac659f82621fc22ef36213a5
   simplecov-html (0.13.2) sha256=bd0b8e54e7c2d7685927e8d6286466359b6f16b18cb0df47b508e8d73c777246
   simplecov_json_formatter (0.1.4) sha256=529418fbe8de1713ac2b2d612aa3daa56d316975d307244399fa4838c601b428
+  tsort (0.2.0) sha256=9650a793f6859a43b6641671278f79cfead60ac714148aabe4e3f0060480089f
   typhoeus (1.8.0) sha256=c196d607908bc3350a191af673c24cf3ce6052c5ab0f6d485e55b3b36a28b421
   warning (1.6.0) sha256=a49cdfae19fb77d19afff2efbe45f8ab759e9cd25b4e4ce2c79dbaf46bdb6c9e
   webmock (4.4.0) sha256=69d50c320368c5751ac1985a5f7aaa2466bada0b94fe8f5c3b034868782ae642
