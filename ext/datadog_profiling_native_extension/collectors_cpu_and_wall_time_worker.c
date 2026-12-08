@@ -279,7 +279,7 @@ static VALUE _native_miteruby_reset_after_fork(DDTRACE_UNUSED VALUE self);
 static VALUE _native_miteruby_consumer_prepare_serialize(DDTRACE_UNUSED VALUE self, VALUE serializer_instance);
 static VALUE _native_miteruby_consumer_drain(DDTRACE_UNUSED VALUE self);
 static VALUE _native_miteruby_sample_event_publish_mask(DDTRACE_UNUSED VALUE self);
-static VALUE _native_miteruby_sample_event_publish_testing(DDTRACE_UNUSED VALUE self, VALUE thread, VALUE cpu_time_ns);
+static VALUE _native_miteruby_sample_event_publish_testing(DDTRACE_UNUSED VALUE self, VALUE thread, VALUE cpu_time);
 static VALUE _native_miteruby_read_sample_headers(DDTRACE_UNUSED VALUE self);
 static VALUE _native_miteruby_wake_reader(DDTRACE_UNUSED VALUE self);
 static VALUE _native_simulate_sample_from_postponed_job(DDTRACE_UNUSED VALUE self);
@@ -1377,10 +1377,10 @@ static VALUE _native_miteruby_wake_reader(DDTRACE_UNUSED VALUE self) {
   return Qnil;
 }
 
-static VALUE _native_miteruby_sample_event_publish_testing(DDTRACE_UNUSED VALUE self, VALUE thread, VALUE cpu_time_ns) {
+static VALUE _native_miteruby_sample_event_publish_testing(DDTRACE_UNUSED VALUE self, VALUE thread, VALUE cpu_time) {
   ENFORCE_THREAD(thread);
   return miteruby_sample_event_publish_testing(
-    miteruby_raw_events_queue, (value_thread_t) {.value = thread}, sigprof_signal_mask, (cpu_time_t) {.ns = NUM2LONG(cpu_time_ns)}
+    miteruby_raw_events_queue, (value_thread_t) {.value = thread}, sigprof_signal_mask, (cpu_time_t) {.ns = NUM2LONG(cpu_time)}
   ) ? Qtrue : Qfalse;
 }
 
@@ -1816,8 +1816,8 @@ static VALUE _native_resume_signals(DDTRACE_UNUSED VALUE self) {
       if (period.suspended_at.ns == 0) return;
 
       if (period.ready_at.ns != INVALID_TIME) {
-        long waiting_since_ns = long_max_of(period.ready_at.ns, period.suspended_at.ns);
-        state->stats.vm_metrics.gvl_waiting_time_ns_total += (uint64_t) (now.ns - waiting_since_ns);
+        long waiting_since = long_max_of(period.ready_at.ns, period.suspended_at.ns);
+        state->stats.vm_metrics.gvl_waiting_time_ns_total += (uint64_t) (now.ns - waiting_since);
       }
 
       if (now.ns - period.suspended_at.ns < state->waiting_for_gvl_threshold_ns || rb_during_gc()) return;

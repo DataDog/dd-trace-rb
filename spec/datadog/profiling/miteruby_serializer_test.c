@@ -286,10 +286,10 @@ static void test_sample_values(void) {
       serializer_thread_context *context;
       assert(thread_context_for(&contexts, UINT2NUM(samples[i].thread), serialization == 0, &context) == MITERUBY_SERIALIZER_OK);
       miteruby_sample_values values = sample_values_for(context, &event);
-      assert(values.cpu_time_ns == samples[i].expected_cpu);
-      assert(values.wall_time_ns == samples[i].expected_wall);
+      assert(values.cpu_time == samples[i].expected_cpu);
+      assert(values.wall_time == samples[i].expected_wall);
       assert(values.cpu_or_wall_samples == 1);
-      assert(values.alloc_samples == 0 && values.alloc_samples_unscaled == 0 && values.timeline_wall_time_ns == 0);
+      assert(values.alloc_samples == 0 && values.alloc_samples_unscaled == 0 && values.timeline_wall_time == 0);
       assert(context->has_previous_sample);
       if (serialization == 1) {
         assert(context->thread_name_string_id == 22 + samples[i].thread * 2);
@@ -308,15 +308,15 @@ static void test_gc_cpu_attribution(void) {
   serializer_thread_context context = {0};
   gc_sample_batch batch = {0};
   miteruby_event_deduped_sample_t sample = {.header = {.cpu_time = {.ns = 10}, .timestamp = {.ns = 20}}};
-  miteruby_gc_step_t step = {.cpu_duration_ns = 3, .wall_duration_ns = 4};
+  miteruby_gc_step_t step = {.cpu_duration = 3, .wall_duration = 4};
 
   sample_values_for(&context, &sample);
   account_gc_step(&context, &batch, &step);
   sample.header.cpu_time.ns += 8;
   sample.header.timestamp.ns += 12;
   miteruby_sample_values values = sample_values_for(&context, &sample);
-  assert(values.cpu_time_ns == 5 && values.wall_time_ns == 12);
-  assert(batch.values.cpu_time_ns == 3 && batch.values.wall_time_ns == 4 && batch.values.timeline_wall_time_ns == 4);
+  assert(values.cpu_time == 5 && values.wall_time == 12);
+  assert(batch.values.cpu_time == 3 && batch.values.wall_time == 4 && batch.values.timeline_wall_time == 4);
 }
 
 static void test_reuse_after_error(void) {
@@ -336,7 +336,7 @@ static void test_reuse_after_error(void) {
   miteruby_event_deduped_sample_t event = {.header = {.cpu_time = {.ns = 100}, .timestamp = {.ns = 200}}};
   assert(thread_context_for(&contexts, INT2FIX(0), true, &context) == MITERUBY_SERIALIZER_OK);
   miteruby_sample_values values = sample_values_for(context, &event);
-  assert(values.cpu_time_ns == 1000000 && values.wall_time_ns == 1000000);
+  assert(values.cpu_time == 1000000 && values.wall_time == 1000000);
   assert(miteruby_allocator_currently_allocated_bytes_stat() == allocated_bytes);
   fail_allocations = false;
   verstable_serializer_thread_contexts_map_cleanup(&contexts);
@@ -447,8 +447,8 @@ static void test_working_status(void) {
     rb_set_errinfo(Qnil);
 
     state->compressed_serialization_size = 123;
-    state->start_time_ns = 0;
-    state->finish_time_ns = 0;
+    state->start_time = 0;
+    state->finish_time = 0;
     state->interned_events_queue = queue;
     assert(state->compressed_serialization_buffer != NULL);
     size_t allocated_bytes = miteruby_allocator_currently_allocated_bytes_stat();
@@ -460,8 +460,8 @@ static void test_working_status(void) {
     assert(state->status == SERIALIZER_EMPTY);
     miteruby_serializer_check_available(serializer);
     assert(state->compressed_serialization_size == 0);
-    assert(state->start_time_ns > 0);
-    assert(state->finish_time_ns == state->start_time_ns);
+    assert(state->start_time > 0);
+    assert(state->finish_time == state->start_time);
   }
 
   miteruby_interned_functions_array_t functions = {0};
@@ -639,7 +639,7 @@ static void test_compressed_buffer_lifecycle(void) {
   prepare_empty_profile(serializer);
   uint8_t *previous_buffer = state->compressed_serialization_buffer;
   size_t previous_size = state->compressed_serialization_size;
-  int64_t lost_finish = state->finish_time_ns;
+  int64_t lost_finish = state->finish_time;
   fail_profile_wrapping = true;
   int error = 0;
   rb_protect(serialize_working_profile, serializer, &error);
@@ -649,7 +649,7 @@ static void test_compressed_buffer_lifecycle(void) {
   assert(state->status == SERIALIZER_EMPTY);
   assert(state->compressed_serialization_buffer == previous_buffer);
   assert(state->compressed_serialization_size == previous_size);
-  assert(state->start_time_ns == lost_finish);
+  assert(state->start_time == lost_finish);
   assert(miteruby_allocator_currently_allocated_bytes_stat() == idle_bytes);
 
   prepare_empty_profile(serializer);

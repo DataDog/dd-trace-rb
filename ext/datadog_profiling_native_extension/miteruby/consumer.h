@@ -34,8 +34,8 @@ typedef struct {
 typedef struct {
   miteruby_interned_event_header_t header;
   miteruby_thread_id_t thread_id;
-  long wall_duration_ns;
-  long cpu_duration_ns;
+  long wall_duration;
+  long cpu_duration;
   gc_profile_metadata metadata;
 } miteruby_gc_step_t;
 

@@ -605,8 +605,8 @@ static miteruby_consumer_exit_reason_t intern_gc_event(const miteruby_gc_event_t
   miteruby_gc_step_t step = {
     .header = {.kind = MITERUBY_KIND_GC_STEP, .size_bytes = sizeof(step), .timestamp = event->header.timestamp},
     .thread_id = thread_id,
-    .wall_duration_ns = wall_start >= 0 && wall_end > wall_start ? wall_end - wall_start : 0,
-    .cpu_duration_ns = cpu_start >= 0 && cpu_end > cpu_start ? cpu_end - cpu_start : 0,
+    .wall_duration = wall_start >= 0 && wall_end > wall_start ? wall_end - wall_start : 0,
+    .cpu_duration = cpu_start >= 0 && cpu_end > cpu_start ? cpu_end - cpu_start : 0,
     .metadata = event->metadata,
   };
   memcpy(queue->data + queue->pos, &step, sizeof(step));
