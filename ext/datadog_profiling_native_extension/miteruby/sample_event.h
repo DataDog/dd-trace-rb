@@ -25,7 +25,7 @@ bool miteruby_sample_event_publish_testing(miteruby_raw_events_queue_t *raw_even
 static inline cpu_time_t miteruby_current_thread_cpu_time(void) {
   struct timespec cpu_time;
   if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &cpu_time) != 0) return INVALID_CPU_TIME;
-  return (cpu_time_t) {.ns = SECONDS_AS_NS(cpu_time.tv_sec) + cpu_time.tv_nsec};
+  return SECONDS_AS_NS(cpu_time.tv_sec) + cpu_time.tv_nsec;
 }
 
 bool miteruby_publish_gc_step(miteruby_raw_events_queue_t *queue, cpu_time_t start_cpu_time, monotonic_time_t start_wall_time);

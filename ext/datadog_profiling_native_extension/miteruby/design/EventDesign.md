@@ -21,25 +21,21 @@ typedef struct {
 ### cpu_time_t
 
 ```c
-typedef struct {
-  long ns;
-} cpu_time_t;
+typedef long cpu_time_t;
 
-#define INVALID_CPU_TIME ((cpu_time_t) {.ns = -1})
+#define INVALID_CPU_TIME -1L
 ```
 
-- 8-byte wrapper for cumulative thread CPU time in nanoseconds from `CLOCK_THREAD_CPUTIME_ID`.
+- 8 bytes of cumulative thread CPU time in nanoseconds from `CLOCK_THREAD_CPUTIME_ID`.
 - `INVALID_CPU_TIME` represents an unavailable reading.
 
 ### monotonic_time_t
 
 ```c
-typedef struct {
-  long ns;
-} monotonic_time_t;
+typedef long monotonic_time_t;
 ```
 
-- 8-byte wrapper for a monotonic observation timestamp in nanoseconds from `CLOCK_MONOTONIC` on Linux
+- 8 bytes of a monotonic observation timestamp in nanoseconds from `CLOCK_MONOTONIC` on Linux
   or `CLOCK_MONOTONIC_RAW` on macOS, not a Unix-epoch timestamp.
 
 ### miteruby_interned_event_header_t (interned samples)

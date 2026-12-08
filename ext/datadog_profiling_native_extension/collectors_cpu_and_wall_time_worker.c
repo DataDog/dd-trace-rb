@@ -345,7 +345,7 @@ static cpu_and_wall_time_worker_state *active_sampler_instance_state = NULL;
 static miteruby_raw_events_queue_t *miteruby_raw_events_queue;
 static pid_t miteruby_process_id;
 static cpu_time_t miteruby_gc_start_cpu_time = INVALID_CPU_TIME;
-static monotonic_time_t miteruby_gc_start_wall_time = {.ns = INVALID_TIME};
+static monotonic_time_t miteruby_gc_start_wall_time = INVALID_TIME;
 
 // See handle_sampling_signal for details on what this does
 #ifdef NO_POSTPONED_TRIGGER
@@ -1035,7 +1035,7 @@ static VALUE _native_current_sigprof_signal_handler(DDTRACE_UNUSED VALUE self) {
 
 static void reset_miteruby_gc_start(void) {
   miteruby_gc_start_cpu_time = INVALID_CPU_TIME;
-  miteruby_gc_start_wall_time.ns = INVALID_TIME;
+  miteruby_gc_start_wall_time = INVALID_TIME;
 }
 
 static VALUE release_gvl_and_run_sampling_trigger_loop(VALUE instance) {
@@ -1173,7 +1173,7 @@ static void handle_gc_event(cpu_and_wall_time_worker_state *state, rb_event_flag
     // TODO: Right now we emit a step event for every GC, whereas we should coalesce small steps like we do in the existing profiler
     if (event == RUBY_INTERNAL_EVENT_GC_ENTER) {
       miteruby_gc_start_cpu_time = miteruby_current_thread_cpu_time();
-      miteruby_gc_start_wall_time.ns = monotonic_wall_time_now_ns();
+      miteruby_gc_start_wall_time = monotonic_wall_time_now_ns();
     } else if (event == RUBY_INTERNAL_EVENT_GC_EXIT) {
       miteruby_publish_gc_step(miteruby_raw_events_queue, miteruby_gc_start_cpu_time, miteruby_gc_start_wall_time);
       reset_miteruby_gc_start();
@@ -1327,7 +1327,7 @@ static VALUE _native_miteruby_reset_after_fork(DDTRACE_UNUSED VALUE self) {
 // A thread can stay without the GVL across exports, or never resume, so report each long period so far and restart it.
 // Holding the GVL keeps these threads from resuming meanwhile, so their stacks stay the same.
 static void miteruby_report_suspended_threads(cpu_and_wall_time_worker_state *state) {
-  monotonic_time_t now = {.ns = monotonic_wall_time_now_ns()};
+  monotonic_time_t now = monotonic_wall_time_now_ns();
   VALUE threads = rb_ary_new();
   ddtrace_thread_list(threads);
   for (long i = 0; i < RARRAY_LEN(threads); i++) {
@@ -1339,7 +1339,7 @@ static void miteruby_report_suspended_threads(cpu_and_wall_time_worker_state *st
     miteruby_gvl_tracking *gvl = thread_context_miteruby_gvl_tracking(thread_context);
     miteruby_gvl_tracking_lock(gvl);
     miteruby_gvl_period_t period = gvl->period;
-    bool report = period.suspended_at.ns != 0 && now.ns - period.suspended_at.ns >= state->waiting_for_gvl_threshold_ns;
+    bool report = period.suspended_at != 0 && now - period.suspended_at >= state->waiting_for_gvl_threshold_ns;
     if (report) {
       gvl->period.suspended_at = now;
       gvl->period.suspended_cpu_time = cpu_time;
@@ -1380,7 +1380,7 @@ static VALUE _native_miteruby_wake_reader(DDTRACE_UNUSED VALUE self) {
 static VALUE _native_miteruby_sample_event_publish_testing(DDTRACE_UNUSED VALUE self, VALUE thread, VALUE cpu_time) {
   ENFORCE_THREAD(thread);
   return miteruby_sample_event_publish_testing(
-    miteruby_raw_events_queue, (value_thread_t) {.value = thread}, sigprof_signal_mask, (cpu_time_t) {.ns = NUM2LONG(cpu_time)}
+    miteruby_raw_events_queue, (value_thread_t) {.value = thread}, sigprof_signal_mask, NUM2LONG(cpu_time)
   ) ? Qtrue : Qfalse;
 }
 
@@ -1397,7 +1397,7 @@ static VALUE _native_miteruby_read_sample_headers(DDTRACE_UNUSED VALUE self) {
     VALUE sample_header = rb_hash_new();
     rb_hash_aset(sample_header, ID2SYM(rb_intern("stack_truncated")), header->stack_truncated ? Qtrue : Qfalse);
     rb_hash_aset(sample_header, ID2SYM(rb_intern("frame_count")), UINT2NUM(header->frame_count));
-    rb_hash_aset(sample_header, ID2SYM(rb_intern("cpu_time_ns")), LONG2NUM(header->cpu_time.ns));
+    rb_hash_aset(sample_header, ID2SYM(rb_intern("cpu_time_ns")), LONG2NUM(header->cpu_time));
     rb_ary_push(headers, sample_header);
   }
 }
@@ -1798,29 +1798,29 @@ static VALUE _native_resume_signals(DDTRACE_UNUSED VALUE self) {
       // SUSPENDED can repeat without RESUMED, so restart the period rather than keep an earlier start:
       // on Ruby 3.3+ an interrupted thread keeps the GVL and runs Ruby code before suspending again.
       gvl->period = (miteruby_gvl_period_t) {
-        .suspended_at = {.ns = monotonic_wall_time_now_ns()},
+        .suspended_at = monotonic_wall_time_now_ns(),
         .suspended_cpu_time = cpu_time,
-        .ready_at = {.ns = INVALID_TIME},
+        .ready_at = INVALID_TIME,
       };
       miteruby_gvl_tracking_unlock(gvl);
     } else if (event_id == RUBY_INTERNAL_THREAD_EVENT_READY) {
       miteruby_gvl_tracking_lock(gvl);
-      gvl->period.ready_at = (monotonic_time_t) {.ns = monotonic_wall_time_now_ns()};
+      gvl->period.ready_at = monotonic_wall_time_now_ns();
       miteruby_gvl_tracking_unlock(gvl);
     } else if (event_id == RUBY_INTERNAL_THREAD_EVENT_RESUMED) {
       miteruby_gvl_tracking_lock(gvl);
-      monotonic_time_t now = {.ns = monotonic_wall_time_now_ns()};
+      monotonic_time_t now = monotonic_wall_time_now_ns();
       miteruby_gvl_period_t period = gvl->period;
-      gvl->period.suspended_at.ns = 0;
+      gvl->period.suspended_at = 0;
       miteruby_gvl_tracking_unlock(gvl);
-      if (period.suspended_at.ns == 0) return;
+      if (period.suspended_at == 0) return;
 
-      if (period.ready_at.ns != INVALID_TIME) {
-        long waiting_since = long_max_of(period.ready_at.ns, period.suspended_at.ns);
-        state->stats.vm_metrics.gvl_waiting_time_ns_total += (uint64_t) (now.ns - waiting_since);
+      if (period.ready_at != INVALID_TIME) {
+        long waiting_since = long_max_of(period.ready_at, period.suspended_at);
+        state->stats.vm_metrics.gvl_waiting_time_ns_total += (uint64_t) (now - waiting_since);
       }
 
-      if (now.ns - period.suspended_at.ns < state->waiting_for_gvl_threshold_ns || rb_during_gc()) return;
+      if (now - period.suspended_at < state->waiting_for_gvl_threshold_ns || rb_during_gc()) return;
 
       // SIGPROF isn't blocked here, and this thread may already look like the GVL owner to the signal handler:
       // the mask keeps the handler from interrupting us while we hold the queue lock.

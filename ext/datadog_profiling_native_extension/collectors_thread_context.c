@@ -1377,7 +1377,7 @@ miteruby_gvl_tracking *thread_context_miteruby_gvl_tracking(per_thread_context *
 
 cpu_time_t thread_context_cpu_time(per_thread_context *thread_context) {
   thread_cpu_time cpu_time = thread_cpu_time_for(thread_context->thread_cpu_time_id);
-  return cpu_time.valid ? (cpu_time_t) {.ns = cpu_time.result_ns} : INVALID_CPU_TIME;
+  return cpu_time.valid ? cpu_time.result_ns : INVALID_CPU_TIME;
 }
 
 static VALUE _native_inspect(DDTRACE_UNUSED VALUE _self, VALUE collector_instance) {

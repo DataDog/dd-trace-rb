@@ -11,17 +11,13 @@ typedef struct {
   VALUE value;
 } value_thread_t;
 
-typedef struct {
-  // Cumulative thread CPU time in nanoseconds, or -1 when unavailable.
-  long ns;
-} cpu_time_t;
+// Cumulative thread CPU time in nanoseconds, or INVALID_CPU_TIME when unavailable.
+typedef long cpu_time_t;
 
-#define INVALID_CPU_TIME ((cpu_time_t) {.ns = -1})
+#define INVALID_CPU_TIME -1L
 
-typedef struct {
-  // Monotonic observation time in nanoseconds.
-  long ns;
-} monotonic_time_t;
+// Monotonic observation time in nanoseconds.
+typedef long monotonic_time_t;
 
 // See design/EventDesign.md for more details on why we store both cme and iseq.
 typedef struct {

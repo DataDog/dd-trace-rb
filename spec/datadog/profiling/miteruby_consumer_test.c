@@ -339,8 +339,8 @@ static void test_stack_identity(void) {
   size_t data_size = 2 * (sizeof(miteruby_function_t) + sizeof(miteruby_bytecode_pos_t));
   assert(stack_location_id(get_stack(first), 0).value.value == 12 && stack_location_id(get_stack(first), 1).value.value == UINT16_MAX + 1U);
   sample_storage duplicate = storage;
-  duplicate.event.header.timestamp.ns = 123;
-  duplicate.event.header.cpu_time.ns = 456;
+  duplicate.event.header.timestamp = 123;
+  duplicate.event.header.cpu_time = 456;
   duplicate.event.header.stack_truncated = true;
   duplicate.event.header.thread.value = Qtrue;
   memset((char *)duplicate.event.frames + data_size, 0xff, 4);
@@ -612,8 +612,8 @@ static void test_compact_events_and_reset(void) {
     .size_words = 72 / 8,
     .frame_count = 2,
     .stack_truncated = true,
-    .timestamp.ns = 123,
-    .cpu_time.ns = 456,
+    .timestamp = 123,
+    .cpu_time = 456,
   };
   event->header.thread.value = Qnil;
   event->frames[0].cme = (const rb_callable_method_entry_t *)&storage.words[14];
@@ -624,7 +624,7 @@ static void test_compact_events_and_reset(void) {
   size_t capacity = consumer_state.interned_events_queue->capacity / sizeof(miteruby_event_deduped_sample_t);
   assert(capacity == (16U * 1024U * 1024U) / sizeof(miteruby_event_deduped_sample_t));
   for (size_t i = 0; i < capacity; i++) {
-    event->header.timestamp.ns = 123 + i;
+    event->header.timestamp = 123 + i;
     assert(intern_event(&event->header) == MITERUBY_CONSUMER_OK);
   }
   assert(verstable_unique_stacks_map_size(&stack_dedup_state.unique_stacks) == 1);
@@ -664,8 +664,8 @@ static void test_compact_events_and_reset(void) {
     assert(deduped->header.size_bytes == 40);
     assert(deduped->header.frame_count == 2);
     assert(deduped->header.stack_truncated == event->header.stack_truncated);
-    assert(deduped->header.timestamp.ns == (long)(123 + i));
-    assert(deduped->header.cpu_time.ns == 456);
+    assert(deduped->header.timestamp == (long)(123 + i));
+    assert(deduped->header.cpu_time == 456);
     assert(deduped->thread_id.value == 0 && deduped->stack_offset.offset == 0);
   }
 

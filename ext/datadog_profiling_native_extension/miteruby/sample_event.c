@@ -74,11 +74,11 @@ bool miteruby_sample_event_publish_testing(miteruby_raw_events_queue_t *raw_even
 }
 
 static inline monotonic_time_t monotonic_time_now(void) {
-  return (monotonic_time_t) {.ns = monotonic_wall_time_now_ns()};
+  return monotonic_wall_time_now_ns();
 }
 
 bool miteruby_publish_gc_step(miteruby_raw_events_queue_t *queue, cpu_time_t start_cpu_time, monotonic_time_t start_wall_time) {
-  if (start_wall_time.ns == INVALID_TIME) return false;
+  if (start_wall_time == INVALID_TIME) return false;
 
   gc_profile_metadata metadata = gc_profiling_snapshot();
   value_thread_t thread = {.value = rb_thread_current()};

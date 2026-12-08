@@ -459,15 +459,15 @@ static miteruby_sample_values values_since_previous_sample(
   serializer_thread_context *context, cpu_time_t cpu_time, monotonic_time_t monotonic_time
 ) {
   // Interned out of order: the export reported a GVL period of this thread before the consumer reached this event.
-  if (monotonic_time.ns < context->monotonic_time_at_previous_sample.ns) return (miteruby_sample_values) {.cpu_or_wall_samples = 1};
+  if (monotonic_time < context->monotonic_time_at_previous_sample) return (miteruby_sample_values) {.cpu_or_wall_samples = 1};
 
   miteruby_sample_values values = {
-    .wall_time = monotonic_time.ns - context->monotonic_time_at_previous_sample.ns,
+    .wall_time = monotonic_time - context->monotonic_time_at_previous_sample,
     .cpu_or_wall_samples = 1,
   };
-  if (cpu_time.ns != INVALID_CPU_TIME.ns) {
-    values.cpu_time = context->cpu_time_at_previous_sample.ns == INVALID_CPU_TIME.ns ?
-      0 : cpu_time.ns - context->cpu_time_at_previous_sample.ns;
+  if (cpu_time != INVALID_CPU_TIME) {
+    values.cpu_time = context->cpu_time_at_previous_sample == INVALID_CPU_TIME ?
+      0 : cpu_time - context->cpu_time_at_previous_sample;
     values.cpu_time -= long_min_of(context->pending_gc_cpu, long_max_of(0, values.cpu_time));
     context->pending_gc_cpu = 0;
     context->cpu_time_at_previous_sample = cpu_time;
@@ -700,11 +700,11 @@ static miteruby_serializer_exit_reason_t emit_gvl_period(
   const miteruby_event_deduped_gvl_period_t *event, uint32_t blocked_state, monotonic_to_system_epoch_state *time_converter
 ) {
   const miteruby_gvl_period_t *period = &event->period;
-  long suspended_at = period->suspended_at.ns;
-  long end = long_max_of(event->header.timestamp.ns, suspended_at);
-  long wait_start = period->ready_at.ns == INVALID_TIME ? end : long_min_of(long_max_of(period->ready_at.ns, suspended_at), end);
+  long suspended_at = period->suspended_at;
+  long end = long_max_of(event->header.timestamp, suspended_at);
+  long wait_start = period->ready_at == INVALID_TIME ? end : long_min_of(long_max_of(period->ready_at, suspended_at), end);
 
-  if (context->has_previous_sample && suspended_at > context->monotonic_time_at_previous_sample.ns) {
+  if (context->has_previous_sample && suspended_at > context->monotonic_time_at_previous_sample) {
     miteruby_sample_values running = values_since_previous_sample(context, period->suspended_cpu_time, period->suspended_at);
     RETURN_IF_ERROR(emit_stack_sample(
       stream, location_ids, location_count, running, context, PPROF_STRING_HAD_CPU, monotonic_to_system_epoch_ns(time_converter, suspended_at)
@@ -716,7 +716,7 @@ static miteruby_serializer_exit_reason_t emit_gvl_period(
     cpu_time_t end_cpu = event->header.cpu_time;
     miteruby_sample_values blocked = {
       .wall_time = wait_start - suspended_at,
-      .cpu_time = start_cpu.ns != INVALID_CPU_TIME.ns && end_cpu.ns > start_cpu.ns ? end_cpu.ns - start_cpu.ns : 0,
+      .cpu_time = start_cpu != INVALID_CPU_TIME && end_cpu > start_cpu ? end_cpu - start_cpu : 0,
       .cpu_or_wall_samples = 1,
     };
     RETURN_IF_ERROR(emit_stack_sample(
@@ -731,11 +731,11 @@ static miteruby_serializer_exit_reason_t emit_gvl_period(
     ));
   }
 
-  if (!context->has_previous_sample || event->header.cpu_time.ns != INVALID_CPU_TIME.ns) {
+  if (!context->has_previous_sample || event->header.cpu_time != INVALID_CPU_TIME) {
     context->cpu_time_at_previous_sample = event->header.cpu_time;
   }
   context->has_previous_sample = true;
-  context->monotonic_time_at_previous_sample.ns = end;
+  context->monotonic_time_at_previous_sample = end;
   return MITERUBY_SERIALIZER_OK;
 }
 
@@ -764,7 +764,7 @@ static miteruby_serializer_exit_reason_t emit_gc_sample(pb_ostream_t *stream, co
 }
 
 static void account_gc_step(serializer_thread_context *context, gc_sample_batch *batch, const miteruby_gc_step_t *step) {
-  if (context->has_previous_sample && context->cpu_time_at_previous_sample.ns != INVALID_CPU_TIME.ns) {
+  if (context->has_previous_sample && context->cpu_time_at_previous_sample != INVALID_CPU_TIME) {
     context->pending_gc_cpu += long_min_of(step->cpu_duration, LONG_MAX - context->pending_gc_cpu);
   }
   batch->values.cpu_time += step->cpu_duration;
@@ -772,7 +772,7 @@ static void account_gc_step(serializer_thread_context *context, gc_sample_batch 
   batch->values.timeline_wall_time = batch->values.wall_time;
   batch->values.cpu_or_wall_samples = 1;
   batch->metadata = step->metadata;
-  batch->end = step->header.timestamp.ns;
+  batch->end = step->header.timestamp;
 }
 
 MITERUBY_INTERNAL miteruby_serializer_exit_reason_t serializer_step1_serialize_with_gvl_with_consumer_lock(
@@ -1070,7 +1070,7 @@ static miteruby_serializer_exit_reason_t serialize_no_gvl(miteruby_serializer_pe
       ));
     } else {
       miteruby_sample_values values = sample_values_for(context, event);
-      int64_t end_timestamp = monotonic_to_system_epoch_ns(&time_converter, event->header.timestamp.ns);
+      int64_t end_timestamp = monotonic_to_system_epoch_ns(&time_converter, event->header.timestamp);
       // TODO: Port thread state categorization to miteruby once we support pure wall-time samples; see https://github.com/DataDog/dd-trace-rb/pull/new/ivoanjo/research-thread-state for how to do this with miteruby
       RETURN_IF_ERROR(emit_stack_sample(stream, location_ids, location_count, values, context, PPROF_STRING_HAD_CPU, end_timestamp));
     }

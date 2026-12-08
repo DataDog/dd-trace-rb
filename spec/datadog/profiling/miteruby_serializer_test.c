@@ -281,7 +281,7 @@ static void test_sample_values(void) {
     }
     for (size_t i = 0; i < sizeof(samples) / sizeof(samples[0]); i++) {
       miteruby_event_deduped_sample_t event = {
-        .header = {.cpu_time = {.ns = samples[i].cpu}, .timestamp = {.ns = samples[i].monotonic}},
+        .header = {.cpu_time = samples[i].cpu, .timestamp = samples[i].monotonic},
       };
       serializer_thread_context *context;
       assert(thread_context_for(&contexts, UINT2NUM(samples[i].thread), serialization == 0, &context) == MITERUBY_SERIALIZER_OK);
@@ -307,13 +307,13 @@ static void test_sample_values(void) {
 static void test_gc_cpu_attribution(void) {
   serializer_thread_context context = {0};
   gc_sample_batch batch = {0};
-  miteruby_event_deduped_sample_t sample = {.header = {.cpu_time = {.ns = 10}, .timestamp = {.ns = 20}}};
+  miteruby_event_deduped_sample_t sample = {.header = {.cpu_time = 10, .timestamp = 20}};
   miteruby_gc_step_t step = {.cpu_duration = 3, .wall_duration = 4};
 
   sample_values_for(&context, &sample);
   account_gc_step(&context, &batch, &step);
-  sample.header.cpu_time.ns += 8;
-  sample.header.timestamp.ns += 12;
+  sample.header.cpu_time += 8;
+  sample.header.timestamp += 12;
   miteruby_sample_values values = sample_values_for(&context, &sample);
   assert(values.cpu_time == 5 && values.wall_time == 12);
   assert(batch.values.cpu_time == 3 && batch.values.wall_time == 4 && batch.values.timeline_wall_time == 4);
@@ -333,7 +333,7 @@ static void test_reuse_after_error(void) {
   assert(verstable_serializer_thread_contexts_map_size(&contexts) > 0);
   size_t allocated_bytes = miteruby_allocator_currently_allocated_bytes_stat();
   verstable_serializer_thread_contexts_map_clear(&contexts);
-  miteruby_event_deduped_sample_t event = {.header = {.cpu_time = {.ns = 100}, .timestamp = {.ns = 200}}};
+  miteruby_event_deduped_sample_t event = {.header = {.cpu_time = 100, .timestamp = 200}};
   assert(thread_context_for(&contexts, INT2FIX(0), true, &context) == MITERUBY_SERIALIZER_OK);
   miteruby_sample_values values = sample_values_for(context, &event);
   assert(values.cpu_time == 1000000 && values.wall_time == 1000000);
