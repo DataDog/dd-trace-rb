@@ -517,16 +517,14 @@ COMMUNITY_PR=9999
 gh pr checkout "$COMMUNITY_PR"
 ```
 
-Next, push that branch to the `dd-trace-rb` repository with an arbitrary name,
-for example `community/pr-<number>`:
+Next, push that branch to the `dd-trace-rb` repository with an arbitrary name:
 
 ```bash
 git push origin "HEAD:community/pr-$COMMUNITY_PR"
 ```
 
 Finally, create a draft PR with a clear title indicating this is a trigger PR
-that **should not** be merged. The `<!-- pr-body: skip -->` marker in the body
-exempts it from the `pr-body` check, which otherwise requires the PR template fields:
+that **should not** be merged:
 
 ```bash
 gh pr create --draft --head "community/pr-$COMMUNITY_PR" --title "[IGNORE] Community PR $COMMUNITY_PR" --body ':warning: DO NOT MERGE :warning: <!-- pr-body: skip -->'
