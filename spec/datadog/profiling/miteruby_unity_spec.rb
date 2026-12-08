@@ -30,7 +30,7 @@ RSpec.describe "miteruby_unity.o" do
     end
   end
 
-  # Allow-list of functions that get exposed outside of miteruby for other parts of the compiler to call.
+  # Allow-list of functions that get exposed outside of miteruby for other parts of the profiler to call.
   # If this and you want something new to be called from the outside, add it here.
   # If this fails and you didn't expect something to be called from the outside, add `static` or `MITERUBY_INTERNAL` to it.
   it "defines only the global symbols used by the rest of the profiling extension" do
