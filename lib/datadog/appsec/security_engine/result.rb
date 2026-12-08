@@ -70,9 +70,10 @@ module Datadog
 
         # A result that indicates an internal security library error
         class Error
-          attr_reader :events, :actions, :attributes, :duration_ns, :duration_ext_ns
+          attr_reader :events, :actions, :attributes, :duration_ns, :duration_ext_ns, :waf_error_code
 
-          def initialize(duration_ext_ns:, input_truncated:)
+          def initialize(waf_error_code:, duration_ext_ns:, input_truncated:)
+            @waf_error_code = waf_error_code
             @events = []
             @actions = {}.freeze
             @attributes = {}.freeze

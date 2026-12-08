@@ -8,6 +8,7 @@ module Datadog
       # A class that check input via security engine (WAF) and respond with result.
       class Runner
         SUCCESSFUL_EXECUTION_CODES = [:ok, :match].freeze
+        BINDINGS_ERROR_CODE = -127
 
         attr_reader :ruleset_version
 
@@ -42,7 +43,11 @@ module Datadog
           report_execution(result)
 
           unless SUCCESSFUL_EXECUTION_CODES.include?(result.status)
-            return Result::Error.new(duration_ext_ns: stop_ns - start_ns, input_truncated: result.input_truncated?)
+            return Result::Error.new(
+              waf_error_code: result.status_code,
+              duration_ext_ns: stop_ns - start_ns,
+              input_truncated: result.input_truncated?,
+            )
           end
 
           klass = (result.status == :match) ? Result::Match : Result::Ok
@@ -78,12 +83,13 @@ module Datadog
 
         def try_run
           yield
-        rescue WAF::LibDDWAFError => e
+        rescue WAF::Error => e
           Datadog.logger.debug { "#{@debug_tag} execution error: #{e.class}: #{e.message} backtrace: #{e.backtrace&.first(3)}" }
           AppSec.telemetry.report(e, description: "libddwaf-rb internal low-level error")
 
           WAF::Result.new(
             status: :err_internal,
+            status_code: BINDINGS_ERROR_CODE,
             events: [],
             actions: {},
             attributes: {},

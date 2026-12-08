@@ -32,6 +32,19 @@ module Datadog
             AppSec.telemetry.inc(namespace, "rasp.rule.match", 1, tags: tags)
           end
         end
+
+        def self.report_waf_error(result, ruleset_version:)
+          return unless result.is_a?(SecurityEngine::Result::Error)
+
+          AppSec.telemetry.inc(
+            Ext::TELEMETRY_METRICS_NAMESPACE, "waf.error", 1,
+            tags: {
+              waf_version: WAF::VERSION::BASE_STRING,
+              event_rules_version: ruleset_version,
+              waf_error: result.waf_error_code.to_s,
+            },
+          )
+        end
       end
     end
   end

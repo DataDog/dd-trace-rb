@@ -248,7 +248,8 @@ RSpec.describe Datadog::AppSec::SecurityEngine::Runner do
 
       let(:waf_result) do
         instance_double(
-          Datadog::AppSec::WAF::Result, status: :err_invalid_object, timeout?: false, input_truncated?: false,
+          Datadog::AppSec::WAF::Result,
+          status: :err_invalid_object, status_code: -2, timeout?: false, input_truncated?: false,
         )
       end
 
@@ -259,10 +260,15 @@ RSpec.describe Datadog::AppSec::SecurityEngine::Runner do
         runner.run({"addr.a" => "a"}, 1_000)
       end
 
+      it "passes WAF status code to the error result" do
+        expect(runner.run({"addr.a" => "a"}, 1_000).waf_error_code).to eq(-2)
+      end
+
       context "when WAF::Result#input_truncated? is true" do
         let(:waf_result) do
           instance_double(
-            Datadog::AppSec::WAF::Result, status: :err_invalid_object, timeout?: true, input_truncated?: true,
+            Datadog::AppSec::WAF::Result,
+            status: :err_invalid_object, status_code: -2, timeout?: true, input_truncated?: true,
           )
         end
 
@@ -291,6 +297,24 @@ RSpec.describe Datadog::AppSec::SecurityEngine::Runner do
         expect(run_result).to be_kind_of(Datadog::AppSec::SecurityEngine::Result::Error)
         expect(run_result).not_to be_input_truncated
         expect(run_result.duration_ext_ns).to be > 0
+        expect(run_result.waf_error_code).to eq(described_class::BINDINGS_ERROR_CODE)
+      end
+    end
+
+    context "when run failed with libddwaf conversion exception" do
+      before do
+        allow(waf_context).to receive(:eval)
+          .with({"addr.a" => "a"}, 1_000)
+          .and_raise(Datadog::AppSec::WAF::ConversionError, "Could not convert result into object")
+      end
+
+      it "returns error result with bindings error code" do
+        result = runner.run({"addr.a" => "a"}, 1_000)
+
+        expect(Datadog::AppSec.telemetry).to have_received(:report)
+          .with(kind_of(Datadog::AppSec::WAF::ConversionError), description: "libddwaf-rb internal low-level error")
+        expect(result).to be_kind_of(Datadog::AppSec::SecurityEngine::Result::Error)
+        expect(result.waf_error_code).to eq(described_class::BINDINGS_ERROR_CODE)
       end
     end
   end

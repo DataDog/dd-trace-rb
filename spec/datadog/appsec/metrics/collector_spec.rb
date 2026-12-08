@@ -122,7 +122,7 @@ RSpec.describe Datadog::AppSec::Metrics::Collector do
       end
 
       let(:result_3) do
-        Datadog::AppSec::SecurityEngine::Result::Error.new(duration_ext_ns: 300, input_truncated: false)
+        Datadog::AppSec::SecurityEngine::Result::Error.new(waf_error_code: -1, duration_ext_ns: 300, input_truncated: false)
       end
 
       it "accumulates timeouts in addition to other metics" do
@@ -263,7 +263,7 @@ RSpec.describe Datadog::AppSec::Metrics::Collector do
       end
 
       let(:result_3) do
-        Datadog::AppSec::SecurityEngine::Result::Error.new(duration_ext_ns: 300, input_truncated: false)
+        Datadog::AppSec::SecurityEngine::Result::Error.new(waf_error_code: -1, duration_ext_ns: 300, input_truncated: false)
       end
 
       it "accumulates timeouts in addition to other metics" do
