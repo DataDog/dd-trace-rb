@@ -1,0 +1,11 @@
+_v: 1
+name: aws_lambda
+display_name: AWS Lambda
+description: Instruments AWS Lambda API Gateway request and response events for App and API Protection WAF analysis, security-event
+  recording, and blocking.
+packages: []
+category:
+- faas
+systems:
+- aws.lambda
+creation_date: '2026-03-19'
