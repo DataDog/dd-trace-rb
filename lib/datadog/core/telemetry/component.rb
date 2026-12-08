@@ -2,8 +2,8 @@
 
 require_relative "event"
 require_relative "logging"
-require_relative "native_backend"
-require_relative "ruby_backend"
+require_relative "native_adapter"
+require_relative "ruby_adapter"
 
 require_relative "../configuration/ext"
 require_relative "../utils/forking"
@@ -22,7 +22,7 @@ module Datadog
         attr_reader :logger
         attr_reader :settings
         attr_reader :agent_settings
-        attr_reader :backend
+        attr_reader :adapter
 
         # Alias for consistency with other components.
         # TODO Remove +enabled+ method
@@ -49,15 +49,15 @@ module Datadog
         end
 
         def transport
-          backend.transport
+          adapter.transport
         end
 
         def worker
-          backend.worker
+          adapter.worker
         end
 
         def metrics_manager
-          backend.metrics_manager
+          adapter.metrics_manager
         end
 
         # @param enabled [Boolean] Determines whether telemetry events will be sent to the API
@@ -73,15 +73,15 @@ module Datadog
           @settings = settings
           @agent_settings = agent_settings
 
-          @backend = if settings.telemetry.native_worker && NativeBackend.unsupported_reason.nil?
-            NativeBackend.new(
+          @adapter = if settings.telemetry.native_worker && NativeAdapter.unsupported_reason.nil?
+            NativeAdapter.new(
               settings: settings,
               agent_settings: agent_settings,
               logger: logger,
               enabled: enabled,
             )
           else
-            RubyBackend.new(
+            RubyAdapter.new(
               settings: settings,
               agent_settings: agent_settings,
               logger: logger,
@@ -92,7 +92,7 @@ module Datadog
 
         def disable!
           @enabled = false
-          @backend.disable!
+          @adapter.disable!
         end
 
         def start(initial_event_is_change = false, components:)
@@ -108,29 +108,29 @@ module Datadog
             )
           end
 
-          @backend.start(initial_event)
+          @adapter.start(initial_event)
         end
 
         def shutdown!
-          @backend.shutdown!
+          @adapter.shutdown!
         end
 
         def emit_closing!
           return unless enabled?
 
-          @backend.enqueue(Event::AppClosing.new)
+          @adapter.enqueue(Event::AppClosing.new)
         end
 
         def integrations_change!
           return unless enabled?
 
-          @backend.enqueue(Event::AppIntegrationsChange.new)
+          @adapter.enqueue(Event::AppIntegrationsChange.new)
         end
 
         def log!(event)
           return unless enabled? && @log_collection_enabled
 
-          @backend.add_log(event)
+          @adapter.add_log(event)
         end
 
         # Wait for the worker to send out all events that have already
@@ -141,14 +141,14 @@ module Datadog
         def flush(timeout: nil)
           return unless enabled?
 
-          @backend.flush(timeout: timeout)
+          @adapter.flush(timeout: timeout)
         end
 
         # Report configuration changes caused by Remote Configuration.
         def client_configuration_change!(changes)
           return unless enabled?
 
-          @backend.enqueue(Event::AppClientConfigurationChange.new(changes, "remote_config"))
+          @adapter.enqueue(Event::AppClientConfigurationChange.new(changes, "remote_config"))
         end
 
         # Report application endpoints
@@ -156,37 +156,37 @@ module Datadog
           return unless enabled?
 
           endpoints.each_slice(page_size).with_index do |endpoints_slice, i|
-            @backend.enqueue(Event::AppEndpointsLoaded.new(endpoints_slice, is_first: i.zero?))
+            @adapter.enqueue(Event::AppEndpointsLoaded.new(endpoints_slice, is_first: i.zero?))
           end
         end
 
         # Increments a count metric.
         def inc(namespace, metric_name, value, tags: {}, common: true)
-          @backend.inc(namespace, metric_name, value, tags: tags, common: common)
+          @adapter.inc(namespace, metric_name, value, tags: tags, common: common)
         end
 
         # Decremenets a count metric.
         def dec(namespace, metric_name, value, tags: {}, common: true)
-          @backend.dec(namespace, metric_name, value, tags: tags, common: common)
+          @adapter.dec(namespace, metric_name, value, tags: tags, common: common)
         end
 
         # Tracks gauge metric.
         def gauge(namespace, metric_name, value, tags: {}, common: true)
-          @backend.gauge(namespace, metric_name, value, tags: tags, common: common)
+          @adapter.gauge(namespace, metric_name, value, tags: tags, common: common)
         end
 
         # Tracks rate metric.
         def rate(namespace, metric_name, value, tags: {}, common: true)
-          @backend.rate(namespace, metric_name, value, tags: tags, common: common)
+          @adapter.rate(namespace, metric_name, value, tags: tags, common: common)
         end
 
         # Tracks distribution metric.
         def distribution(namespace, metric_name, value, tags: {}, common: true)
-          @backend.distribution(namespace, metric_name, value, tags: tags, common: common)
+          @adapter.distribution(namespace, metric_name, value, tags: tags, common: common)
         end
 
         def after_fork
-          @backend.after_fork
+          @adapter.after_fork
         end
       end
     end

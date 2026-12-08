@@ -2,8 +2,8 @@ require "spec_helper"
 
 require "datadog/core/telemetry/component"
 
-RSpec.describe Datadog::Core::Telemetry::NativeBackend do
-  subject(:backend) do
+RSpec.describe Datadog::Core::Telemetry::NativeAdapter do
+  subject(:adapter) do
     described_class.new(
       settings: settings,
       agent_settings: agent_settings,
@@ -70,7 +70,7 @@ RSpec.describe Datadog::Core::Telemetry::NativeBackend do
   end
 
   after do
-    backend.shutdown!
+    adapter.shutdown!
   end
 
   describe ".unsupported_reason" do
@@ -87,7 +87,7 @@ RSpec.describe Datadog::Core::Telemetry::NativeBackend do
 
   describe "native worker construction" do
     it "builds one native worker with the emitter fields" do
-      backend
+      adapter
 
       expect(native_worker_args[:url]).to start_with "http://127.0.0.1:8126"
       expect(native_worker_args[:timeout_milliseconds]).to be > 0
@@ -107,7 +107,7 @@ RSpec.describe Datadog::Core::Telemetry::NativeBackend do
       let(:enabled) { false }
 
       it "does not build a native worker" do
-        backend
+        adapter
 
         expect(native_worker_args).to be_empty
       end
@@ -120,11 +120,11 @@ RSpec.describe Datadog::Core::Telemetry::NativeBackend do
       end
 
       it "does not build a native worker and routes metrics through Ruby" do
-        expect(backend.native_worker).to be_nil
+        expect(adapter.native_worker).to be_nil
 
-        backend.inc("tracers", "metric", 1)
+        adapter.inc("tracers", "metric", 1)
 
-        series = backend.metrics_manager.flush!.flat_map { |event| event.payload[:series] }
+        series = adapter.metrics_manager.flush!.flat_map { |event| event.payload[:series] }
         expect(series).to include(hash_including(metric: "metric"))
       end
     end
@@ -132,8 +132,8 @@ RSpec.describe Datadog::Core::Telemetry::NativeBackend do
 
   describe "metric methods" do
     it "registers one context per metric and adds points with tag pairs" do
-      backend.inc("tracers", "metric", 5, tags: ["a:b"], common: true)
-      backend.inc("tracers", "metric", 3, tags: {"c" => "d"})
+      adapter.inc("tracers", "metric", 5, tags: ["a:b"], common: true)
+      adapter.inc("tracers", "metric", 3, tags: {"c" => "d"})
 
       expect(native_worker).to have_received(:_register_metric_context)
         .with("metric", :count, true, :tracers).once
@@ -142,7 +142,7 @@ RSpec.describe Datadog::Core::Telemetry::NativeBackend do
     end
 
     it "dec submits a negative count point" do
-      backend.dec("tracers", "metric", 2)
+      adapter.dec("tracers", "metric", 2)
 
       expect(native_worker).to have_received(:_register_metric_context)
         .with("metric", :count, true, :tracers)
@@ -150,9 +150,9 @@ RSpec.describe Datadog::Core::Telemetry::NativeBackend do
     end
 
     it "gauge, rate, and distribution register their metric types" do
-      backend.gauge("tracers", "m_gauge", 1)
-      backend.rate("tracers", "m_rate", 2)
-      backend.distribution("tracers", "m_dist", 3)
+      adapter.gauge("tracers", "m_gauge", 1)
+      adapter.rate("tracers", "m_rate", 2)
+      adapter.distribution("tracers", "m_dist", 3)
 
       expect(native_worker).to have_received(:_register_metric_context)
         .with("m_gauge", :gauge, true, :tracers)
@@ -163,8 +163,8 @@ RSpec.describe Datadog::Core::Telemetry::NativeBackend do
     end
 
     it "registers a separate context when common differs" do
-      backend.inc("tracers", "metric", 1, common: true)
-      backend.inc("tracers", "metric", 1, common: false)
+      adapter.inc("tracers", "metric", 1, common: true)
+      adapter.inc("tracers", "metric", 1, common: false)
 
       expect(native_worker).to have_received(:_register_metric_context).twice
     end
@@ -173,7 +173,7 @@ RSpec.describe Datadog::Core::Telemetry::NativeBackend do
       let(:metrics_enabled) { false }
 
       it "does not add points" do
-        backend.inc("tracers", "metric", 1)
+        adapter.inc("tracers", "metric", 1)
 
         expect(native_worker).not_to have_received(:_add_point)
       end
@@ -185,7 +185,7 @@ RSpec.describe Datadog::Core::Telemetry::NativeBackend do
       end
 
       it "swallows the error" do
-        expect { backend.inc("tracers", "metric", 1) }.not_to raise_error
+        expect { adapter.inc("tracers", "metric", 1) }.not_to raise_error
       end
     end
   end
@@ -196,15 +196,15 @@ RSpec.describe Datadog::Core::Telemetry::NativeBackend do
     end
 
     it "sends the log to the native worker" do
-      backend.add_log(log_event)
+      adapter.add_log(log_event)
 
       expect(native_worker).to have_received(:_add_log).with("message", "message", :error, "trace")
     end
 
     it "falls back to the Ruby event queue when there is no native worker" do
-      backend.after_fork
+      adapter.after_fork
 
-      backend.add_log(log_event)
+      adapter.add_log(log_event)
 
       expect(ruby_worker).to have_received(:enqueue).with(log_event)
     end
@@ -212,7 +212,7 @@ RSpec.describe Datadog::Core::Telemetry::NativeBackend do
 
   describe "#start" do
     it "starts the native worker and the Ruby event worker" do
-      backend.start(:initial_event)
+      adapter.start(:initial_event)
 
       expect(ruby_worker).to have_received(:start).with(:initial_event)
       expect(native_worker).to have_received(:_start)
@@ -221,22 +221,22 @@ RSpec.describe Datadog::Core::Telemetry::NativeBackend do
 
   describe "#after_fork" do
     it "drops the native worker and falls back to Ruby metrics" do
-      backend.inc("tracers", "metric", 1)
-      backend.after_fork
+      adapter.inc("tracers", "metric", 1)
+      adapter.after_fork
 
-      expect(backend.native_worker).to be_nil
+      expect(adapter.native_worker).to be_nil
 
-      backend.inc("tracers", "metric", 4)
+      adapter.inc("tracers", "metric", 4)
 
       expect(native_worker).to have_received(:_add_point).once
-      series = backend.metrics_manager.flush!.flat_map { |event| event.payload[:series] }
+      series = adapter.metrics_manager.flush!.flat_map { |event| event.payload[:series] }
       expect(series).to include(hash_including(metric: "metric"))
     end
   end
 
   describe "#shutdown!" do
     it "shuts down the native worker with the configured timeout" do
-      backend.shutdown!
+      adapter.shutdown!
 
       expect(native_worker).to have_received(:_shutdown).with(1000)
     end
@@ -252,8 +252,8 @@ RSpec.describe Datadog::Core::Telemetry::NativeBackend do
       )
     end
 
-    it "selects the native backend" do
-      expect(component.backend).to be_a(described_class)
+    it "selects the native adapter" do
+      expect(component.adapter).to be_a(described_class)
     end
 
     context "when native_worker is disabled" do
@@ -261,9 +261,9 @@ RSpec.describe Datadog::Core::Telemetry::NativeBackend do
         settings.telemetry.native_worker = false
       end
 
-      it "selects the Ruby backend" do
-        expect(component.backend).to be_a(Datadog::Core::Telemetry::RubyBackend)
-        expect(component.backend).not_to be_a(described_class)
+      it "selects the Ruby adapter" do
+        expect(component.adapter).to be_a(Datadog::Core::Telemetry::RubyAdapter)
+        expect(component.adapter).not_to be_a(described_class)
       end
     end
 
@@ -272,9 +272,9 @@ RSpec.describe Datadog::Core::Telemetry::NativeBackend do
         stub_const("Datadog::Core::LIBDATADOG_API_FAILURE", "LoadError: nope")
       end
 
-      it "selects the Ruby backend" do
-        expect(component.backend).to be_a(Datadog::Core::Telemetry::RubyBackend)
-        expect(component.backend).not_to be_a(described_class)
+      it "selects the Ruby adapter" do
+        expect(component.adapter).to be_a(Datadog::Core::Telemetry::RubyAdapter)
+        expect(component.adapter).not_to be_a(described_class)
       end
     end
   end

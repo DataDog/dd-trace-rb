@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "ruby_backend"
+require_relative "ruby_adapter"
 require_relative "../environment/ext"
 require_relative "../environment/identity"
 require_relative "../environment/platform"
@@ -8,13 +8,13 @@ require_relative "../environment/platform"
 module Datadog
   module Core
     module Telemetry
-      # Native telemetry backend: the metric and log methods delegate to one
+      # Native telemetry adapter: the metric and log methods delegate to one
       # Rust telemetry worker through libdatadog. Lifecycle events stay on the
-      # Ruby event layer inherited from RubyBackend until the lifecycle
+      # Ruby event layer inherited from RubyAdapter until the lifecycle
       # migration step moves them onto the native worker.
       #
       # @api private
-      class NativeBackend < RubyBackend
+      class NativeAdapter < RubyAdapter
         LOG_LEVELS = {
           "ERROR" => :error,
           "WARN" => :warn,
@@ -93,7 +93,7 @@ module Datadog
         # Runs in the forked child. The Rust worker thread does not survive a
         # fork, and a worker rebuilt in the child never flushes, so the native
         # worker is dropped and metric and log calls fall back to the Ruby
-        # paths inherited from RubyBackend.
+        # paths inherited from RubyAdapter.
         # ponytail: revisit when libdatadog provides a fork-safe telemetry
         # worker. Until then, forked children aggregate metrics in Ruby.
         def after_fork

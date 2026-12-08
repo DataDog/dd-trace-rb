@@ -7,17 +7,17 @@ require "datadog/core/telemetry/event/log"
 require "socket"
 require "json"
 
-# Wire-level parity between the Ruby and Native telemetry backends.
+# Wire-level parity between the Ruby and Native telemetry adapters.
 #
-# Each backend runs the same scenario in a forked child process against a
+# Each adapter runs the same scenario in a forked child process against a
 # capturing mock agent, like the native transport conformance specs.
-# The child reports its backend class and the parsed request bodies, so a
-# silent fallback to the Ruby backend fails loudly instead of passing.
+# The child reports its adapter class and the parsed request bodies, so a
+# silent fallback to the Ruby adapter fails loudly instead of passing.
 #
-# Payloads are normalized to a backend-independent shape (timestamps,
-# aggregation intervals, and sketch encoding are backend-specific) and
-# compared against explicit expectations shared by both backends.
-RSpec.describe "Telemetry backend wire parity" do
+# Payloads are normalized to a adapter-independent shape (timestamps,
+# aggregation intervals, and sketch encoding are adapter-specific) and
+# compared against explicit expectations shared by both adapters.
+RSpec.describe "Telemetry adapter wire parity" do
   before do
     skip_if_libdatadog_not_supported
   end
@@ -113,7 +113,7 @@ RSpec.describe "Telemetry backend wire parity" do
   end
 
   # Runs the scenario in a forked process and returns its reported wire
-  # data: {"backend" => class name, "requests" => parsed bodies} or
+  # data: {"adapter" => class name, "requests" => parsed bodies} or
   # {"error" => message}.
   def run_child(native_worker:, scenario:)
     out_read, out_write = IO.pipe
@@ -144,10 +144,10 @@ RSpec.describe "Telemetry backend wire parity" do
     component = Datadog.send(:components).telemetry
     scenario.call(component)
     component.shutdown!
-    sleep 1 # both backends deliver the final flush asynchronously
+    sleep 1 # both adapters deliver the final flush asynchronously
 
     {
-      "backend" => component.backend.class.name,
+      "adapter" => component.adapter.class.name,
       "requests" => agent.requests.select { |r| r[:path].include?("apmtelemetry") }.map { |r| JSON.parse(r[:body]) },
     }
   rescue => e
@@ -155,7 +155,7 @@ RSpec.describe "Telemetry backend wire parity" do
   end
 
   # Flattens message-batches and normalizes each entry into a shape that
-  # is comparable across backends.
+  # is comparable across adapters.
   def normalize(requests)
     metrics = {}
     distributions = []
@@ -202,8 +202,8 @@ RSpec.describe "Telemetry backend wire parity" do
   def normalized(native_worker:, scenario:)
     data = wire_data(native_worker: native_worker, scenario: scenario)
     expect(data["error"]).to be_nil, "child process failed: #{data["error"]}"
-    expected_backend = native_worker ? "Datadog::Core::Telemetry::NativeBackend" : "Datadog::Core::Telemetry::RubyBackend"
-    expect(data["backend"]).to eq(expected_backend)
+    expected_adapter = native_worker ? "Datadog::Core::Telemetry::NativeAdapter" : "Datadog::Core::Telemetry::RubyAdapter"
+    expect(data["adapter"]).to eq(expected_adapter)
     normalize(data["requests"])
   end
 
@@ -211,7 +211,7 @@ RSpec.describe "Telemetry backend wire parity" do
     let(:wire) { normalized(native_worker: native_worker, scenario: metrics_scenario) }
 
     it "sends the same generate-metrics series" do
-      # The rate value_sum is backend-specific (Ruby divides by the
+      # The rate value_sum is adapter-specific (Ruby divides by the
       # aggregation interval) and covered by its own example below.
       actual = wire["metrics"].each_value { |m| m.delete("value_sum") if m["type"] == "rate" }
       expect(actual).to eq(expected_metrics)
@@ -230,9 +230,9 @@ RSpec.describe "Telemetry backend wire parity" do
       expect(wire["lifecycle"]).to include("app-started")
     end
 
-    it "submits rate values in backend-specific units" do
-      # RubyBackend divides by the metrics aggregation interval (10s):
-      # 7 / 10 = 0.7. NativeBackend submits the raw value: 7.0.
+    it "submits rate values in adapter-specific units" do
+      # RubyAdapter divides by the metrics aggregation interval (10s):
+      # 7 / 10 = 0.7. NativeAdapter submits the raw value: 7.0.
       # Divergence tracked in telemetry-migration-progress.md.
       value = wire["metrics"]["parity.rate"]["value_sum"]
       expect(value).to eq(native_worker ? 7.0 : 0.7)
@@ -254,9 +254,9 @@ RSpec.describe "Telemetry backend wire parity" do
   end
 
   [false, true].each do |native_worker|
-    backend = native_worker ? "native" : "ruby"
+    adapter = native_worker ? "native" : "ruby"
 
-    describe "with the #{backend} backend" do
+    describe "with the #{adapter} adapter" do
       it_behaves_like "metrics scenario parity", native_worker: native_worker
       it_behaves_like "logs scenario parity", native_worker: native_worker
     end

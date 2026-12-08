@@ -10,12 +10,12 @@ require_relative "../configuration/agentless_settings_resolver"
 module Datadog
   module Core
     module Telemetry
-      # Ruby telemetry backend: the metrics manager, the event worker, and
-      # the HTTP transport, unchanged from before the backend seam existed.
-      # The component selects between this and a native backend.
+      # Ruby telemetry adapter: the metrics manager, the event worker, and
+      # the HTTP transport, unchanged from before the adapter seam existed.
+      # The component selects between this and a native adapter.
       #
       # @api private
-      class RubyBackend
+      class RubyAdapter
         attr_reader :metrics_manager
         attr_reader :transport
         attr_reader :worker

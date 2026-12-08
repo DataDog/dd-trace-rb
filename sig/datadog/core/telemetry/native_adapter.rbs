@@ -1,7 +1,7 @@
 module Datadog
   module Core
     module Telemetry
-      class NativeBackend < RubyBackend
+      class NativeAdapter < RubyAdapter
         LOG_LEVELS: Hash[String, Symbol]
 
         @shutdown_timeout_ms: Integer
