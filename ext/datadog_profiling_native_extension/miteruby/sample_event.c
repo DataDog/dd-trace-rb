@@ -29,14 +29,13 @@ static bool miteruby_sample_event_publish_internal(
   miteruby_raw_events_queue_t *raw_events_queue, value_thread_t thread, const sigset_t *signal_mask, cpu_time_t cpu_time,
   monotonic_time_t timestamp, const miteruby_gvl_period_t *period
 );
-static inline monotonic_time_t monotonic_time_now(void);
 
 static bool miteruby_sample_event_try_publish(
   miteruby_raw_events_queue_t *raw_events_queue, value_thread_t thread, const sigset_t *signal_mask, cpu_time_t cpu_time
 ) {
   if (miteruby_can_overflow(MITERUBY_PUBLISH_STACK_BUDGET)) return false;
 
-  return miteruby_sample_event_publish_internal(raw_events_queue, thread, signal_mask, cpu_time, monotonic_time_now(), NULL);
+  return miteruby_sample_event_publish_internal(raw_events_queue, thread, signal_mask, cpu_time, monotonic_wall_time_now_ns(), NULL);
 }
 
 bool miteruby_publish_gvl_period(
@@ -73,17 +72,13 @@ bool miteruby_sample_event_publish_testing(miteruby_raw_events_queue_t *raw_even
   return miteruby_sample_event_try_publish(raw_events_queue, thread, signal_mask, cpu_time);
 }
 
-static inline monotonic_time_t monotonic_time_now(void) {
-  return monotonic_wall_time_now_ns();
-}
-
 bool miteruby_publish_gc_step(miteruby_raw_events_queue_t *queue, cpu_time_t start_cpu_time, monotonic_time_t start_wall_time) {
   if (start_wall_time == INVALID_TIME) return false;
 
   gc_profile_metadata metadata = gc_profiling_snapshot();
   value_thread_t thread = {.value = rb_thread_current()};
   cpu_time_t end_cpu_time = miteruby_current_thread_cpu_time();
-  monotonic_time_t end_wall_time = monotonic_time_now();
+  monotonic_time_t end_wall_time = monotonic_wall_time_now_ns();
   miteruby_gc_event_t step = {
     .header = {
       .size_words = sizeof(step) / sizeof(uint64_t),
