@@ -42,22 +42,22 @@ static struct {
   const char *class_name;
   const char *method_name;
   bool singleton;
-  ddog_CharSlice state;
+  sample_state state;
   method_implementation implementation;
 } sample_state_methods[] = {
-  {"Kernel", "sleep", false, DDOG_CHARSLICE_C("sleeping"), {0}},
-  {"Kernel", "select", false, DDOG_CHARSLICE_C("waiting"), {0}},
-  {"Thread", "join", false, DDOG_CHARSLICE_C("blocked"), {0}},
-  {"Thread::Mutex", "synchronize", false, DDOG_CHARSLICE_C("blocked"), {0}},
-  {"Thread::Mutex", "lock", false, DDOG_CHARSLICE_C("blocked"), {0}},
-  {"Thread::Mutex", "sleep", false, DDOG_CHARSLICE_C("sleeping"), {0}},
-  {"Monitor", "synchronize", false, DDOG_CHARSLICE_C("blocked"), {0}},
-  {"IO", "wait_readable", false, DDOG_CHARSLICE_C("network"), {0}},
-  {"Thread::Queue", "pop", false, DDOG_CHARSLICE_C("waiting"), {0}},
-  {"Thread::SizedQueue", "pop", false, DDOG_CHARSLICE_C("waiting"), {0}},
-  {"Thread::ConditionVariable", "wait", false, DDOG_CHARSLICE_C("waiting"), {0}},
-  {"Datadog::Profiling::Collectors::IdleSamplingHelper", "_native_idle_sampling_loop", true, DDOG_CHARSLICE_C("waiting"), {0}},
-  {"Datadog::Profiling::Collectors::CpuAndWallTimeWorker", "_native_sampling_loop", true, DDOG_CHARSLICE_C("sleeping"), {0}},
+  {"Kernel", "sleep", false, SAMPLE_STATE_SLEEPING, {0}},
+  {"Kernel", "select", false, SAMPLE_STATE_WAITING, {0}},
+  {"Thread", "join", false, SAMPLE_STATE_BLOCKED, {0}},
+  {"Thread::Mutex", "synchronize", false, SAMPLE_STATE_BLOCKED, {0}},
+  {"Thread::Mutex", "lock", false, SAMPLE_STATE_BLOCKED, {0}},
+  {"Thread::Mutex", "sleep", false, SAMPLE_STATE_SLEEPING, {0}},
+  {"Monitor", "synchronize", false, SAMPLE_STATE_BLOCKED, {0}},
+  {"IO", "wait_readable", false, SAMPLE_STATE_NETWORK, {0}},
+  {"Thread::Queue", "pop", false, SAMPLE_STATE_WAITING, {0}},
+  {"Thread::SizedQueue", "pop", false, SAMPLE_STATE_WAITING, {0}},
+  {"Thread::ConditionVariable", "wait", false, SAMPLE_STATE_WAITING, {0}},
+  {"Datadog::Profiling::Collectors::IdleSamplingHelper", "_native_idle_sampling_loop", true, SAMPLE_STATE_WAITING, {0}},
+  {"Datadog::Profiling::Collectors::CpuAndWallTimeWorker", "_native_sampling_loop", true, SAMPLE_STATE_SLEEPING, {0}},
 };
 
 void collectors_stack_init(VALUE profiling_module) {
@@ -270,6 +270,21 @@ static inline ddog_CharSlice unqualified_name(const rb_callable_method_entry_t *
   return (name == Qfalse) ? DDOG_CHARSLICE_C("") : char_slice_from_ruby_string(name);
 }
 
+static const ddog_CharSlice sample_state_names[] = {
+  [SAMPLE_STATE_SLEEPING] = DDOG_CHARSLICE_C("sleeping"),
+  [SAMPLE_STATE_WAITING] = DDOG_CHARSLICE_C("waiting"),
+  [SAMPLE_STATE_BLOCKED] = DDOG_CHARSLICE_C("blocked"),
+  [SAMPLE_STATE_NETWORK] = DDOG_CHARSLICE_C("network"),
+};
+
+sample_state sample_state_for_frame(const rb_iseq_t *iseq, native_function_pointer cfunc) {
+  for (size_t i = 0; i < sizeof(sample_state_methods) / sizeof(sample_state_methods[0]); i++) {
+    method_implementation known = sample_state_methods[i].implementation;
+    if (iseq ? iseq == known.iseq : cfunc == known.cfunc) return sample_state_methods[i].state;
+  }
+  return SAMPLE_STATE_UNKNOWN;
+}
+
 // The top frame only approximates the reason for wall-time without CPU time; GVL events take precedence.
 static void categorize_sample_state(sample_labels labels, const rb_iseq_t *iseq, native_function_pointer cfunc) {
   if (labels.is_gvl_waiting_state) {
@@ -277,13 +292,8 @@ static void categorize_sample_state(sample_labels labels, const rb_iseq_t *iseq,
     return;
   }
 
-  for (size_t i = 0; i < sizeof(sample_state_methods) / sizeof(sample_state_methods[0]); i++) {
-    method_implementation known = sample_state_methods[i].implementation;
-    if (iseq ? iseq == known.iseq : cfunc == known.cfunc) {
-      labels.state_label->str = sample_state_methods[i].state;
-      return;
-    }
-  }
+  sample_state state = sample_state_for_frame(iseq, cfunc);
+  if (state != SAMPLE_STATE_UNKNOWN) labels.state_label->str = sample_state_names[state];
 }
 
 // Idea: Should we release the global vm lock (GVL) after we get the data from `rb_profile_frames`? That way other Ruby threads

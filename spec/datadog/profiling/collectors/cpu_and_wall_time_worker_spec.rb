@@ -2181,7 +2181,7 @@ RSpec.describe Datadog::Profiling::Collectors::CpuAndWallTimeWorker do
       new_thread&.join
     end
 
-    it "splits a period without the GVL into blocked time and waiting for the GVL" do
+    it "splits a period without the GVL into sleeping and waiting for the GVL" do
       cpu_and_wall_time_worker.start
       wait_until_running
 
@@ -2191,7 +2191,7 @@ RSpec.describe Datadog::Profiling::Collectors::CpuAndWallTimeWorker do
       sleeper.join
 
       samples = miteruby_samples_for(sleeper)
-      blocked = samples.find { |sample| sample.labels[:state] == "unknown" }
+      blocked = samples.find { |sample| sample.labels[:state] == "sleeping" }
       waiting = samples.find { |sample| sample.labels[:state] == "waiting for gvl" }
 
       expect(blocked).to_not be_nil
@@ -2219,7 +2219,7 @@ RSpec.describe Datadog::Profiling::Collectors::CpuAndWallTimeWorker do
       blocked_thread.join
 
       [first_export, second_export].each do |samples|
-        blocked = samples.find { |sample| sample.labels[:state] == "unknown" }
+        blocked = samples.find { |sample| sample.labels[:state] == "waiting" }
         expect(blocked).to_not be_nil
         expect(blocked.locations.first.label).to eq("Thread::Queue#pop")
       end

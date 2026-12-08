@@ -8,6 +8,7 @@
 #include "../encoded_profile.h"
 #include "../helpers.h"
 #include "../libdatadog_helpers.h"
+#include "../collectors_stack.h"
 #include "../private_vm_api_access.h"
 #include "../native_filenames.h"
 #include "../ruby_helpers.h"
@@ -88,6 +89,10 @@ enum fixed_strings {
   PPROF_STRING_UNNAMED_THREAD,
   PPROF_STRING_UNKNOWN,
   PPROF_STRING_WAITING_FOR_GVL,
+  PPROF_STRING_SLEEPING,
+  PPROF_STRING_WAITING,
+  PPROF_STRING_BLOCKED,
+  PPROF_STRING_NETWORK,
   PPROF_STRING_GC_ID,
   PPROF_STRING_GC_NAME,
   PPROF_STRING_EVENT,
@@ -129,6 +134,18 @@ static const char *const fixed_string_values[] = {
   [PPROF_STRING_UNNAMED_THREAD] = "(Unnamed thread)",
   [PPROF_STRING_UNKNOWN] = "unknown",
   [PPROF_STRING_WAITING_FOR_GVL] = "waiting for gvl",
+  [PPROF_STRING_SLEEPING] = "sleeping",
+  [PPROF_STRING_WAITING] = "waiting",
+  [PPROF_STRING_BLOCKED] = "blocked",
+  [PPROF_STRING_NETWORK] = "network",
+};
+
+static const uint32_t sample_state_string_ids[] = {
+  [SAMPLE_STATE_UNKNOWN] = PPROF_STRING_UNKNOWN,
+  [SAMPLE_STATE_SLEEPING] = PPROF_STRING_SLEEPING,
+  [SAMPLE_STATE_WAITING] = PPROF_STRING_WAITING,
+  [SAMPLE_STATE_BLOCKED] = PPROF_STRING_BLOCKED,
+  [SAMPLE_STATE_NETWORK] = PPROF_STRING_NETWORK,
 };
 
 enum fixed_functions {
@@ -197,6 +214,9 @@ typedef struct {
   miteruby_interned_threads_array_t interned_threads;
   // Indexed by miteruby_thread_id_t. Filled once preparation stops changing thread_contexts, whose entries can move.
   serializer_thread_context **thread_contexts_by_id;
+  // Indexed by location index: the sample_state of the location's function, computed with the GVL during preparation.
+  uint8_t *location_states;
+  size_t location_count;
   size_t function_count;
   uint32_t thread_count;
   ZSTD_CCtx *compression_context; // Backed by compression_workspace
@@ -262,6 +282,9 @@ static void release_batch(miteruby_serializer_persistent_state_t *state) {
   state->interned_events_queue = NULL;
   miteruby_allocator_free(state->thread_contexts_by_id);
   state->thread_contexts_by_id = NULL;
+  miteruby_allocator_free(state->location_states);
+  state->location_states = NULL;
+  state->location_count = 0;
 }
 
 static void serializer_free(void *data) {
@@ -285,6 +308,7 @@ static size_t serializer_size(const void *data) {
     miteruby_allocator_alloc_size(state->interned_locations.entries) +
     miteruby_allocator_alloc_size(state->interned_threads.entries) +
     miteruby_allocator_alloc_size(state->thread_contexts_by_id) +
+    miteruby_allocator_alloc_size(state->location_states) +
     miteruby_allocator_alloc_size(state->compression_workspace) +
     miteruby_allocator_alloc_size(state->thread_contexts.buckets) : 0;
 }
@@ -324,6 +348,7 @@ MITERUBY_INTERNAL void miteruby_serializer_raise_if_failed(miteruby_serializer_e
     case MITERUBY_SERIALIZER_THREAD_CONTEXTS_FULL: rb_raise(rb_eRuntimeError, "Miteruby streaming thread contexts map is full");
     case MITERUBY_SERIALIZER_THREAD_CONTEXT_MISSING: rb_raise(rb_eRuntimeError, "Miteruby streaming sample has no prepared thread context");
     case MITERUBY_SERIALIZER_THREAD_CONTEXTS_BY_ID_ALLOCATION_ERROR: rb_raise(rb_eRuntimeError, "Failed to allocate miteruby.serializer_thread_contexts_by_id");
+    case MITERUBY_SERIALIZER_LOCATION_STATES_ALLOCATION_ERROR: rb_raise(rb_eRuntimeError, "Failed to allocate miteruby.serializer_location_states");
     case MITERUBY_SERIALIZER_INVALID_COMPRESSED_STACK: rb_raise(rb_eRuntimeError, "Miteruby invalid compressed stack");
     case MITERUBY_SERIALIZER_STRING_TABLE_ENCODING_ERROR: rb_raise(rb_eRuntimeError, "Failed to encode streaming string table");
     case MITERUBY_SERIALIZER_LOCATION_ENCODING_ERROR: rb_raise(rb_eRuntimeError, "Failed to encode streaming location");
@@ -661,11 +686,18 @@ static miteruby_serializer_exit_reason_t emit_stack_sample(
   return emit_sample_fragment(stream, location_ids, location_count, values, labels, sizeof(labels) / sizeof(labels[0]));
 }
 
+// The state for time a thread spent without the GVL, from its top frame; placeholders like truncated frames have none.
+static uint32_t blocked_state_for(const miteruby_serializer_persistent_state_t *state, uint64_t top_location_id) {
+  if (top_location_id < PPROF_LOCATION_FIRST_DYNAMIC) return PPROF_STRING_UNKNOWN;
+  uint64_t index = top_location_id - PPROF_LOCATION_FIRST_DYNAMIC;
+  return index < state->location_count ? sample_state_string_ids[state->location_states[index]] : PPROF_STRING_UNKNOWN;
+}
+
 // Splits the period into: running since the previous sample until SUSPENDED, without the GVL until READY, then
 // waiting for the GVL. All use the period's stack.
 static miteruby_serializer_exit_reason_t emit_gvl_period(
   pb_ostream_t *stream, const uint64_t *location_ids, size_t location_count, serializer_thread_context *context,
-  const miteruby_event_deduped_gvl_period_t *event, monotonic_to_system_epoch_state *time_converter
+  const miteruby_event_deduped_gvl_period_t *event, uint32_t blocked_state, monotonic_to_system_epoch_state *time_converter
 ) {
   const miteruby_gvl_period_t *period = &event->period;
   long suspended_at_ns = period->suspended_at.ns;
@@ -682,14 +714,13 @@ static miteruby_serializer_exit_reason_t emit_gvl_period(
   if (wait_start_ns > suspended_at_ns) {
     cpu_time_t start_cpu = period->suspended_cpu_time;
     cpu_time_t end_cpu = event->header.cpu_time;
-    // TODO: Categorize the state from the top frame, like the stack collector does (sleeping, waiting, network, ...)
     miteruby_sample_values blocked = {
       .wall_time_ns = wait_start_ns - suspended_at_ns,
       .cpu_time_ns = start_cpu.ns != INVALID_CPU_TIME.ns && end_cpu.ns > start_cpu.ns ? end_cpu.ns - start_cpu.ns : 0,
       .cpu_or_wall_samples = 1,
     };
     RETURN_IF_ERROR(emit_stack_sample(
-      stream, location_ids, location_count, blocked, context, PPROF_STRING_UNKNOWN, monotonic_to_system_epoch_ns(time_converter, wait_start_ns)
+      stream, location_ids, location_count, blocked, context, blocked_state, monotonic_to_system_epoch_ns(time_converter, wait_start_ns)
     ));
   }
 
@@ -900,9 +931,19 @@ static miteruby_serializer_exit_reason_t prepare_serialize_with_gvl(
   }
 
   // 5. Emit FragmentLocation: From profile data (Requires GVL)
+  miteruby_allocator_free(state->location_states);
+  state->location_states = NULL;
+  state->location_count = 0;
+  if (interned_locations->count > 0) {
+    state->location_states = miteruby_allocator_alloc(interned_locations->count, "serializer_location_states");
+    if (state->location_states == NULL) return MITERUBY_SERIALIZER_LOCATION_STATES_ALLOCATION_ERROR;
+    state->location_count = interned_locations->count;
+  }
   for (size_t i = 0; i < interned_locations->count; i++) {
     miteruby_location_t location = interned_locations->entries[i];
-    const rb_iseq_t *iseq = interned_functions->entries[location.function_id.value].iseq;
+    miteruby_function_t function = interned_functions->entries[location.function_id.value];
+    const rb_iseq_t *iseq = function.iseq;
+    state->location_states[i] = (uint8_t) sample_state_for_frame(iseq, iseq == NULL ? ddtrace_cme_cfunc_func(function.cme) : NULL);
     // Upcall into Ruby: safe_rb_iseq_line_no -> Calculate line number
     uint32_t line = location.bytecode_pos.value != UINT16_MAX ? safe_rb_iseq_line_no(iseq, location.bytecode_pos.value) : 0;
     RETURN_IF_ERROR(emit_location_fragment(stream, location_id_for(i), function_id_for(location.function_id.value), line));
@@ -1024,7 +1065,8 @@ static miteruby_serializer_exit_reason_t serialize_no_gvl(miteruby_serializer_pe
     if (header->kind == MITERUBY_KIND_GVL_PERIOD) {
       // The three segments fit in the space flush_if_needed leaves.
       RETURN_IF_ERROR(emit_gvl_period(
-        stream, location_ids, location_count, context, (const miteruby_event_deduped_gvl_period_t *)header, &time_converter
+        stream, location_ids, location_count, context, (const miteruby_event_deduped_gvl_period_t *)header,
+        blocked_state_for(state, location_ids[0]), &time_converter
       ));
     } else {
       miteruby_sample_values values = sample_values_for(context, event);

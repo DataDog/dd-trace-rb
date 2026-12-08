@@ -6,6 +6,18 @@
 #include "stack_recorder.h"
 #include "native_filenames.h"
 
+// What a thread that is not running is doing, guessed from its top frame.
+typedef enum {
+  SAMPLE_STATE_UNKNOWN,
+  SAMPLE_STATE_SLEEPING,
+  SAMPLE_STATE_WAITING,
+  SAMPLE_STATE_BLOCKED,
+  SAMPLE_STATE_NETWORK,
+} sample_state;
+
+// SAMPLE_STATE_UNKNOWN unless the frame runs one of the methods threads usually block in; cfunc is used when iseq is NULL.
+sample_state sample_state_for_frame(const rb_iseq_t *iseq, native_function_pointer cfunc);
+
 #define MIN_FRAMES_LIMIT            400
 #define MIN_FRAMES_LIMIT_AS_STRING "400"
 #define MAX_FRAMES_LIMIT            600
