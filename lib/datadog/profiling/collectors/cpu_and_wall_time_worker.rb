@@ -155,19 +155,22 @@ module Datadog
 
             @idle_sampling_helper.stop
             @miteruby_consumer_enabled = false
+
+            if @worker_thread
+              self.class._native_stop(self, @worker_thread)
+
+              @worker_thread.join
+              @worker_thread = nil
+              @worker_state.reset!
+            end
+
+            # The final export comes after this, without a consumer: it gets only what the consumer has already interned.
+            self.class._native_miteruby_consumer_drain if @miteruby_serializer
             stop_miteruby_consumer
             if (hooks = @miteruby_fork_hooks)
               hooks.each { |stage, callback| Core::Utils::AtForkMonkeyPatch.remove_at_fork(stage, callback) }
               @miteruby_fork_hooks = nil
             end
-
-            return unless @worker_thread
-
-            self.class._native_stop(self, @worker_thread)
-
-            @worker_thread.join
-            @worker_thread = nil
-            @worker_state.reset!
           end
         end
 

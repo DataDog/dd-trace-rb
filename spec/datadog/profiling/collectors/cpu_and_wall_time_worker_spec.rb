@@ -2216,6 +2216,20 @@ RSpec.describe Datadog::Profiling::Collectors::CpuAndWallTimeWorker do
       expect(blocked.locations.first.label).to eq("Thread#join")
     end
 
+    it "reports a period that ended right before stopping, in the final export" do
+      cpu_and_wall_time_worker.start
+      wait_until_running
+
+      Thread.new { spin_holding_the_gvl(0.2) }.join
+      # Like the profiler's shutdown: stop the worker, then export the last profile.
+      cpu_and_wall_time_worker.stop
+      samples = samples_for_thread(samples_from_pprof(cpu_and_wall_time_worker.prepare_serialize.serialize!), Thread.current)
+
+      blocked = samples.find { |sample| sample.labels[:state] == "blocked" }
+      expect(blocked).to_not be_nil
+      expect(blocked.locations.first.label).to eq("Thread#join")
+    end
+
     it "reports a thread that is still without the GVL when exporting" do
       cpu_and_wall_time_worker.start
       wait_until_running

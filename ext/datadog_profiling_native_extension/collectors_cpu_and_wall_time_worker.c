@@ -277,6 +277,7 @@ static VALUE _native_miteruby_raw_events_queue_empty(DDTRACE_UNUSED VALUE self);
 static VALUE _native_miteruby_consumer_consume_loop(DDTRACE_UNUSED VALUE self);
 static VALUE _native_miteruby_reset_after_fork(DDTRACE_UNUSED VALUE self);
 static VALUE _native_miteruby_consumer_prepare_serialize(DDTRACE_UNUSED VALUE self, VALUE serializer_instance);
+static VALUE _native_miteruby_consumer_drain(DDTRACE_UNUSED VALUE self);
 static VALUE _native_miteruby_sample_event_publish_mask(DDTRACE_UNUSED VALUE self);
 static VALUE _native_miteruby_sample_event_publish_testing(DDTRACE_UNUSED VALUE self, VALUE thread, VALUE cpu_time_ns);
 static VALUE _native_miteruby_read_sample_headers(DDTRACE_UNUSED VALUE self);
@@ -406,6 +407,7 @@ void collectors_cpu_and_wall_time_worker_init(VALUE profiling_module) {
   rb_define_method(collectors_cpu_and_wall_time_worker_class, "_native_profiler_internal_thread_done", _native_profiler_internal_thread_done, 0);
   rb_define_singleton_method(collectors_cpu_and_wall_time_worker_class, "_native_prepare_serialize", _native_prepare_serialize, 1);
   rb_define_singleton_method(collectors_cpu_and_wall_time_worker_class, "_native_miteruby_consumer_consume_loop", _native_miteruby_consumer_consume_loop, 0);
+  rb_define_singleton_method(collectors_cpu_and_wall_time_worker_class, "_native_miteruby_consumer_drain", _native_miteruby_consumer_drain, 0);
   rb_define_singleton_method(collectors_cpu_and_wall_time_worker_class, "_native_miteruby_reset_after_fork", _native_miteruby_reset_after_fork, 0);
   rb_define_singleton_method(collectors_cpu_and_wall_time_worker_class, "_native_miteruby_consumer_prepare_serialize", _native_miteruby_consumer_prepare_serialize, 1);
   rb_define_singleton_method(collectors_cpu_and_wall_time_worker_class, "_native_stop", _native_stop, 2);
@@ -1355,6 +1357,11 @@ static void miteruby_report_suspended_threads(cpu_and_wall_time_worker_state *st
     );
   }
   RB_GC_GUARD(threads);
+}
+
+static VALUE _native_miteruby_consumer_drain(DDTRACE_UNUSED VALUE self) {
+  miteruby_consumer_drain();
+  return Qnil;
 }
 
 static VALUE _native_miteruby_consumer_prepare_serialize(DDTRACE_UNUSED VALUE self, VALUE serializer_instance) {
