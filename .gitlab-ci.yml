@@ -20,16 +20,16 @@ include:
   # Manual, allowed-to-fail Speedlab macrobenchmarks measuring this pipeline's build.
   - project: "DataDog/apm-reliability/speedlab"
     file: ".gitlab/ci-sdk-ruby-acme.yml"
-    ref: "fayssal/sdk-ci-dd-trace-rb"
+    ref: "a66a5d18ef5669bbd6ec100dfac7a0d2a583734b"
     inputs:
       stage: macrobenchmarks
-      speedlab_ref: "fayssal/sdk-ci-dd-trace-rb"
+      speedlab_ref: "a66a5d18ef5669bbd6ec100dfac7a0d2a583734b"
   - project: "DataDog/apm-reliability/speedlab"
     file: ".gitlab/ci-sdk-ruby-gitlab.yml"
-    ref: "fayssal/sdk-ci-dd-trace-rb"
+    ref: "a66a5d18ef5669bbd6ec100dfac7a0d2a583734b"
     inputs:
       stage: macrobenchmarks
-      speedlab_ref: "fayssal/sdk-ci-dd-trace-rb"
+      speedlab_ref: "a66a5d18ef5669bbd6ec100dfac7a0d2a583734b"
   # LLM validation gate (prompt/AGENTS.md regression testing) — see ci/README.md in that repo.
   # Pin both refs identically; bump together to adopt a new release.
   - project: "ddoghq/llm-validation-platform"
