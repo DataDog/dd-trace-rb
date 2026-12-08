@@ -184,7 +184,7 @@ RSpec.describe Datadog::AppSec::Metrics::Telemetry do
 
       described_class.report_waf_error(
         Datadog::AppSec::SecurityEngine::Result::Error.new(waf_error_code: -3, duration_ext_ns: 0, input_truncated: false),
-        ruleset_version: "1.2.3"
+        ruleset_version: "1.2.3",
       )
     end
 
@@ -196,7 +196,7 @@ RSpec.describe Datadog::AppSec::Metrics::Telemetry do
           events: [], actions: {}, attributes: {}, keep: false, timeout: false,
           duration_ns: 0, duration_ext_ns: 0, input_truncated: false,
         ),
-        ruleset_version: "1.2.3"
+        ruleset_version: "1.2.3",
       )
     end
   end
