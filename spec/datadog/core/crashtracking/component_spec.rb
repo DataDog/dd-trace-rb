@@ -161,6 +161,15 @@ RSpec.describe Datadog::Core::Crashtracking::Component do
     end
 
     describe "#start" do
+      it "loads the profiling native extension, which registers the signal filter" do
+        crashtracker = build_crashtracker(logger: logger)
+
+        expect(Datadog::Profiling).to receive(:unsupported_reason)
+        expect(described_class).to receive(:_native_start_or_update_on_fork)
+
+        crashtracker.start
+      end
+
       context "when _native_start_or_update_on_fork raises an exception" do
         it "logs the exception" do
           crashtracker = build_crashtracker(logger: logger)

@@ -34,6 +34,8 @@ module Datadog
         attr_reader path_to_crashtracking_receiver_binary: String
         attr_reader logger: untyped
 
+        def load_profiling_native_extension: -> void
+
         def start_or_update_on_fork: (action: :start | :update_on_fork, tags: Hash[String, String]) -> void
 
         def report_unhandled_exception: (Exception) -> void
