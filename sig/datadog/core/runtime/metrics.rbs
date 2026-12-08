@@ -22,6 +22,8 @@ module Datadog
 
         attr_reader runtime_id_enabled: bool
 
+        attr_reader class_count_enabled: bool
+
         def compile_service_tags!: () -> untyped
 
         def nested_gc_metric: (untyped prefix, untyped k, untyped v) -> untyped

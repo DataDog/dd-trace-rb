@@ -26,6 +26,8 @@ module Datadog
           # Initialize the collection of runtime-id
           @runtime_id_enabled = options.fetch(:experimental_runtime_id_enabled, false)
 
+          @class_count_enabled = options.fetch(:class_count_enabled, false)
+
           @process_tags_enabled = options.fetch(:experimental_propagate_process_tags_enabled)
         end
 
@@ -49,7 +51,7 @@ module Datadog
           return unless enabled?
 
           try_flush do
-            if Core::Environment::ClassCount.available?
+            if class_count_enabled && Core::Environment::ClassCount.available?
               gauge(Core::Runtime::Ext::Metrics::METRIC_CLASS_COUNT, Core::Environment::ClassCount.value)
             end
           end
@@ -128,6 +130,7 @@ module Datadog
           :service_tags,
           :services,
           :runtime_id_enabled,
+          :class_count_enabled,
           :process_tags_enabled
 
         def compile_service_tags!
