@@ -702,7 +702,7 @@ static miteruby_serializer_exit_reason_t emit_gvl_period(
   const miteruby_gvl_period_t *period = &event->period;
   monotonic_time_t suspended_at = period->suspended_at;
   monotonic_time_t end = long_max_of(event->header.timestamp, suspended_at);
-  monotonic_time_t wait_start = period->ready_at == INVALID_TIME ? end : long_min_of(long_max_of(period->ready_at, suspended_at), end);
+  monotonic_time_t wait_start = period->ready_at == 0 ? end : long_min_of(long_max_of(period->ready_at, suspended_at), end);
 
   if (context->has_previous_sample && suspended_at > context->monotonic_time_at_previous_sample) {
     miteruby_sample_values running = values_since_previous_sample(context, period->suspended_cpu_time, period->suspended_at);

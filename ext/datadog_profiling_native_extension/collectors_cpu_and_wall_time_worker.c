@@ -1800,7 +1800,6 @@ static VALUE _native_resume_signals(DDTRACE_UNUSED VALUE self) {
       gvl->period = (miteruby_gvl_period_t) {
         .suspended_at = monotonic_wall_time_now_ns(),
         .suspended_cpu_time = cpu_time,
-        .ready_at = INVALID_TIME,
       };
       miteruby_gvl_tracking_unlock(gvl);
     } else if (event_id == RUBY_INTERNAL_THREAD_EVENT_READY) {
@@ -1815,7 +1814,7 @@ static VALUE _native_resume_signals(DDTRACE_UNUSED VALUE self) {
       miteruby_gvl_tracking_unlock(gvl);
       if (period.suspended_at == 0) return;
 
-      if (period.ready_at != INVALID_TIME) {
+      if (period.ready_at != 0) {
         monotonic_time_t waiting_since = long_max_of(period.ready_at, period.suspended_at);
         state->stats.vm_metrics.gvl_waiting_time_ns_total += (uint64_t) (now - waiting_since);
       }

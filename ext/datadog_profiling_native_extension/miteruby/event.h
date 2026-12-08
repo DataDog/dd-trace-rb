@@ -66,7 +66,7 @@ typedef struct {
 typedef struct {
   monotonic_time_t suspended_at;
   cpu_time_t suspended_cpu_time;
-  // When the thread started waiting for the GVL; INVALID_TIME if it never did during the period.
+  // When the thread started waiting for the GVL; 0 if it never did during the period.
   monotonic_time_t ready_at;
 } miteruby_gvl_period_t;
 
