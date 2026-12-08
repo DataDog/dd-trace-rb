@@ -150,6 +150,13 @@ $defs << "-DHAVE_ZJIT_FRAME" if RUBY_VERSION >= "4.1"
 # On older Rubies, there was no primitive mutex and condition variable implemented in `thread_sync.rb` (internal)
 $defs << "-DNO_PRIMITIVE_MUTEX_AND_CONDITION_VARIABLE" if RUBY_VERSION < "4"
 
+# On older Rubies, the non-x86 stack overflow check in Ruby's SIGSEGV handler uses the pthread stack bounds instead of
+# the ones of the current execution context
+$defs << "-DNO_EC_STACK_FOR_STACK_OVERFLOW_CHECK" if RUBY_VERSION < "4"
+
+# On newer Rubies, the non-x86 stack overflow check in Ruby's SIGSEGV handler only accepts faults within one page
+$defs << "-DHAVE_PAGE_SIZED_STACK_OVERFLOW_WINDOW" if RUBY_VERSION >= "4.1"
+
 # This symbol is exclusively visible on certain Ruby versions: 2.6 to 3.2, as well as 3.4 (but not 4.0+)
 # It's only used to get extra information about an object when a failure happens, so it's a "very nice to have" but not
 # actually required for correct behavior of the profiler.

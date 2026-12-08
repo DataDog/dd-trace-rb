@@ -38,6 +38,7 @@
 #endif
 
 #include <ruby.h>
+#include <unistd.h>
 
 #ifndef NO_RACTOR_HEADER_INCLUDE
   #pragma GCC diagnostic push
@@ -68,6 +69,7 @@ static gvl_owner_context_t *get_gvl_owner_context(void);
 typedef struct {
   gvl_owner_context_t *main_ractor_gvl_owner_context;
   const rb_data_type_t *thread_data_type;
+  size_t page_size;
 } private_vm_api_global_t;
 
 // Initialized once on the main ractor with the GVL held, before sampling starts; never rewritten.
@@ -77,6 +79,7 @@ static private_vm_api_global_t private_vm_api_global;
 void private_vm_api_access_init(void) {
   private_vm_api_global.thread_data_type = RTYPEDDATA_TYPE(rb_thread_current());
   private_vm_api_global.main_ractor_gvl_owner_context = get_gvl_owner_context();
+  private_vm_api_global.page_size = (size_t) sysconf(_SC_PAGESIZE);
 }
 
 void private_vm_api_access_self_test(void) {
@@ -962,6 +965,47 @@ void set_per_thread_context(VALUE thread, per_thread_context *value) {
 
 // Is the VM smack in the middle of raising an exception?
 bool is_raised_flag_set(VALUE thread) { return thread_struct_from_object(thread)->ec->raised_flag > 0; }
+
+#if defined(__linux__) && defined(__aarch64__)
+  // Mirrors `ruby_stack_overflowed_p` in Ruby's thread_pthread.c, which the SIGSEGV handler of Ruby uses on non-x86 to
+  // decide to raise a SystemStackError instead of crashing. Called from a signal handler, so must be async-signal-safe.
+  //
+  // On Ruby < 4, Ruby gets the stack bounds in its signal handler with pthread_getattr_np(), which we can't call here.
+  // Instead we use the bounds of the execution context: Ruby gets them with the same call when the thread starts.
+  bool ruby_recovers_from_stack_overflow_at(uintptr_t fault_address) {
+    if (!ruby_native_thread_p()) return false;
+    rb_thread_t *thread = thread_struct_from_object(rb_thread_current());
+    rb_execution_context_t *ec = thread->ec;
+    if (ec == NULL) return false;
+
+    #ifdef NO_EC_STACK_FOR_STACK_OVERFLOW_CHECK
+      // Ruby checks the pthread stack, so it crashes for a fault in the stack of a non-root Fiber.
+      // root_fiber is only set once the thread uses a Fiber, before that it runs on its root fiber.
+      if (thread->root_fiber != NULL && ec->fiber_ptr != thread->root_fiber) return false;
+      #ifndef NO_MN_THREADS_AVAILABLE
+        // Same for an M:N thread, which runs on its own stack and not on the pthread stack
+        if (thread->sched.context != NULL) return false;
+      #endif
+    #endif
+
+    size_t stack_size = ec->machine.stack_maxsize;
+    if (stack_size == 0) return false; // Unknown stack size
+    // The stack grows down on aarch64
+    uintptr_t stack_limit = (uintptr_t) ec->machine.stack_start - stack_size;
+
+    #ifdef HAVE_PAGE_SIZED_STACK_OVERFLOW_WINDOW
+      size_t window = private_vm_api_global.page_size;
+    #else
+      size_t window = stack_size / 5; // RUBY_STACK_SPACE_RATIO
+      if (window > 1024 * 1024) window = 1024 * 1024;
+    #endif
+    if (window > stack_size) window = stack_size;
+    if (window > stack_limit) window = stack_limit;
+
+    // Ruby accepts faults in the window below the stack limit, e.g. in the guard page
+    return fault_address > stack_limit - window && fault_address <= stack_limit;
+  }
+#endif
 
 #ifndef NO_CURRENT_FIBER_FOR
 // The following three declarations are all

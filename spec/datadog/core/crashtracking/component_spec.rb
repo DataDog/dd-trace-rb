@@ -364,6 +364,36 @@ RSpec.describe Datadog::Core::Crashtracking::Component do
         end
       end
 
+      # The signal filter mirrors Ruby's stack overflow checks for x86_64 and aarch64 Linux
+      context "when Ruby recovers from a native stack overflow",
+        if: PlatformHelpers.linux? && ["x86_64", "aarch64"].include?(RbConfig::CONFIG["host_cpu"]) do
+        # The signal filter is part of the profiling native extension
+        before { skip_if_profiling_not_supported }
+
+        it "does not report it and stays armed for a later crash" do
+          expect_in_fork(fork_expectations: fork_expectations, timeout_seconds: 15) do
+            crash_tracker = build_crashtracker(agent_base_url: agent_base_url)
+            crash_tracker.start
+
+            # Ruby's SIGSEGV handler turns these into a SystemStackError
+            expect { described_class._native_overflow_native_stack_for_testing }.to raise_error(SystemStackError)
+            # In a new thread, which has not used any Fiber
+            overflow_in_thread = Thread.new do
+              Thread.current.report_on_exception = false
+              described_class._native_overflow_native_stack_for_testing
+            end
+            expect { overflow_in_thread.join }.to raise_error(SystemStackError)
+
+            Process.kill("SEGV", Process.pid)
+          end
+
+          crash_reports = parsed_messages.select { |msg| msg.dig(:payload, :logs, 0, :is_crash) == true }
+          expect(crash_reports.size).to eq(1)
+          # Without the filter, the only crash report is for the stack overflow
+          expect(stack_trace).to match(array_including(hash_including(function: "rb_f_kill")))
+        end
+      end
+
       context "Ruby unhandled exception crash reporting", if: !PlatformHelpers.mac? do
         let(:ruby_crash_expectations) do
           proc do |status:, stdout:, stderr:|
