@@ -100,45 +100,6 @@ append_cflags "-Wshadow"
 # Allow defining variables at any point in a function
 append_cflags "-Wno-declaration-after-statement"
 
-# GCC silently accepts unknown -Wno-* flags when append_cflags compiles its test program.
-# It only reports them when something else triggers a diagnostic, so keep these Clang flags out of GCC builds.
-if have_macro("__clang__")
-  # Ruby defines RUBY_Qnil as a cast of the enum constant with the same name, so Clang warns every time we use Qnil.
-  append_cflags "-Wno-disabled-macro-expansion"
-
-  # With older Ruby headers or older Clang, Ruby method registration can trigger warnings.
-  append_cflags "-Wno-used-but-marked-unused" if RUBY_VERSION < "3" || try_constant("__clang_major__") < 17
-
-  # We require C11 above, so using _Atomic and _Static_assert is fine.
-  append_cflags "-Wno-pre-c11-compat"
-
-  # Clang before 17 checks our uses of C11 _Alignof against C++98, even though we compile the profiler as C.
-  append_cflags "-Wno-c++98-compat"
-
-  # Clang warns whenever it adds padding to align struct fields, even when the struct is already as small as it can be.
-  # We leave this warning off in normal builds and use it when tuning a specific struct's size.
-  append_cflags "-Wno-padded"
-
-  # We use _native_* for C callbacks so they're easy to match to their Ruby methods.
-  append_cflags "-Wno-reserved-identifier"
-
-  # This is a C++ compatibility warning. C lets us convert void * to a typed pointer implicitly, but C++ requires a cast.
-  append_cflags "-Wno-implicit-void-ptr-cast"
-
-  # The serializer uses variable-length arrays so shallow samples use less stack.
-  # The sampling frame limit bounds their size even for the deepest samples.
-  append_cflags "-Wno-vla"
-
-  # We use PRIsVALUE to print Ruby objects. Clang reads it as a signed integer format
-  # and warns whenever we pass the unsigned VALUE that Ruby expects.
-  append_cflags "-Wno-format-signedness"
-
-  # Clang warns about ordinary C array indexing, even in loops bounded by the array length.
-  # We fixed the cases where the warning helped simplify the code. For many of the remaining
-  # cases, wrapping a simple array access would make the bounds harder to see.
-  append_cflags "-Wno-unsafe-buffer-usage"
-end
-
 # If we forget to include a Ruby header, the function call may still appear to work, but then
 # cause a segfault later. Let's ensure that never happens.
 append_cflags "-Werror-implicit-function-declaration"
