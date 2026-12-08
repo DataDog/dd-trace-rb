@@ -1,0 +1,6 @@
+{
+  "type": "Fixed",
+  "product": "Tracing",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6791",
+  "message": "Fix a deprecation warning about aliasing a method defined in a prepended module, printed by the `ActiveRecord` integration on Ruby 4.1 when loading the gem with warnings enabled (`ruby -w`)."
+}
