@@ -51,7 +51,7 @@ jobs:
         run: |
           info_url="https://index.rubygems.org/info/${GEM}"
           deadline=$(( SECONDS + 60 ))
-          until curl -fsSL --retry 5 --retry-delay 2 "$info_url" \
+          until curl -fsSL --retry 5 --retry-delay 2 --max-time 5 "$info_url" \
             | awk -v version="$VERSION" '$1 == version { found = 1 } END { exit found ? 0 : 1 }'; do
             if [ "$SECONDS" -ge "$deadline" ]; then
               echo "::error::${GEM} ${VERSION} is not available on rubygems.org after 60s"
