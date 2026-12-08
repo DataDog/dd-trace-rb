@@ -32,7 +32,6 @@ RSpec.describe Datadog::OpenFeature::Hooks::FlagEvalMetricsHook do
           reason: "TARGETING_MATCH",
           error_code: nil,
           allocation_key: "my-allocation",
-          without_trace_context: false,
         )
 
         hook.finally(hook_context: hook_context, evaluation_details: evaluation_details)
@@ -57,7 +56,6 @@ RSpec.describe Datadog::OpenFeature::Hooks::FlagEvalMetricsHook do
           reason: "ERROR",
           error_code: "FLAG_NOT_FOUND",
           allocation_key: nil,
-          without_trace_context: false,
         )
 
         hook.finally(hook_context: hook_context, evaluation_details: evaluation_details)
@@ -82,7 +80,6 @@ RSpec.describe Datadog::OpenFeature::Hooks::FlagEvalMetricsHook do
           reason: "STATIC",
           error_code: nil,
           allocation_key: nil,
-          without_trace_context: false,
         )
 
         hook.finally(hook_context: hook_context, evaluation_details: evaluation_details)
@@ -107,7 +104,6 @@ RSpec.describe Datadog::OpenFeature::Hooks::FlagEvalMetricsHook do
           reason: "STATIC",
           error_code: nil,
           allocation_key: nil,
-          without_trace_context: false,
         )
 
         hook.finally(hook_context: hook_context, evaluation_details: evaluation_details)

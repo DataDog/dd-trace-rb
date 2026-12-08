@@ -31,8 +31,7 @@ module Datadog
           variant: String?,
           reason: String?,
           ?error_code: String?,
-          ?allocation_key: String?,
-          ?without_trace_context: bool
+          ?allocation_key: String?
         ) -> void
 
         private

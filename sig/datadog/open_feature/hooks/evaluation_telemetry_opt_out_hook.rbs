@@ -5,13 +5,11 @@ module Datadog
         PARAMETER: String
         HOOK_DATA_KEY: String
 
-        @hook: FlagEvalMetricsHook | FlagEvalEVPHook
-
-        @record_without_trace_context: bool
+        @hook: FlagEvalEVPHook
 
         def self.opted_out?: (::OpenFeature::SDK::EvaluationContext? evaluation_context) -> bool
 
-        def initialize: (FlagEvalMetricsHook | FlagEvalEVPHook hook, ?record_without_trace_context: bool) -> void
+        def initialize: (FlagEvalEVPHook hook) -> void
 
         def before: (hook_context: ::OpenFeature::SDK::Hooks::HookContext, **untyped) -> void
 

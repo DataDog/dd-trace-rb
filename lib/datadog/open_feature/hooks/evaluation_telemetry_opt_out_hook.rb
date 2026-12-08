@@ -11,9 +11,8 @@ module Datadog
           evaluation_context&.fields&.[](PARAMETER).equal?(true)
         end
 
-        def initialize(hook, record_without_trace_context: false)
+        def initialize(hook)
           @hook = hook
-          @record_without_trace_context = record_without_trace_context
         end
 
         def before(hook_context:, **_options)
@@ -25,11 +24,7 @@ module Datadog
         end
 
         def finally(hook_context:, evaluation_details:, **options)
-          if opted_out?(hook_context)
-            return unless @record_without_trace_context
-
-            options = options.merge(without_trace_context: true)
-          end
+          return if opted_out?(hook_context)
 
           @hook.finally(hook_context: hook_context, evaluation_details: evaluation_details, **options)
         end

@@ -167,14 +167,14 @@ RSpec.describe "OpenFeature evaluation telemetry opt-out" do
     expect(signal_counts).to eq(evp: 0, metrics: 1, exposures: 1, span_annotations: 0)
   end
 
-  it "records an opted-out metric without a trace exemplar" do
+  it "retains trace exemplars for opted-out evaluations" do
     skip "metrics SDK does not support exemplars" unless meter_provider.respond_to?(:enable_exemplar_filter)
 
     meter_provider.enable_exemplar_filter
 
     with_sampled_otel_context { evaluate("opted-out", true) }
 
-    expect(evaluation_exemplars).to be_empty
+    expect(evaluation_exemplars).not_to be_empty
   end
 
   it "retains trace exemplars for evaluations that are not opted out" do

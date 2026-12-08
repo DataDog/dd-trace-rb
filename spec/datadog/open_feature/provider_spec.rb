@@ -248,7 +248,7 @@ RSpec.describe Datadog::OpenFeature::Provider do
             experimentation_opt_out_mode: experiment_mode,
           )
           if telemetry_enabled
-            expect(configured_provider.hooks.first).to be_a(Datadog::OpenFeature::Hooks::EvaluationTelemetryOptOutHook)
+            expect(configured_provider.hooks.first).to be(flag_eval_metrics_hook)
             expect(configured_provider.hooks.last).to be_a(Datadog::OpenFeature::Hooks::EvaluationTelemetryOptOutHook)
           else
             expect(configured_provider.hooks).to eq([flag_eval_metrics_hook, flag_eval_evp_hook])
@@ -1583,15 +1583,15 @@ RSpec.describe Datadog::OpenFeature::Provider, "prerequisite observations" do
       )
     end
 
-    it "suppresses prerequisite events and records metrics without the caller context" do
+    it "suppresses prerequisite events and records metrics with the caller context" do
       record
 
       expect(evp_hook).not_to have_received(:capture)
       expect(metrics_hook).to have_received(:capture)
-        .with("parent", kind_of(OpenFeature::SDK::EvaluationDetails), without_trace_context: true)
+        .with("parent", kind_of(OpenFeature::SDK::EvaluationDetails))
     end
 
-    it "preserves prerequisite errors in the context-free metric" do
+    it "preserves prerequisite errors in the metric" do
       dependency.error_code = "FLAG_NOT_FOUND"
       dependency.error_message = "missing prerequisite"
       dependency.reason = "ERROR"
@@ -1599,10 +1599,9 @@ RSpec.describe Datadog::OpenFeature::Provider, "prerequisite observations" do
 
       record
 
-      expect(metrics_hook).to have_received(:capture) do |_key, details, without_trace_context:|
+      expect(metrics_hook).to have_received(:capture) do |_key, details|
         expect(details.error_code).to eq("FLAG_NOT_FOUND")
         expect(details.reason).to eq("ERROR")
-        expect(without_trace_context).to be(true)
       end
     end
   end
