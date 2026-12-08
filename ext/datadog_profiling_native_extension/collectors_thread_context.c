@@ -1365,9 +1365,7 @@ void thread_context_collector_miteruby_reset_all_per_thread_contexts(void) {
     sampling_buffer_free(&thread_context->sampling_buffer);
     miteruby_gvl_tracking *gvl = &thread_context->miteruby_gvl;
     miteruby_gvl_tracking_lock(gvl);
-    gvl->suspended_at_ns = 0;
-    gvl->suspended_cpu_time_ns = 0;
-    gvl->ready_at_ns = 0;
+    gvl->period = (miteruby_gvl_period_t) {0};
     miteruby_gvl_tracking_unlock(gvl);
   }
   RB_GC_GUARD(threads);
@@ -1377,9 +1375,9 @@ miteruby_gvl_tracking *thread_context_miteruby_gvl_tracking(per_thread_context *
   return &thread_context->miteruby_gvl;
 }
 
-long thread_context_cpu_time_ns(per_thread_context *thread_context) {
+cpu_time_t thread_context_cpu_time(per_thread_context *thread_context) {
   thread_cpu_time cpu_time = thread_cpu_time_for(thread_context->thread_cpu_time_id);
-  return cpu_time.valid ? cpu_time.result_ns : -1;
+  return cpu_time.valid ? (cpu_time_t) {.ns = cpu_time.result_ns} : INVALID_CPU_TIME;
 }
 
 static VALUE _native_inspect(DDTRACE_UNUSED VALUE _self, VALUE collector_instance) {
