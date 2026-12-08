@@ -1064,6 +1064,23 @@ RSpec.describe Datadog::Core::Configuration::Settings do
       end
     end
 
+    describe "#class_count_enabled" do
+      subject(:class_count_enabled) { settings.runtime_metrics.class_count_enabled }
+
+      it_behaves_like "a binary setting with", env_variable: "DD_RUNTIME_METRICS_CLASS_COUNT_ENABLED", default: false
+    end
+
+    describe "#class_count_enabled=" do
+      after { settings.runtime_metrics.reset! }
+
+      it "changes the #class_count_enabled setting" do
+        expect { settings.runtime_metrics.class_count_enabled = true }
+          .to change { settings.runtime_metrics.class_count_enabled }
+          .from(false)
+          .to(true)
+      end
+    end
+
     describe "#experimental_runtime_id_enabled" do
       subject(:experimental_runtime_id_enabled) { settings.runtime_metrics.experimental_runtime_id_enabled }
 
