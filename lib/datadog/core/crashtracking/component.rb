@@ -80,6 +80,7 @@ module Datadog
         end
 
         def start
+          load_profiling_native_extension
           start_or_update_on_fork(action: :start, tags: tags)
         end
 
@@ -140,6 +141,14 @@ module Datadog
         private
 
         attr_reader :tags, :agent_base_url, :ld_library_path, :path_to_crashtracking_receiver_binary, :logger
+
+        # The profiling native extension registers the crashtracker signal filter, which skips the stack overflows that
+        # Ruby recovers from (see crashtracking_signal_filter.c). Load it even if profiling is disabled.
+        def load_profiling_native_extension
+          # Not required at the top of the file, to avoid a require loop, see Profiling::Component.build_profiler_component
+          require_relative "../../profiling"
+          Datadog::Profiling.unsupported_reason # Loads the native extension, if supported
+        end
 
         def start_or_update_on_fork(action:, tags:)
           self.class._native_start_or_update_on_fork(
