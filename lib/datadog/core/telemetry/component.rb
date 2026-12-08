@@ -6,6 +6,7 @@ require_relative "native_adapter"
 require_relative "ruby_adapter"
 
 require_relative "../configuration/ext"
+require_relative "../environment/variable_helpers"
 require_relative "../utils/forking"
 
 module Datadog
@@ -73,7 +74,7 @@ module Datadog
           @settings = settings
           @agent_settings = agent_settings
 
-          @adapter = if settings.telemetry.native_worker && NativeAdapter.unsupported_reason.nil?
+          @adapter = if Core::Environment::VariableHelpers.env_to_bool(Ext::ENV_NATIVE_WORKER, false) && NativeAdapter.unsupported_reason.nil?
             NativeAdapter.new(
               settings: settings,
               agent_settings: agent_settings,

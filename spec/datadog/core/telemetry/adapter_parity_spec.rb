@@ -133,12 +133,12 @@ RSpec.describe "Telemetry adapter wire parity" do
 
   def child_report(native_worker:, scenario:)
     ENV["DD_TELEMETRY_HEARTBEAT_INTERVAL"] = "2"
+    ENV[Datadog::Core::Telemetry::Ext::ENV_NATIVE_WORKER] = "true" if native_worker
     agent = FakeAgent.new
     Datadog.configure do |c|
       c.agent.host = "127.0.0.1"
       c.agent.port = agent.port
       c.telemetry.enabled = true
-      c.telemetry.native_worker = native_worker
       c.service = "parity-svc"
     end
     component = Datadog.send(:components).telemetry

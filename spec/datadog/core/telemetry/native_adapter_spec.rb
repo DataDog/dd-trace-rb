@@ -3,6 +3,8 @@ require "spec_helper"
 require "datadog/core/telemetry/component"
 
 RSpec.describe Datadog::Core::Telemetry::NativeAdapter do
+  with_env(Datadog::Core::Telemetry::Ext::ENV_NATIVE_WORKER => "true")
+
   subject(:adapter) do
     described_class.new(
       settings: settings,
@@ -15,7 +17,6 @@ RSpec.describe Datadog::Core::Telemetry::NativeAdapter do
   let(:settings) do
     Datadog::Core::Configuration::Settings.new.tap do |c|
       c.telemetry.enabled = enabled
-      c.telemetry.native_worker = true
       c.telemetry.metrics_enabled = metrics_enabled
       c.telemetry.log_collection_enabled = true
       c.telemetry.shutdown_timeout_seconds = shutdown_timeout_seconds
@@ -256,9 +257,11 @@ RSpec.describe Datadog::Core::Telemetry::NativeAdapter do
       expect(component.adapter).to be_a(described_class)
     end
 
-    context "when native_worker is disabled" do
-      before do
-        settings.telemetry.native_worker = false
+    context "when the experiment flag is off" do
+      around do |example|
+        ClimateControl.modify(Datadog::Core::Telemetry::Ext::ENV_NATIVE_WORKER => nil) do
+          example.run
+        end
       end
 
       it "selects the Ruby adapter" do
