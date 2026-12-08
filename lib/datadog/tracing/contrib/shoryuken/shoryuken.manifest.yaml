@@ -2,7 +2,7 @@ _v: 1
 name: shoryuken
 display_name: Shoryuken
 description: Instruments Shoryuken server middleware that traces workers processing queued Amazon SQS jobs, with optional
-  message-body tagging.
+  message-body tagging and Data Streams Monitoring pathway continuation for messages checkpointed by the AWS integration.
 packages:
 - name: shoryuken
 category:
