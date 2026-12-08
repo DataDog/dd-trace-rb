@@ -476,7 +476,7 @@
     ],
     "DD_EXPERIMENTAL_NATIVE_TELEMETRY_WORKER": [
       {
-        "version": "B",
+        "version": "A",
         "type": "boolean",
         "default": "false"
       }
