@@ -255,7 +255,9 @@ static void test_sample_values(void) {
   verstable_serializer_thread_contexts_map contexts;
   const struct {
     uint32_t thread;
-    long cpu, monotonic, expected_cpu, expected_wall;
+    cpu_time_t cpu;
+    monotonic_time_t monotonic;
+    long expected_cpu, expected_wall;
   } samples[] = {
     {1, -1, 100, 1000000, 1000000},
     {2, 50, 110, 1000000, 1000000},

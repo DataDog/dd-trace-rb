@@ -1816,7 +1816,7 @@ static VALUE _native_resume_signals(DDTRACE_UNUSED VALUE self) {
       if (period.suspended_at == 0) return;
 
       if (period.ready_at != INVALID_TIME) {
-        long waiting_since = long_max_of(period.ready_at, period.suspended_at);
+        monotonic_time_t waiting_since = long_max_of(period.ready_at, period.suspended_at);
         state->stats.vm_metrics.gvl_waiting_time_ns_total += (uint64_t) (now - waiting_since);
       }
 

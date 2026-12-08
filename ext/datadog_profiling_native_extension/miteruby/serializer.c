@@ -700,9 +700,9 @@ static miteruby_serializer_exit_reason_t emit_gvl_period(
   const miteruby_event_deduped_gvl_period_t *event, uint32_t blocked_state, monotonic_to_system_epoch_state *time_converter
 ) {
   const miteruby_gvl_period_t *period = &event->period;
-  long suspended_at = period->suspended_at;
-  long end = long_max_of(event->header.timestamp, suspended_at);
-  long wait_start = period->ready_at == INVALID_TIME ? end : long_min_of(long_max_of(period->ready_at, suspended_at), end);
+  monotonic_time_t suspended_at = period->suspended_at;
+  monotonic_time_t end = long_max_of(event->header.timestamp, suspended_at);
+  monotonic_time_t wait_start = period->ready_at == INVALID_TIME ? end : long_min_of(long_max_of(period->ready_at, suspended_at), end);
 
   if (context->has_previous_sample && suspended_at > context->monotonic_time_at_previous_sample) {
     miteruby_sample_values running = values_since_previous_sample(context, period->suspended_cpu_time, period->suspended_at);
@@ -741,7 +741,7 @@ static miteruby_serializer_exit_reason_t emit_gvl_period(
 
 typedef struct {
   miteruby_sample_values values;
-  long end;
+  monotonic_time_t end;
   gc_profile_metadata metadata;
 } gc_sample_batch;
 
@@ -1032,7 +1032,7 @@ static miteruby_serializer_exit_reason_t serialize_no_gvl(miteruby_serializer_pe
 
   // 10. Emit FragmentSample (Does not require GVL, depends: 2)
   gc_sample_batch batch = {0};
-  long last_gc_end = 0;
+  monotonic_time_t last_gc_end = 0;
   for (size_t pos = 0; pos < interned_events_pos;) {
     const miteruby_interned_event_header_t *header = (const miteruby_interned_event_header_t *)(interned_events_queue->data + pos);
     pos += header->size_bytes;

@@ -598,10 +598,10 @@ static miteruby_consumer_exit_reason_t intern_gc_event(const miteruby_gc_event_t
   miteruby_consumer_exit_reason_t reason = retain_thread(event->header.thread.value, &thread_id);
   if (reason != MITERUBY_CONSUMER_OK) return reason;
 
-  long cpu_start = event->start_cpu_time;
-  long cpu_end = event->header.cpu_time;
-  long wall_start = event->start_wall_time;
-  long wall_end = event->header.timestamp;
+  cpu_time_t cpu_start = event->start_cpu_time;
+  cpu_time_t cpu_end = event->header.cpu_time;
+  monotonic_time_t wall_start = event->start_wall_time;
+  monotonic_time_t wall_end = event->header.timestamp;
   miteruby_gc_step_t step = {
     .header = {.kind = MITERUBY_KIND_GC_STEP, .size_bytes = sizeof(step), .timestamp = event->header.timestamp},
     .thread_id = thread_id,
