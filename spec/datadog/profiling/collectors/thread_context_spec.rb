@@ -1,3 +1,4 @@
+require "fiber" # `Fiber.current` on Ruby < 3.1
 require "datadog/profiling/spec_helper"
 require "datadog/profiling/collectors/thread_context"
 
@@ -892,6 +893,31 @@ RSpec.describe Datadog::Profiling::Collectors::ThreadContext do
                         end
                       end
                     end
+                  end
+                end
+              end
+
+              it 'includes "local root span id" and "span id" labels in the samples' do
+                sample
+
+                expect(t1_sample.labels).to include(
+                  "local root span id": @t1_local_root_span_id.to_i,
+                  "span id": @t1_span_id.to_i,
+                )
+              end
+            end
+
+            context "when the thread has a fiber object" do
+              let(:t1) do
+                Thread.new(ready_queue, otel_tracer) do |ready_queue, otel_tracer|
+                  # Ruby < 4.1 creates the thread's fiber object lazily
+                  Fiber.current
+
+                  otel_tracer.in_span("profiler.test") do |span|
+                    @t1_span_id = otel_span_id_to_i(span.context.span_id)
+                    @t1_local_root_span_id = @t1_span_id
+                    ready_queue << true
+                    sleep
                   end
                 end
               end
