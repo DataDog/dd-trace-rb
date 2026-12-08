@@ -1,0 +1,7 @@
+{
+  "type": "Changed",
+  "product": "Core",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6784",
+  "message": "Stop reporting the `runtime.ruby.class_count` runtime metric by default, since counting classes walks the whole Ruby heap while holding the GVL on every flush; restore it with `DD_RUNTIME_METRICS_CLASS_COUNT_ENABLED=true`.",
+  "author": "@dduugg"
+}
