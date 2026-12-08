@@ -5,6 +5,6 @@ description: Instruments Action Mailer processing and delivery, optionally captu
 packages:
 - name: actionmailer
 category:
-- template.render
+- other
 systems: []
 creation_date: '2019-04-22'
