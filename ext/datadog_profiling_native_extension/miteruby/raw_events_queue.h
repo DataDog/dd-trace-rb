@@ -109,6 +109,9 @@ miteruby_raw_events_queue_record_t miteruby_raw_events_queue_read(
 // May run concurrently with the reader, including from a signal handler. macOS readers notice interrupts on their next poll.
 void miteruby_raw_events_queue_wake_consumer(miteruby_raw_events_queue_t *raw_events_queue);
 
+// The position right after the last published item.
+MITERUBY_INTERNAL uint32_t miteruby_raw_events_queue_write_position(miteruby_raw_events_queue_t *raw_events_queue);
+
 typedef void (*miteruby_raw_events_queue_visitor_t)(const uint64_t *data);
 
 // Visits a fixed snapshot, including the consumer's borrowed record, without consuming anything.

@@ -1358,6 +1358,9 @@ static void miteruby_report_suspended_threads(cpu_and_wall_time_worker_state *st
 }
 
 static VALUE _native_miteruby_consumer_prepare_serialize(DDTRACE_UNUSED VALUE self, VALUE serializer_instance) {
+  // Before reporting suspended threads: a thread's earlier events must be interned before its newer ones.
+  miteruby_consumer_drain();
+
   cpu_and_wall_time_worker_state *state = active_sampler_instance_state; // Read from global variable, see "sampler global state safety" note above
   if (state != NULL && state->miteruby_enabled && state->gvl_profiling_enabled) miteruby_report_suspended_threads(state);
 

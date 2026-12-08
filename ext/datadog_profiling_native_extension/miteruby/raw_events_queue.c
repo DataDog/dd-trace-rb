@@ -272,6 +272,10 @@ extern inline __attribute__((always_inline)) miteruby_raw_events_queue_record_t 
   #pragma clang diagnostic pop
 #endif
 
+MITERUBY_INTERNAL uint32_t miteruby_raw_events_queue_write_position(miteruby_raw_events_queue_t *raw_events_queue) {
+  return miteruby_raw_events_queue_position_from_state(atomic_load(&raw_events_queue->write_state));
+}
+
 MITERUBY_INTERNAL void miteruby_raw_events_queue_visit(miteruby_raw_events_queue_t *raw_events_queue, miteruby_raw_events_queue_visitor_t visit, const sigset_t *signal_mask) {
   miteruby_raw_events_queue_producer_lock_mask(raw_events_queue, signal_mask);
 

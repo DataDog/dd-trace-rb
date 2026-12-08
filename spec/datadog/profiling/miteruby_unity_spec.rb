@@ -48,6 +48,7 @@ RSpec.describe "miteruby_unity.o" do
       miteruby_allocator_free
       miteruby_allocator_init
       miteruby_consumer_consume_loop
+      miteruby_consumer_drain
       miteruby_consumer_init
       miteruby_consumer_prepare_serialize
       miteruby_consumer_reset

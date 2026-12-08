@@ -93,6 +93,14 @@ typedef struct {
 
   // Allocated by miteruby_consumer_reset, so NULL until the profiler first starts; moved to the serializer on handoff.
   miteruby_interned_events_queue_t *interned_events_queue;
+
+  // The queue a consume loop is reading, or NULL when none is running.
+  miteruby_raw_events_queue_t *consuming_queue;
+  // Position in consuming_queue right after the last event the loop interned.
+  uint32_t consumed_position;
+  // Set while miteruby_consumer_drain waits on `consumed`, which is signaled when consumed_position advances or the loop stops.
+  bool drain_waiting;
+  pthread_cond_t consumed;
 } miteruby_consumer_state_t;
 
 static miteruby_consumer_state_t consumer_state = {
@@ -101,6 +109,7 @@ static miteruby_consumer_state_t consumer_state = {
   #else
     .mutex = PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP,
   #endif
+  .consumed = PTHREAD_COND_INITIALIZER,
 };
 
 typedef struct {
@@ -404,7 +413,18 @@ static void consume_unblock(void *args_ptr) {
 }
 
 static void *consume_without_gvl(void *args_ptr) {
-  miteruby_consumer_exit_reason_t reason = consume_without_gvl_internal(args_ptr);
+  consumer_consume_loop_args *args = args_ptr;
+  mutex_lock(&consumer_state.mutex);
+  consumer_state.consuming_queue = args->raw_events_queue;
+  consumer_state.consumed_position = args->raw_events_queue->next_read_position;
+  mutex_unlock(&consumer_state.mutex);
+
+  miteruby_consumer_exit_reason_t reason = consume_without_gvl_internal(args);
+
+  mutex_lock(&consumer_state.mutex);
+  consumer_state.consuming_queue = NULL;
+  pthread_cond_broadcast(&consumer_state.consumed);
+  mutex_unlock(&consumer_state.mutex);
   return (void *) (uintptr_t) reason;
 }
 
@@ -424,6 +444,8 @@ static miteruby_consumer_exit_reason_t consume_without_gvl_internal(consumer_con
     // The borrowed event stays in queue marking until the next read, after this transfer completes.
     mutex_lock(&consumer_state.mutex);
     miteruby_consumer_exit_reason_t reason = intern_event((const miteruby_event_header_t *)record.data);
+    consumer_state.consumed_position = args->raw_events_queue->next_read_position;
+    if (consumer_state.drain_waiting) pthread_cond_broadcast(&consumer_state.consumed);
     mutex_unlock(&consumer_state.mutex);
 
     if (reason != MITERUBY_CONSUMER_OK) return reason;
@@ -440,6 +462,46 @@ MITERUBY_INTERNAL bool miteruby_consumer_intern_event_now(const miteruby_event_h
 static VALUE consume_loop_ensure(DDTRACE_UNUSED VALUE unused) {
   unblock_sigprof_signal_handler_from_running_in_current_thread();
   return Qnil;
+}
+
+typedef struct {
+  bool interrupted;
+} drain_args;
+
+static void *drain_without_gvl(void *args_ptr) {
+  drain_args *args = args_ptr;
+  struct timespec deadline;
+  if (clock_gettime(CLOCK_REALTIME, &deadline) != 0) return NULL;
+  deadline.tv_sec += 1;
+
+  mutex_lock(&consumer_state.mutex);
+  miteruby_raw_events_queue_t *queue = consumer_state.consuming_queue;
+  if (queue != NULL) {
+    uint32_t target = miteruby_raw_events_queue_write_position(queue);
+    consumer_state.drain_waiting = true;
+    miteruby_raw_events_queue_wake_consumer(queue);
+    // Positions wrap around, so compare their distance rather than the positions themselves.
+    while (
+      !args->interrupted && consumer_state.consuming_queue == queue && (int32_t) (target - consumer_state.consumed_position) > 0 &&
+      pthread_cond_timedwait(&consumer_state.consumed, &consumer_state.mutex, &deadline) != ETIMEDOUT
+    ) {}
+    consumer_state.drain_waiting = false;
+  }
+  mutex_unlock(&consumer_state.mutex);
+  return NULL;
+}
+
+static void drain_unblock(void *args_ptr) {
+  drain_args *args = args_ptr;
+  mutex_lock(&consumer_state.mutex);
+  args->interrupted = true;
+  pthread_cond_broadcast(&consumer_state.consumed);
+  mutex_unlock(&consumer_state.mutex);
+}
+
+void miteruby_consumer_drain(void) {
+  drain_args args = {.interrupted = false};
+  rb_thread_call_without_gvl(drain_without_gvl, &args, drain_unblock, &args);
 }
 
 void miteruby_consumer_prepare_serialize(VALUE serializer_instance) {

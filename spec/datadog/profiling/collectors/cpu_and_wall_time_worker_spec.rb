@@ -2203,6 +2203,19 @@ RSpec.describe Datadog::Profiling::Collectors::CpuAndWallTimeWorker do
       expect(waiting.labels.fetch(:end_timestamp_ns)).to be > blocked.labels.fetch(:end_timestamp_ns)
     end
 
+    it "reports a period that ended right before exporting" do
+      cpu_and_wall_time_worker.start
+      wait_until_running
+
+      Thread.new { spin_holding_the_gvl(0.2) }.join
+      # Like the final export when the application exits right after a long join.
+      samples = samples_for_thread(samples_from_pprof(cpu_and_wall_time_worker.prepare_serialize.serialize!), Thread.current)
+
+      blocked = samples.find { |sample| sample.labels[:state] == "blocked" }
+      expect(blocked).to_not be_nil
+      expect(blocked.locations.first.label).to eq("Thread#join")
+    end
+
     it "reports a thread that is still without the GVL when exporting" do
       cpu_and_wall_time_worker.start
       wait_until_running
