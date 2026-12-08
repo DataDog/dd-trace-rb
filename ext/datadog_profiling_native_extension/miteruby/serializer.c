@@ -86,6 +86,8 @@ enum fixed_strings {
   PPROF_STRING_MAIN_THREAD,
   PPROF_STRING_UNNAMED_NATIVE_THREAD,
   PPROF_STRING_UNNAMED_THREAD,
+  PPROF_STRING_UNKNOWN,
+  PPROF_STRING_WAITING_FOR_GVL,
   PPROF_STRING_GC_ID,
   PPROF_STRING_GC_NAME,
   PPROF_STRING_EVENT,
@@ -125,6 +127,8 @@ static const char *const fixed_string_values[] = {
   [PPROF_STRING_MAIN_THREAD] = "main",
   [PPROF_STRING_UNNAMED_NATIVE_THREAD] = "(Unnamed thread from native code)",
   [PPROF_STRING_UNNAMED_THREAD] = "(Unnamed thread)",
+  [PPROF_STRING_UNKNOWN] = "unknown",
+  [PPROF_STRING_WAITING_FOR_GVL] = "waiting for gvl",
 };
 
 enum fixed_functions {
@@ -425,6 +429,28 @@ static miteruby_serializer_exit_reason_t thread_context_for(
   return MITERUBY_SERIALIZER_OK;
 }
 
+// Requires a previous sample.
+static miteruby_sample_values values_since_previous_sample(
+  serializer_thread_context *context, cpu_time_t cpu_time, monotonic_time_t monotonic_time
+) {
+  // Interned out of order: the export reported a GVL period of this thread before the consumer reached this event.
+  if (monotonic_time.ns < context->monotonic_time_at_previous_sample.ns) return (miteruby_sample_values) {.cpu_or_wall_samples = 1};
+
+  miteruby_sample_values values = {
+    .wall_time_ns = monotonic_time.ns - context->monotonic_time_at_previous_sample.ns,
+    .cpu_or_wall_samples = 1,
+  };
+  if (cpu_time.ns != INVALID_CPU_TIME.ns) {
+    values.cpu_time_ns = context->cpu_time_at_previous_sample.ns == INVALID_CPU_TIME.ns ?
+      0 : cpu_time.ns - context->cpu_time_at_previous_sample.ns;
+    values.cpu_time_ns -= long_min_of(context->pending_gc_cpu_ns, long_max_of(0, values.cpu_time_ns));
+    context->pending_gc_cpu_ns = 0;
+    context->cpu_time_at_previous_sample = cpu_time;
+  }
+  context->monotonic_time_at_previous_sample = monotonic_time;
+  return values;
+}
+
 static miteruby_sample_values sample_values_for(
   serializer_thread_context *context, const miteruby_event_deduped_sample_t *event
 ) {
@@ -441,19 +467,7 @@ static miteruby_sample_values sample_values_for(
       .cpu_or_wall_samples = 1,
     };
   }
-  miteruby_sample_values values = {
-    .wall_time_ns = monotonic_time.ns - context->monotonic_time_at_previous_sample.ns,
-    .cpu_or_wall_samples = 1,
-  };
-  if (cpu_time.ns != INVALID_CPU_TIME.ns) {
-    values.cpu_time_ns = context->cpu_time_at_previous_sample.ns == INVALID_CPU_TIME.ns ?
-      0 : cpu_time.ns - context->cpu_time_at_previous_sample.ns;
-    values.cpu_time_ns -= long_min_of(context->pending_gc_cpu_ns, long_max_of(0, values.cpu_time_ns));
-    context->pending_gc_cpu_ns = 0;
-    context->cpu_time_at_previous_sample = cpu_time;
-  }
-  context->monotonic_time_at_previous_sample = monotonic_time;
-  return values;
+  return values_since_previous_sample(context, cpu_time, monotonic_time);
 }
 
 // Fixed strings are followed by thread name/ID pairs in set order, then function name/filename
@@ -635,16 +649,63 @@ static miteruby_serializer_exit_reason_t emit_sample_fragment(
 
 static miteruby_serializer_exit_reason_t emit_stack_sample(
   pb_ostream_t *stream, const uint64_t *location_ids, size_t location_count, miteruby_sample_values values,
-  const serializer_thread_context *context, int64_t end_timestamp_ns
+  const serializer_thread_context *context, uint32_t state, int64_t end_timestamp_ns
 ) {
   miteruby_pprof_fragment_sample_sample_label_t labels[] = {
     {.key = PPROF_STRING_THREAD_ID, .str = context->thread_id_string_id},
     {.key = PPROF_STRING_THREAD_NAME, .str = context->thread_name_string_id},
-    {.key = PPROF_STRING_STATE, .str = PPROF_STRING_HAD_CPU}, // TODO: Port thread state categorization to miteruby once we support pure wall-time samples; see https://github.com/DataDog/dd-trace-rb/pull/new/ivoanjo/research-thread-state for how to do this with miteruby
+    {.key = PPROF_STRING_STATE, .str = state},
     {.key = PPROF_STRING_MITERUBY, .num = 1},
     {.key = PPROF_STRING_END_TIMESTAMP_NS, .num = end_timestamp_ns},
   };
   return emit_sample_fragment(stream, location_ids, location_count, values, labels, sizeof(labels) / sizeof(labels[0]));
+}
+
+// Splits the period into: running since the previous sample until SUSPENDED, without the GVL until READY, then
+// waiting for the GVL. All use the period's stack.
+static miteruby_serializer_exit_reason_t emit_gvl_period(
+  pb_ostream_t *stream, const uint64_t *location_ids, size_t location_count, serializer_thread_context *context,
+  const miteruby_event_deduped_gvl_period_t *event, monotonic_to_system_epoch_state *time_converter
+) {
+  const miteruby_gvl_period_t *period = &event->period;
+  long suspended_at_ns = period->suspended_at.ns;
+  long end_ns = long_max_of(event->header.timestamp.ns, suspended_at_ns);
+  long wait_start_ns = period->ready_at.ns == INVALID_TIME ? end_ns : long_min_of(long_max_of(period->ready_at.ns, suspended_at_ns), end_ns);
+
+  if (context->has_previous_sample && suspended_at_ns > context->monotonic_time_at_previous_sample.ns) {
+    miteruby_sample_values running = values_since_previous_sample(context, period->suspended_cpu_time, period->suspended_at);
+    RETURN_IF_ERROR(emit_stack_sample(
+      stream, location_ids, location_count, running, context, PPROF_STRING_HAD_CPU, monotonic_to_system_epoch_ns(time_converter, suspended_at_ns)
+    ));
+  }
+
+  if (wait_start_ns > suspended_at_ns) {
+    cpu_time_t start_cpu = period->suspended_cpu_time;
+    cpu_time_t end_cpu = event->header.cpu_time;
+    // TODO: Categorize the state from the top frame, like the stack collector does (sleeping, waiting, network, ...)
+    miteruby_sample_values blocked = {
+      .wall_time_ns = wait_start_ns - suspended_at_ns,
+      .cpu_time_ns = start_cpu.ns != INVALID_CPU_TIME.ns && end_cpu.ns > start_cpu.ns ? end_cpu.ns - start_cpu.ns : 0,
+      .cpu_or_wall_samples = 1,
+    };
+    RETURN_IF_ERROR(emit_stack_sample(
+      stream, location_ids, location_count, blocked, context, PPROF_STRING_UNKNOWN, monotonic_to_system_epoch_ns(time_converter, wait_start_ns)
+    ));
+  }
+
+  if (end_ns > wait_start_ns) {
+    miteruby_sample_values waiting = {.wall_time_ns = end_ns - wait_start_ns, .cpu_or_wall_samples = 1};
+    RETURN_IF_ERROR(emit_stack_sample(
+      stream, location_ids, location_count, waiting, context, PPROF_STRING_WAITING_FOR_GVL, monotonic_to_system_epoch_ns(time_converter, end_ns)
+    ));
+  }
+
+  if (!context->has_previous_sample || event->header.cpu_time.ns != INVALID_CPU_TIME.ns) {
+    context->cpu_time_at_previous_sample = event->header.cpu_time;
+  }
+  context->has_previous_sample = true;
+  context->monotonic_time_at_previous_sample.ns = end_ns;
+  return MITERUBY_SERIALIZER_OK;
 }
 
 typedef struct {
@@ -960,9 +1021,17 @@ static miteruby_serializer_exit_reason_t serialize_no_gvl(miteruby_serializer_pe
     }
     if (event->thread_id.value >= thread_count) return MITERUBY_SERIALIZER_THREAD_CONTEXT_MISSING;
     serializer_thread_context *context = state->thread_contexts_by_id[event->thread_id.value];
-    miteruby_sample_values values = sample_values_for(context, event);
-    int64_t end_timestamp_ns = monotonic_to_system_epoch_ns(&time_converter, event->header.timestamp.ns);
-    RETURN_IF_ERROR(emit_stack_sample(stream, location_ids, location_count, values, context, end_timestamp_ns));
+    if (header->kind == MITERUBY_KIND_GVL_PERIOD) {
+      // The three segments fit in the space flush_if_needed leaves.
+      RETURN_IF_ERROR(emit_gvl_period(
+        stream, location_ids, location_count, context, (const miteruby_event_deduped_gvl_period_t *)header, &time_converter
+      ));
+    } else {
+      miteruby_sample_values values = sample_values_for(context, event);
+      int64_t end_timestamp_ns = monotonic_to_system_epoch_ns(&time_converter, event->header.timestamp.ns);
+      // TODO: Port thread state categorization to miteruby once we support pure wall-time samples; see https://github.com/DataDog/dd-trace-rb/pull/new/ivoanjo/research-thread-state for how to do this with miteruby
+      RETURN_IF_ERROR(emit_stack_sample(stream, location_ids, location_count, values, context, PPROF_STRING_HAD_CPU, end_timestamp_ns));
+    }
     RETURN_IF_ERROR(flush_if_needed(state));
   }
   if (batch.values.cpu_or_wall_samples) {

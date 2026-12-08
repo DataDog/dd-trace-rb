@@ -95,3 +95,7 @@ void miteruby_consumer_consume_loop(miteruby_raw_events_queue_t *raw_events_queu
 
 // Requires the main ractor's GVL on entry; releases the consumer mutex before preparation and serialization.
 void miteruby_consumer_prepare_serialize(VALUE serializer_instance);
+
+// Requires the main ractor's GVL. Interns into the current batch, skipping the raw events queue, so the event can't
+// miss a batch that's about to be handed off. Returns false when the event was dropped.
+MITERUBY_INTERNAL bool miteruby_consumer_intern_event_now(const miteruby_event_header_t *event);

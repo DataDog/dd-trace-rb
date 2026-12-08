@@ -35,6 +35,7 @@ typedef struct {
 
 #define MITERUBY_KIND_STACK_SAMPLE 0
 #define MITERUBY_KIND_GC_STEP 1
+#define MITERUBY_KIND_GVL_PERIOD 2
 
 #define MITERUBY_SIZE_WORDS_BITS 13
 #define MITERUBY_SIZE_WORDS_LIMIT (1U << MITERUBY_SIZE_WORDS_BITS)
@@ -65,6 +66,22 @@ typedef struct {
   miteruby_function_t frames[];   // offset: 32
 } miteruby_event_stack_sample_t;
 
+// A period the thread spent without the GVL, from SUSPENDED until the header's timestamp (RESUMED, or an export).
+typedef struct {
+  monotonic_time_t suspended_at;
+  cpu_time_t suspended_cpu_time;
+  // When the thread started waiting for the GVL; INVALID_TIME if it never did during the period.
+  monotonic_time_t ready_at;
+} miteruby_gvl_period_t;
+
+// Same as a stack sample, with the period before the frames. The stack is the one at SUSPENDED: Ruby frames can't
+// change without the GVL.
+typedef struct {
+  miteruby_event_header_t header; // offset: 0
+  miteruby_gvl_period_t period;   // offset: 32
+  miteruby_function_t frames[];   // offset: 56
+} miteruby_event_gvl_period_t;
+
 #define MITERUBY_ROUND_UP_TO_8_BYTES(size_bytes) (((size_t) (size_bytes) + 7) & ~(size_t) 7)
 
 _Static_assert(sizeof(value_thread_t) == 8, "value_thread_t must be 8 bytes");
@@ -85,7 +102,15 @@ _Static_assert(
   "Packed raw stack sample fields must match the queue layout"
 );
 _Static_assert(sizeof(miteruby_event_stack_sample_t) == 32 && offsetof(miteruby_event_stack_sample_t, frames) == 32, "miteruby_event_stack_sample_t frames must start after a 32-byte prefix");
+_Static_assert(offsetof(miteruby_event_gvl_period_t, frames) == 56, "miteruby_event_gvl_period_t frames must start after a 56-byte prefix");
 
 static inline void miteruby_mark_functions(const miteruby_function_t *functions, size_t count) {
   if (count > 0) rb_gc_mark_locations((const VALUE *)functions, (const VALUE *)(functions + count));
+}
+
+// NULL for events without a stack. Bytecode positions follow the header.frame_count frames.
+static inline const miteruby_function_t *miteruby_event_frames(const miteruby_event_header_t *header) {
+  if (header->kind == MITERUBY_KIND_STACK_SAMPLE) return ((const miteruby_event_stack_sample_t *)header)->frames;
+  if (header->kind == MITERUBY_KIND_GVL_PERIOD) return ((const miteruby_event_gvl_period_t *)header)->frames;
+  return NULL;
 }

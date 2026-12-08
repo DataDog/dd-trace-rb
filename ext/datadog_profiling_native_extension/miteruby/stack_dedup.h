@@ -38,8 +38,30 @@ _Static_assert(offsetof(miteruby_event_deduped_sample_t, stack.ids) == 36, "mite
 _Static_assert(8 % _Alignof(miteruby_event_deduped_sample_t) == 0, "Queue offsets must preserve event alignment");
 _Static_assert(sizeof(miteruby_event_deduped_sample_t) == 40, "miteruby_event_deduped_sample_t must be 40 bytes");
 
+// Interned GVL period: a deduped sample with the period before its inline stack.
+__extension__ typedef struct {
+  miteruby_interned_event_header_t header;
+  miteruby_thread_id_t thread_id;
+  miteruby_stack_dedup_offset_t stack_offset;
+  miteruby_gvl_period_t period;
+  miteruby_stored_stack_t stack;
+} miteruby_event_deduped_gvl_period_t;
+
+_Static_assert(
+  offsetof(miteruby_event_deduped_gvl_period_t, thread_id) == offsetof(miteruby_event_deduped_sample_t, thread_id) &&
+    offsetof(miteruby_event_deduped_gvl_period_t, stack_offset) == offsetof(miteruby_event_deduped_sample_t, stack_offset),
+  "GVL periods must share the deduped sample prefix"
+);
+_Static_assert(offsetof(miteruby_event_deduped_gvl_period_t, stack) == 56, "miteruby_event_deduped_gvl_period_t stack must start after a 56-byte prefix");
+
 static inline miteruby_event_deduped_sample_t *miteruby_deduped_event_at(miteruby_interned_events_queue_t *queue, size_t offset) {
-  return __builtin_assume_aligned(queue->data + offset, _Alignof(miteruby_event_deduped_sample_t));
+  return (miteruby_event_deduped_sample_t *)(queue->data + offset);
+}
+
+// Offset of the inline stack in an interned event of this kind (MITERUBY_KIND_STACK_SAMPLE or MITERUBY_KIND_GVL_PERIOD).
+static inline size_t miteruby_deduped_stack_at(uint8_t kind) {
+  return kind == MITERUBY_KIND_GVL_PERIOD ?
+    offsetof(miteruby_event_deduped_gvl_period_t, stack) : offsetof(miteruby_event_deduped_sample_t, stack);
 }
 
 // When deduplicating stacks, we treat stacks with the same hash as identical.
@@ -95,9 +117,16 @@ MITERUBY_INTERNAL miteruby_stack_dedup_stats_t miteruby_stack_dedup_stats(void);
 
 // Returned views borrow storage until the queue is drained or reset; callers must not modify stored stacks.
 MITERUBY_INTERNAL miteruby_stack_t miteruby_stack_dedup_get(miteruby_interned_events_queue_t *queue, miteruby_stack_dedup_offset_t stack_offset);
-MITERUBY_INTERNAL miteruby_stack_hash_t miteruby_stack_hash(const miteruby_event_stack_sample_t *event);
+// Hashes the frames and the bytecode positions that follow them.
+MITERUBY_INTERNAL miteruby_stack_hash_t miteruby_stack_hash_frames(const miteruby_function_t *frames, uint16_t frame_count);
+
+static inline miteruby_stack_hash_t miteruby_stack_hash(const miteruby_event_stack_sample_t *event) {
+  return miteruby_stack_hash_frames(event->frames, event->header.frame_count);
+}
+
+// Starts an interned event of `kind` at the queue position; see miteruby_deduped_stack_at.
 MITERUBY_INTERNAL miteruby_stack_dedup_result_t miteruby_stack_dedup_get_or_reserve(
-  uint16_t frame_count, miteruby_stack_hash_t stack_hash, miteruby_interned_events_queue_t *queue
+  uint8_t kind, uint16_t frame_count, miteruby_stack_hash_t stack_hash, miteruby_interned_events_queue_t *queue
 );
 
 // Hold the consumer mutex from reservation through filling and commit. Commit only the latest reservation, once.

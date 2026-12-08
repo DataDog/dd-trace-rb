@@ -27,6 +27,7 @@ void thread_context_collector_stats(VALUE self_instance, VALUE stats_hash);
 void thread_context_collector_stats_reset_not_thread_safe(VALUE self_instance);
 VALUE thread_context_prepare_serialize(VALUE self_instance);
 void thread_context_collector_reset_all_per_thread_contexts(VALUE self_instance);
+void thread_context_collector_miteruby_reset_all_per_thread_contexts(void);
 void thread_context_collector_profiler_internal_thread_started(void);
 VALUE thread_context_collector_profiler_internal_thread_done(VALUE self_instance);
 void thread_context_collector_on_gvl_waiting(per_thread_context *thread_context);

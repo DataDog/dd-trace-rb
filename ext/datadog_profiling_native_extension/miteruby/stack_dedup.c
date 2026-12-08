@@ -61,9 +61,14 @@ typedef struct {
 
 static miteruby_stack_dedup_state_t stack_dedup_state = {0};
 
-MITERUBY_INTERNAL miteruby_stack_hash_t miteruby_stack_hash(const miteruby_event_stack_sample_t *event) {
-  size_t size = event->header.frame_count * (sizeof(miteruby_function_t) + sizeof(miteruby_bytecode_pos_t));
-  return (miteruby_stack_hash_t) {.hash = rapidhash(event->frames, size)};
+MITERUBY_INTERNAL miteruby_stack_hash_t miteruby_stack_hash_frames(const miteruby_function_t *frames, uint16_t frame_count) {
+  size_t size = frame_count * (sizeof(miteruby_function_t) + sizeof(miteruby_bytecode_pos_t));
+  return (miteruby_stack_hash_t) {.hash = rapidhash(frames, size)};
+}
+
+static miteruby_stored_stack_t *stored_stack_at(miteruby_interned_events_queue_t *queue, size_t offset) {
+  const miteruby_interned_event_header_t *header = &miteruby_deduped_event_at(queue, offset)->header;
+  return (miteruby_stored_stack_t *)(queue->data + offset + miteruby_deduped_stack_at(header->kind));
 }
 
 static uint64_t stack_hash_value(miteruby_stack_hash_t key) {
@@ -99,8 +104,7 @@ MITERUBY_INTERNAL miteruby_stack_dedup_stats_t miteruby_stack_dedup_stats(void) 
 }
 
 MITERUBY_INTERNAL miteruby_stack_t miteruby_stack_dedup_get(miteruby_interned_events_queue_t *queue, miteruby_stack_dedup_offset_t stack_offset) {
-  miteruby_event_deduped_sample_t *event = miteruby_deduped_event_at(queue, stack_offset.offset);
-  miteruby_stored_stack_t *stack = &event->stack;
+  miteruby_stored_stack_t *stack = stored_stack_at(queue, stack_offset.offset);
   return (miteruby_stack_t) {
     .frame_count = stack->frame_count,
     .ids = stack->ids,
@@ -109,18 +113,22 @@ MITERUBY_INTERNAL miteruby_stack_t miteruby_stack_dedup_get(miteruby_interned_ev
 }
 
 MITERUBY_INTERNAL miteruby_stack_dedup_result_t miteruby_stack_dedup_get_or_reserve(
-  uint16_t frame_count, miteruby_stack_hash_t stack_hash, miteruby_interned_events_queue_t *queue
+  uint8_t kind, uint16_t frame_count, miteruby_stack_hash_t stack_hash, miteruby_interned_events_queue_t *queue
 ) {
   size_t events_pos = queue->pos;
   size_t events_capacity = queue->capacity;
-  if (events_capacity - events_pos < sizeof(miteruby_event_deduped_sample_t)) {
+  size_t ids_at = miteruby_deduped_stack_at(kind) + offsetof(miteruby_stored_stack_t, ids);
+  size_t known_stack_event_size = MITERUBY_ROUND_UP_TO_8_BYTES(ids_at);
+  if (events_capacity - events_pos < known_stack_event_size) {
     return (miteruby_stack_dedup_result_t) {.error_storage_full = true};
   }
 
   miteruby_event_deduped_sample_t *event = miteruby_deduped_event_at(queue, events_pos);
-  event->stack.frame_count = 0;
-  event->stack.ids_size = 0;
-  event->header.size_bytes = sizeof(miteruby_event_deduped_sample_t);
+  event->header.kind = kind;
+  event->header.size_bytes = (uint16_t) known_stack_event_size;
+  miteruby_stored_stack_t *stack = stored_stack_at(queue, events_pos);
+  stack->frame_count = 0;
+  stack->ids_size = 0;
 
   verstable_unique_stacks_map_itr entry = verstable_unique_stacks_map_get(&stack_dedup_state.unique_stacks, stack_hash);
   if (!verstable_unique_stacks_map_is_end(entry)) {
@@ -128,16 +136,16 @@ MITERUBY_INTERNAL miteruby_stack_dedup_result_t miteruby_stack_dedup_get_or_rese
   }
 
   size_t max_ids_size = miteruby_compressed_deltas_max_size_of(frame_count);
-  size_t max_event_size = MITERUBY_ROUND_UP_TO_8_BYTES(offsetof(miteruby_event_deduped_sample_t, stack.ids) + max_ids_size);
+  size_t max_event_size = MITERUBY_ROUND_UP_TO_8_BYTES(ids_at + max_ids_size);
   if (max_event_size > UINT16_MAX || events_capacity - events_pos < max_event_size) {
     return (miteruby_stack_dedup_result_t) {.error_storage_full = true};
   }
 
-  event->stack.frame_count = frame_count;
+  stack->frame_count = frame_count;
   return (miteruby_stack_dedup_result_t) {.ok = {
     .stack_offset = {.offset = (uint32_t)events_pos},
     .reserved = true,
-    .stack = {.frame_count = frame_count, .ids = event->stack.ids, .end = event->stack.ids + max_ids_size},
+    .stack = {.frame_count = frame_count, .ids = stack->ids, .end = stack->ids + max_ids_size},
   }};
 }
 
@@ -148,7 +156,8 @@ MITERUBY_INTERNAL bool miteruby_stack_dedup_commit(
   if (verstable_unique_stacks_map_is_end(entry)) return false;
 
   miteruby_event_deduped_sample_t *event = miteruby_deduped_event_at(queue, stack_offset.offset);
-  event->stack.ids_size = (uint16_t) (ids_end - event->stack.ids);
-  event->header.size_bytes = (uint16_t) MITERUBY_ROUND_UP_TO_8_BYTES(offsetof(miteruby_event_deduped_sample_t, stack.ids) + event->stack.ids_size);
+  miteruby_stored_stack_t *stack = stored_stack_at(queue, stack_offset.offset);
+  stack->ids_size = (uint16_t) (ids_end - stack->ids);
+  event->header.size_bytes = (uint16_t) MITERUBY_ROUND_UP_TO_8_BYTES((size_t) (ids_end - (const uint8_t *)event));
   return true;
 }

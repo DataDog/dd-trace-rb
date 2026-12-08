@@ -121,6 +121,8 @@ static ID otel_context_storage_id; // id of :__opentelemetry_context_storage__ i
 //
 // The initial value should be kept in sync with the default for DD_PROFILING_MAX_FRAMES
 // in settings.rb. See `initialize_context` for details on why this is needed/used.
+//
+// 0 while miteruby is the active profiler: it doesn't use the sampling buffer, so contexts get none.
 static uint16_t latest_max_frames = 400;
 
 // Same as `latest_max_frames`, for deciding whether new sampling buffers need room to cache qualified frame names.
@@ -287,6 +289,8 @@ struct per_thread_context {
     long cpu_time_at_start_ns;
     long wall_time_at_start_ns;
   } gc_tracking;
+
+  miteruby_gvl_tracking miteruby_gvl;
 };
 
 // Used to correlate profiles with traces
@@ -334,6 +338,7 @@ static void trigger_sample_for_thread(
 static VALUE _native_thread_list(VALUE self);
 static void check_frozen_thread(VALUE thread);
 static per_thread_context *get_or_create_context_for(VALUE thread, long current_monotonic_wall_time_ns);
+static void enable_thread_begin_tracepoint(void);
 static void initialize_context(VALUE thread, per_thread_context *thread_context, long current_monotonic_wall_time_ns);
 static VALUE _native_inspect(VALUE self, VALUE collector_instance);
 static VALUE per_thread_context_to_ruby_hash(per_thread_context *thread_context);
@@ -647,12 +652,16 @@ static VALUE _native_initialize(int argc, VALUE *argv, DDTRACE_UNUSED VALUE _sel
     state->tracer_context_key = rb_to_id(tracer_context_key);
   }
 
+  enable_thread_begin_tracepoint();
+
+  return Qtrue;
+}
+
+static void enable_thread_begin_tracepoint(void) {
   if (thread_begin_tracepoint == Qnil) {
     thread_begin_tracepoint = rb_tracepoint_new(Qnil, RUBY_EVENT_THREAD_BEGIN, on_thread_begin_event, NULL);
     rb_tracepoint_enable(thread_begin_tracepoint);
   }
-
-  return Qtrue;
 }
 
 // This method exists only to enable testing Datadog::Profiling::Collectors::ThreadContext behavior using RSpec.
@@ -1252,7 +1261,7 @@ static void initialize_context(VALUE thread, per_thread_context *thread_context,
   // We always create per_thread_context's with latest_max_frames; that value is kept in sync with the
   // active profiler's max_frames by the global reset that runs when profiling starts
   // so we expect to always see here the latest correct value to be used.
-  sampling_buffer_initialize(&thread_context->sampling_buffer, latest_max_frames, latest_show_classes);
+  if (latest_max_frames != 0) sampling_buffer_initialize(&thread_context->sampling_buffer, latest_max_frames, latest_show_classes);
 
   snprintf(thread_context->thread_id, THREAD_ID_LIMIT_CHARS, "%"PRIu64" (%lu)", native_thread_id_for(thread), (unsigned long) thread_id_for(thread));
   thread_context->thread_id_char_slice = (ddog_CharSlice) {.ptr = thread_context->thread_id, .len = strlen(thread_context->thread_id)};
@@ -1341,6 +1350,38 @@ void thread_context_collector_reset_all_per_thread_contexts(VALUE self_instance)
   }
 }
 
+// Miteruby has no ThreadContext instance, and only uses the contexts for GVL tracking.
+// Same requirements as thread_context_collector_reset_all_per_thread_contexts.
+void thread_context_collector_miteruby_reset_all_per_thread_contexts(void) {
+  latest_max_frames = 0;
+  enable_thread_begin_tracepoint();
+
+  long current_monotonic_wall_time_ns = monotonic_wall_time_now_ns();
+  VALUE threads = rb_ary_new();
+  ddtrace_thread_list(threads);
+  for (long i = 0; i < RARRAY_LEN(threads); i++) {
+    per_thread_context *thread_context = get_or_create_context_for(rb_ary_entry(threads, i), current_monotonic_wall_time_ns);
+    // Frees buffers left by an earlier legacy profiler session.
+    sampling_buffer_free(&thread_context->sampling_buffer);
+    miteruby_gvl_tracking *gvl = &thread_context->miteruby_gvl;
+    miteruby_gvl_tracking_lock(gvl);
+    gvl->suspended_at_ns = 0;
+    gvl->suspended_cpu_time_ns = 0;
+    gvl->ready_at_ns = 0;
+    miteruby_gvl_tracking_unlock(gvl);
+  }
+  RB_GC_GUARD(threads);
+}
+
+miteruby_gvl_tracking *thread_context_miteruby_gvl_tracking(per_thread_context *thread_context) {
+  return &thread_context->miteruby_gvl;
+}
+
+long thread_context_cpu_time_ns(per_thread_context *thread_context) {
+  thread_cpu_time cpu_time = thread_cpu_time_for(thread_context->thread_cpu_time_id);
+  return cpu_time.valid ? cpu_time.result_ns : -1;
+}
+
 static VALUE _native_inspect(DDTRACE_UNUSED VALUE _self, VALUE collector_instance) {
   thread_context_collector_state *state;
   TypedData_Get_Struct(collector_instance, thread_context_collector_state, &thread_context_collector_typed_data, state);
@@ -1375,6 +1416,7 @@ static VALUE per_thread_context_to_ruby_hash(per_thread_context *thread_context)
 
   VALUE arguments[] = {
     ID2SYM(rb_intern("sampling_buffer.pending_sample")), /* => */ thread_context->sampling_buffer.pending_sample ? Qtrue : Qfalse,
+    ID2SYM(rb_intern("sampling_buffer.max_frames")),     /* => */ UINT2NUM(thread_context->sampling_buffer.max_frames),
     ID2SYM(rb_intern("thread_id")),                       /* => */ rb_str_new2(thread_context->thread_id),
     ID2SYM(rb_intern("thread_invoke_location")),          /* => */ rb_str_new2(thread_context->thread_invoke_location),
     ID2SYM(rb_intern("thread_cpu_time_id_valid?")),       /* => */ thread_context->thread_cpu_time_id.valid ? Qtrue : Qfalse,

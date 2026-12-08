@@ -29,3 +29,14 @@ static inline cpu_time_t miteruby_current_thread_cpu_time(void) {
 }
 
 bool miteruby_publish_gc_step(miteruby_raw_events_queue_t *queue, cpu_time_t start_cpu_time, monotonic_time_t start_wall_time);
+
+// Same requirements as above, except that `thread` may be another thread, as long as it doesn't hold the GVL.
+// signal_mask is NULL only when SIGPROF is already blocked.
+bool miteruby_publish_gvl_period(
+  miteruby_raw_events_queue_t *raw_events_queue, value_thread_t thread, const sigset_t *signal_mask, cpu_time_t cpu_time,
+  monotonic_time_t end, miteruby_gvl_period_t period
+);
+
+// Like miteruby_publish_gvl_period, but interns the event into the current batch rather than the raw events queue,
+// so it is part of the profile about to be serialized.
+bool miteruby_intern_gvl_period_now(value_thread_t thread, cpu_time_t cpu_time, monotonic_time_t end, miteruby_gvl_period_t period);

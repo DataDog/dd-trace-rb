@@ -7,9 +7,36 @@
 #include "extconf.h"
 
 #include <ruby.h>
+#include <sched.h>
+#include <stdatomic.h>
 
 // Opaque to this header; the full definition lives in collectors_thread_context.c.
 typedef struct per_thread_context per_thread_context;
+
+// Miteruby's view of a thread's current period without the GVL; 0 in a time field means "not observed".
+typedef struct {
+  // Guards the other fields, which the thread's GVL hooks and miteruby_report_suspended_threads all update.
+  // Ruby documents no lock held during SUSPENDED and READY, and READY may run on another thread.
+  // Never held across calls into Ruby or other locks, and never taken in a signal handler.
+  atomic_flag lock;
+  // Monotonic time of SUSPENDED. An export moves it forward once it reports the period so far.
+  long suspended_at_ns;
+  // Thread CPU time at suspended_at_ns, or -1 when unavailable.
+  long suspended_cpu_time_ns;
+  long ready_at_ns;
+} miteruby_gvl_tracking;
+
+static inline void miteruby_gvl_tracking_lock(miteruby_gvl_tracking *gvl) {
+  while (atomic_flag_test_and_set_explicit(&gvl->lock, memory_order_acquire)) sched_yield();
+}
+
+static inline void miteruby_gvl_tracking_unlock(miteruby_gvl_tracking *gvl) {
+  atomic_flag_clear_explicit(&gvl->lock, memory_order_release);
+}
+
+miteruby_gvl_tracking *thread_context_miteruby_gvl_tracking(per_thread_context *thread_context);
+// Requires the GVL. Returns -1 when unavailable.
+long thread_context_cpu_time_ns(per_thread_context *thread_context);
 
 #ifdef HAVE_RUBY_THREAD_STORAGE_API
   #include <ruby/thread.h>

@@ -553,7 +553,6 @@ static VALUE _native_initialize(int argc, VALUE *argv, DDTRACE_UNUSED VALUE _sel
   if (state->miteruby_enabled) {
     state->allocation_profiling_enabled = false;
     state->allocation_counting_enabled = false;
-    state->gvl_profiling_enabled = false;
   }
 
   double total_overhead_target_percentage = NUM2DBL(dynamic_sampling_rate_overhead_target_percentage);
@@ -633,6 +632,7 @@ static VALUE _native_sampling_loop(DDTRACE_UNUSED VALUE _self, VALUE instance) {
   // reset cannot be concurrent with any sampling activity)
   if (state->miteruby_enabled) {
     miteruby_consumer_reset();
+    if (state->gvl_profiling_enabled) thread_context_collector_miteruby_reset_all_per_thread_contexts();
   } else {
     thread_context_collector_reset_all_per_thread_contexts(state->thread_context_collector_instance);
   }
@@ -1323,7 +1323,44 @@ static VALUE _native_miteruby_reset_after_fork(DDTRACE_UNUSED VALUE self) {
   return Qtrue;
 }
 
+// A thread can stay without the GVL across exports, or never resume, so report each long period so far and restart it.
+// Holding the GVL keeps these threads from resuming meanwhile, so their stacks stay the same.
+static void miteruby_report_suspended_threads(cpu_and_wall_time_worker_state *state) {
+  long now_ns = monotonic_wall_time_now_ns();
+  VALUE threads = rb_ary_new();
+  ddtrace_thread_list(threads);
+  for (long i = 0; i < RARRAY_LEN(threads); i++) {
+    VALUE thread = rb_ary_entry(threads, i);
+    per_thread_context *thread_context = get_per_thread_context(thread);
+    if (thread_context == NULL) continue;
+    long cpu_time_ns = thread_context_cpu_time_ns(thread_context);
+
+    miteruby_gvl_tracking *gvl = thread_context_miteruby_gvl_tracking(thread_context);
+    miteruby_gvl_tracking_lock(gvl);
+    miteruby_gvl_period_t period = {
+      .suspended_at = {.ns = gvl->suspended_at_ns},
+      .suspended_cpu_time = {.ns = gvl->suspended_cpu_time_ns},
+      .ready_at = {.ns = gvl->ready_at_ns != 0 ? gvl->ready_at_ns : INVALID_TIME},
+    };
+    bool report = gvl->suspended_at_ns != 0 && now_ns - gvl->suspended_at_ns >= state->waiting_for_gvl_threshold_ns;
+    if (report) {
+      gvl->suspended_at_ns = now_ns;
+      gvl->suspended_cpu_time_ns = cpu_time_ns;
+    }
+    miteruby_gvl_tracking_unlock(gvl);
+    if (!report) continue;
+
+    miteruby_intern_gvl_period_now(
+      (value_thread_t) {.value = thread}, (cpu_time_t) {.ns = cpu_time_ns}, (monotonic_time_t) {.ns = now_ns}, period
+    );
+  }
+  RB_GC_GUARD(threads);
+}
+
 static VALUE _native_miteruby_consumer_prepare_serialize(DDTRACE_UNUSED VALUE self, VALUE serializer_instance) {
+  cpu_and_wall_time_worker_state *state = active_sampler_instance_state; // Read from global variable, see "sampler global state safety" note above
+  if (state != NULL && state->miteruby_enabled && state->gvl_profiling_enabled) miteruby_report_suspended_threads(state);
+
   miteruby_consumer_prepare_serialize(serializer_instance);
   return Qnil;
 }
@@ -1746,17 +1783,78 @@ static VALUE _native_resume_signals(DDTRACE_UNUSED VALUE self) {
 }
 
 #ifndef NO_GVL_INSTRUMENTATION
+  // Same constraints as on_gvl_event. SUSPENDED and RESUMED run on `thread` itself; READY may not.
+  static void on_gvl_event_miteruby(
+    cpu_and_wall_time_worker_state *state, rb_event_flag_t event_id, VALUE thread, miteruby_gvl_tracking *gvl
+  ) {
+    // Read the clock with the lock held: a timestamp stored by an earlier update is then never later than `now`,
+    // so the durations below are never negative.
+    if (event_id == RUBY_INTERNAL_THREAD_EVENT_SUSPENDED) {
+      long cpu_time_ns = miteruby_current_thread_cpu_time().ns;
+      miteruby_gvl_tracking_lock(gvl);
+      long now = monotonic_wall_time_now_ns();
+      // SUSPENDED can repeat without RESUMED, so restart the period rather than keep an earlier start:
+      // on Ruby 3.3+ an interrupted thread keeps the GVL and runs Ruby code before suspending again.
+      gvl->suspended_at_ns = now;
+      gvl->suspended_cpu_time_ns = cpu_time_ns;
+      gvl->ready_at_ns = 0;
+      miteruby_gvl_tracking_unlock(gvl);
+    } else if (event_id == RUBY_INTERNAL_THREAD_EVENT_READY) {
+      miteruby_gvl_tracking_lock(gvl);
+      gvl->ready_at_ns = monotonic_wall_time_now_ns();
+      miteruby_gvl_tracking_unlock(gvl);
+    } else if (event_id == RUBY_INTERNAL_THREAD_EVENT_RESUMED) {
+      miteruby_gvl_tracking_lock(gvl);
+      long now = monotonic_wall_time_now_ns();
+      long suspended_at_ns = gvl->suspended_at_ns;
+      long suspended_cpu_time_ns = gvl->suspended_cpu_time_ns;
+      long ready_at_ns = gvl->ready_at_ns;
+      gvl->suspended_at_ns = 0;
+      miteruby_gvl_tracking_unlock(gvl);
+      if (suspended_at_ns == 0) return;
+
+      if (ready_at_ns != 0) {
+        long waiting_since_ns = ready_at_ns > suspended_at_ns ? ready_at_ns : suspended_at_ns;
+        state->stats.vm_metrics.gvl_waiting_time_ns_total += (uint64_t) (now - waiting_since_ns);
+      }
+
+      if (now - suspended_at_ns < state->waiting_for_gvl_threshold_ns || rb_during_gc()) return;
+
+      miteruby_gvl_period_t period = {
+        .suspended_at = {.ns = suspended_at_ns},
+        .suspended_cpu_time = {.ns = suspended_cpu_time_ns},
+        .ready_at = {.ns = ready_at_ns != 0 ? ready_at_ns : INVALID_TIME},
+      };
+      // SIGPROF isn't blocked here, and this thread may already look like the GVL owner to the signal handler:
+      // the mask keeps the handler from interrupting us while we hold the queue lock.
+      miteruby_publish_gvl_period(
+        miteruby_raw_events_queue, (value_thread_t) {.value = thread}, sigprof_signal_mask,
+        miteruby_current_thread_cpu_time(), (monotonic_time_t) {.ns = now}, period
+      );
+    } else {
+      rb_bug("[ddtrace] Unexpected value in on_gvl_event_miteruby (%u)\n", event_id);
+    }
+  }
+
   static void on_gvl_event(rb_event_flag_t event_id, const rb_internal_thread_event_data_t *event_data, DDTRACE_UNUSED void *_unused) {
     // Be very careful about touching the `state` here or doing anything at all:
-    // This function gets called without the GVL, and potentially from non-main Ractors!
+    // This function can get called without the GVL (see below), and potentially from non-main Ractors!
     //
     // Note, even though these events can get called without the GVL, they synchronize-with enabling/disabling of
     // the hook that calls us using a read-write lock. Thus, disabling the hook cannot be concurrent with calling this function,
     // and once the disable finishes there can't be "late" calls into this function.
 
-    // The thread that this event is about may not be the current thread
-    // (as documented on rb_internal_thread_add_event_hook(), and this is notably the case for READY on Ruby 4.0),
-    // so be careful with native thread locals that are not directly tied to the thread object and the like.
+    // What Ruby 3.2 to 4.1 actually do, which differs from the docs on rb_internal_thread_add_event_hook():
+    // * SUSPENDED: runs on the thread itself, which still owns the GVL (the handoff comes after the hook).
+    //   Holds the scheduler lock, except on 3.2, for untimed sleeps (any sleep on a dedicated thread on 4.1),
+    //   and for M:N waits on 3.3/3.4. Can repeat without RESUMED: back to back on 3.2, and on 3.3+ when an
+    //   interrupted thread keeps the GVL and runs Ruby code before suspending again.
+    // * READY: the thread doesn't own the GVL. On 3.3+ it often runs on another thread (the thread's creator, a waker,
+    //   the timer thread, another Ractor), so be careful with native thread locals not tied to the thread object.
+    //   Holds the scheduler lock, sometimes also the thread's interrupt lock or a Ractor lock.
+    // * RESUMED: runs on the thread itself, which owns the GVL, holding the scheduler lock except on an M:N thread's
+    //   first run. With M:N threads it may run on a different native thread than SUSPENDED did.
+    // All three hold the read side of Ruby's hooks rwlock, and none hold the VM lock.
 
     #ifdef HAVE_RUBY_THREAD_STORAGE_API
       VALUE target_thread = event_data->thread;
@@ -1775,6 +1873,12 @@ static VALUE _native_resume_signals(DDTRACE_UNUSED VALUE self) {
     if (!thread_context) return;
     // If non-NULL the thread is profiled and from the main Ractor
 
+    cpu_and_wall_time_worker_state *state = active_sampler_instance_state; // Read from global variable, see "sampler global state safety" note above
+    if (state != NULL && state->miteruby_enabled) {
+      on_gvl_event_miteruby(state, event_id, target_thread, thread_context_miteruby_gvl_tracking(thread_context));
+      return;
+    }
+
     if (event_id == RUBY_INTERNAL_THREAD_EVENT_SUSPENDED) { /* released gvl */
       thread_context_collector_on_gvl_released(thread_context);
     } else if (event_id == RUBY_INTERNAL_THREAD_EVENT_READY) { /* waiting for gvl */
@@ -1785,7 +1889,6 @@ static VALUE _native_resume_signals(DDTRACE_UNUSED VALUE self) {
       // However, the reality is more complicated (https://bugs.ruby-lang.org/issues/22098),
       // it only "sort of" has the GVL but not fully, and it's called while holding the scheduler lock,
       // so we do as little work as possible here, and perform the sample in a postponed_job.
-      cpu_and_wall_time_worker_state *state = active_sampler_instance_state; // Read from global variable, see "sampler global state safety" note above
       if (state == NULL) return; // This should not happen, but just in case...
 
       // on_gvl_running prepares a stack sample so we need to gate it with `during_sample_enter` to avoid a

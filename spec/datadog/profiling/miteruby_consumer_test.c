@@ -81,7 +81,7 @@ static miteruby_stack_t get_stack(miteruby_stack_dedup_offset_t stack_offset) {
 
 static miteruby_stack_dedup_result_t reserve_stack(uint16_t frame_count, miteruby_stack_hash_t hash) {
   return miteruby_stack_dedup_get_or_reserve(
-    frame_count, hash, consumer_state.interned_events_queue
+    MITERUBY_KIND_STACK_SAMPLE, frame_count, hash, consumer_state.interned_events_queue
   );
 }
 
@@ -1194,9 +1194,9 @@ static void test_compressed_stack_storage(void) {
   size_t pos = consumer_state.interned_events_queue->pos;
   size_t capacity = consumer_state.interned_events_queue->capacity;
   consumer_state.interned_events_queue->capacity = pos + sizeof(miteruby_event_deduped_sample_t);
-  result = miteruby_stack_dedup_get_or_reserve(7, (miteruby_stack_hash_t) {.hash = 3}, consumer_state.interned_events_queue);
+  result = miteruby_stack_dedup_get_or_reserve(MITERUBY_KIND_STACK_SAMPLE, 7, (miteruby_stack_hash_t) {.hash = 3}, consumer_state.interned_events_queue);
   assert(result.error_storage_full);
-  result = miteruby_stack_dedup_get_or_reserve(7, (miteruby_stack_hash_t) {.hash = 1}, consumer_state.interned_events_queue);
+  result = miteruby_stack_dedup_get_or_reserve(MITERUBY_KIND_STACK_SAMPLE, 7, (miteruby_stack_hash_t) {.hash = 1}, consumer_state.interned_events_queue);
   assert(!result.error_storage_full && !result.ok.reserved && result.ok.stack_offset.offset == 0);
   consumer_state.interned_events_queue->capacity = capacity;
   miteruby_event_deduped_sample_t *duplicate = (miteruby_event_deduped_sample_t *)(consumer_state.interned_events_queue->data + pos);

@@ -2088,7 +2088,7 @@ RSpec.describe Datadog::Profiling::Collectors::CpuAndWallTimeWorker do
     let(:gc_profiling_enabled) { true }
     let(:allocation_profiling_enabled) { true }
     let(:allocation_counting_enabled) { true }
-    let(:gvl_profiling_enabled) { true }
+    let(:gvl_profiling_enabled) { RubyVersion.is?(">= 3.2") }
 
     after { cpu_and_wall_time_worker.stop }
 
@@ -2109,7 +2109,7 @@ RSpec.describe Datadog::Profiling::Collectors::CpuAndWallTimeWorker do
             wait_until_running
             expect(described_class::Testing._native_gc_tracepoint(cpu_and_wall_time_worker)).to be_enabled
             expect(described_class._native_allocation_count).to be_nil
-            expect(described_class::Testing._native_gvl_profiling_hook_active(cpu_and_wall_time_worker)).to be false
+            expect(described_class::Testing._native_gvl_profiling_hook_active(cpu_and_wall_time_worker)).to be gvl_profiling_enabled
 
             described_class::Testing._native_simulate_sample_from_postponed_job
             GC.start
@@ -2128,13 +2128,105 @@ RSpec.describe Datadog::Profiling::Collectors::CpuAndWallTimeWorker do
             expect(samples.map(&:labels)).to all(include(miteruby: 1))
             expect(cpu_and_wall_time_worker.stats_and_reset_not_thread_safe).to include(
               allocation_sampled: nil,
-              gvl_waiting_time_ns_total: nil,
+              gvl_waiting_time_ns_total: (gvl_profiling_enabled ? be >= 0 : nil),
             )
             expect(cpu_and_wall_time_worker.send(:failure_exception)).to be_nil
             cpu_and_wall_time_worker.stop
           end
         end
       end
+    end
+  end
+
+  describe "miteruby GVL profiling" do
+    let(:options) { {miteruby_enabled: true} }
+    let(:gc_profiling_enabled) { false }
+    let(:gvl_profiling_enabled) { true }
+
+    before { skip_if_gvl_profiling_not_supported(self) }
+
+    after { cpu_and_wall_time_worker.stop }
+
+    def miteruby_samples_for(thread)
+      loop_until do
+        described_class::Testing._native_miteruby_wake_reader
+        Thread.pass
+        described_class::Testing._native_miteruby_raw_events_queue_empty?
+      end
+      samples_for_thread(samples_from_pprof(cpu_and_wall_time_worker.prepare_serialize.serialize!), thread)
+        .sort_by { |sample| sample.labels.fetch(:end_timestamp_ns) }
+    end
+
+    def spin_holding_the_gvl(seconds)
+      deadline = Datadog::Core::Utils::Time.get_time + seconds
+      nil while Datadog::Core::Utils::Time.get_time < deadline
+    end
+
+    it "does not keep sampling buffers in per-thread contexts" do
+      inspector = build_thread_context_collector
+      contexts = -> { Datadog::Profiling::Collectors::ThreadContext::Testing._native_per_thread_context(inspector) }
+      Datadog::Profiling::Collectors::ThreadContext::Testing._native_global_reset_per_thread_context(inspector)
+      expect(contexts.call.fetch(Thread.current)).to include("sampling_buffer.max_frames": be > 0)
+
+      cpu_and_wall_time_worker.start
+      wait_until_running
+      queue = Queue.new
+      new_thread = Thread.new { queue.pop }
+      loop_until { contexts.call.key?(new_thread) }
+
+      expect(contexts.call.fetch(Thread.current)).to include("sampling_buffer.max_frames": 0)
+      expect(contexts.call.fetch(new_thread)).to include("sampling_buffer.max_frames": 0)
+    ensure
+      queue&.push(true)
+      new_thread&.join
+    end
+
+    it "splits a period without the GVL into blocked time and waiting for the GVL" do
+      cpu_and_wall_time_worker.start
+      wait_until_running
+
+      sleeper = Thread.new { sleep 0.05 }
+      # The sleeper wakes up while this thread holds the GVL, so it waits for this thread's time slice to end.
+      spin_holding_the_gvl(0.3)
+      sleeper.join
+
+      samples = miteruby_samples_for(sleeper)
+      blocked = samples.find { |sample| sample.labels[:state] == "unknown" }
+      waiting = samples.find { |sample| sample.labels[:state] == "waiting for gvl" }
+
+      expect(blocked).to_not be_nil
+      expect(waiting).to_not be_nil
+      expect(blocked.locations.first.label).to eq("Kernel#sleep")
+      expect(waiting.locations).to eq(blocked.locations)
+      expect(blocked.values).to include("wall-time": be >= 40_000_000, "cpu-samples": 1)
+      expect(waiting.values).to include("wall-time": be > 0, "cpu-time": 0, "cpu-samples": 1)
+      expect(waiting.labels.fetch(:end_timestamp_ns)).to be > blocked.labels.fetch(:end_timestamp_ns)
+    end
+
+    it "reports a thread that is still without the GVL when exporting" do
+      cpu_and_wall_time_worker.start
+      wait_until_running
+
+      queue = Queue.new
+      blocked_thread = Thread.new { queue.pop }
+      loop_until { blocked_thread.status == "sleep" }
+      sleep 0.05
+
+      first_export = miteruby_samples_for(blocked_thread)
+      sleep 0.05
+      second_export = miteruby_samples_for(blocked_thread)
+      queue << true
+      blocked_thread.join
+
+      [first_export, second_export].each do |samples|
+        blocked = samples.find { |sample| sample.labels[:state] == "unknown" }
+        expect(blocked).to_not be_nil
+        expect(blocked.locations.first.label).to eq("Thread::Queue#pop")
+      end
+      first_end = first_export.map { |sample| sample.labels.fetch(:end_timestamp_ns) }.max
+      second_wall = second_export.sum { |sample| sample.values.fetch(:"wall-time") }
+      # The second export only covers the time since the first one.
+      expect(second_wall).to be_within(20_000_000).of(second_export.last.labels.fetch(:end_timestamp_ns) - first_end)
     end
   end
 

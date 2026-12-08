@@ -2555,6 +2555,7 @@ RSpec.describe Datadog::Profiling::Collectors::ThreadContext do
 
       expect(per_thread_context.fetch(t1)).to match(
         "sampling_buffer.pending_sample": false,
+        "sampling_buffer.max_frames": max_frames,
         cpu_time_at_previous_sample_ns: be > 0,
         wall_time_at_previous_sample_ns: be > 0,
         "gc_tracking.cpu_time_at_start_ns": invalid_time,
