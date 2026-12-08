@@ -1,0 +1,10 @@
+_v: 1
+name: concurrent_ruby
+display_name: Concurrent Ruby
+description: Instruments Concurrent Ruby futures and asynchronous operations to propagate trace context across executor threads.
+packages:
+- name: concurrent-ruby
+category:
+- other
+systems: []
+creation_date: '2018-07-17'

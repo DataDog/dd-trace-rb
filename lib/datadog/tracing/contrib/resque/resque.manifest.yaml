@@ -1,0 +1,10 @@
+_v: 1
+name: resque
+display_name: Resque
+description: Instruments Resque job execution by creating consumer spans around each job's perform hook.
+packages:
+- name: resque
+category:
+- messaging.consumer
+systems: []
+creation_date: '2017-10-06'
