@@ -54,7 +54,7 @@ RSpec.describe "Telemetry adapter wire parity" do
     pid = spawn(
       ENV.to_h.merge(
         "DD_TELEMETRY_HEARTBEAT_INTERVAL" => "2",
-        Datadog::Core::Telemetry::Ext::ENV_NATIVE_WORKER => native_worker.to_s,
+        Datadog::Core::Telemetry::Ext::ENV_EXPERIMENTAL_NATIVE_TELEMETRY_WORKER => native_worker.to_s,
       ),
       RbConfig.ruby, "-I", lib_dir, child_script,
       native_worker.to_s, scenario.to_s,

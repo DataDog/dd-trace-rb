@@ -79,7 +79,7 @@ module Datadog
           @settings = settings
           @agent_settings = agent_settings
 
-          @adapter = if Core::Environment::VariableHelpers.env_to_bool(Ext::ENV_NATIVE_WORKER, false) && NativeAdapter.unsupported_reason.nil?
+          @adapter = if Core::Environment::VariableHelpers.env_to_bool(Ext::ENV_EXPERIMENTAL_NATIVE_TELEMETRY_WORKER, false) && NativeAdapter.unsupported_reason.nil?
             NativeAdapter.new(
               settings: settings,
               agent_settings: agent_settings,
