@@ -75,21 +75,6 @@ Logging.message("[datadog] Using compiler:\n")
 xsystem("#{CONFIG["CC"]} -v")
 Logging.message("[datadog] End of compiler information\n")
 
-CLANG = have_macro("__clang__")
-
-# Clang's -Weverything enables every warning on the face of the earth. It's great for uncovering issues in the
-# profiler, but it also produces a lot of noise from Ruby and other dependency headers. We use -isystem to mark
-# their include directories as system directories so Clang suppresses most warnings from those headers.
-# Also, legacy Rubies trigger even more warnings so this is scoped to Ruby 3.x to avoid dealing with that.
-#
-# @ivoanjo: All this patching of headers and build paths for clang makes me slightly nervous hence I didn't do this
-# "by default" for all clang setups and only enabled it in CI.
-CLANG_WEVERYTHING = ENV["DATADOG_GEM_CI"] == "true" && CLANG && RUBY_VERSION >= "3"
-
-if CLANG_WEVERYTHING
-  $INCFLAGS.gsub!(/-I(?=\$\((?:arch_hdrdir|hdrdir)\))/, "-isystem ")
-end
-
 # We must *never* `append_cflags "-Wall"` or `append_cflags "-Wextra"`, because those add the flag at the end,
 # which then overrides earlier -Wno-* flags from RbConfig::CONFIG["warnflags"], and causes errors if -Werror is added.
 # There is no need to add them anyway, Ruby since 1.9 has RbConfig::CONFIG["warnflags"] starting with "-Wall -Wextra ".
@@ -117,7 +102,7 @@ append_cflags "-Wno-declaration-after-statement"
 
 # GCC silently accepts unknown -Wno-* flags when append_cflags compiles its test program.
 # It only reports them when something else triggers a diagnostic, so keep these Clang flags out of GCC builds.
-if CLANG
+if have_macro("__clang__")
   # Ruby defines RUBY_Qnil as a cast of the enum constant with the same name, so Clang warns every time we use Qnil.
   append_cflags "-Wno-disabled-macro-expansion"
 
@@ -285,7 +270,7 @@ $defs << "-DNO_ISEQ_TYPE_PLAIN" if RUBY_VERSION < "2.6"
 # If we got here, libdatadog is available and loaded
 $stderr.puts("Using libdatadog #{Libdatadog::VERSION} from #{Libdatadog.pkgconfig_folder}")
 
-unless Datadog::LibdatadogExtconfHelpers.configure_libdatadog(extconf_folder: __dir__, system_headers: CLANG_WEVERYTHING)
+unless Datadog::LibdatadogExtconfHelpers.configure_libdatadog(extconf_folder: __dir__)
   skip_building_extension!(Datadog::Profiling::NativeExtensionHelpers::Supported::FAILED_TO_CONFIGURE_LIBDATADOG)
 end
 
@@ -305,13 +290,7 @@ create_header
 # see https://github.com/DataDog/datadog-ruby_core_source for details
 
 require "datadog/ruby_core_source"
-ruby_include, = dir_config("ruby") # allow user to pass in non-standard core include directory
-if CLANG_WEVERYTHING && ruby_include
-  ruby_include.split(File::PATH_SEPARATOR).each do |directory|
-    include_flag = ["-I#{directory}"].quote.first
-    $CPPFLAGS.sub!(/(?<!\S)#{Regexp.escape(include_flag)}(?!\S)/) { "-isystem #{Shellwords.escape(directory)}" }
-  end
-end
+dir_config("ruby") # allow user to pass in non-standard core include directory
 
 # This is a workaround for a weird issue...
 #
@@ -333,9 +312,7 @@ end
 Datadog::RubyCoreSource.define_singleton_method(:with_cppflags) do |newflags, &block|
   # Note: The `Shellwords.escape` is an additional workaround for ruby_core_source supplying
   # one unescaped -I argument containing the complete header path, not the CPPFLAGS thing above.
-  core_incflag = Shellwords.escape(newflags)
-  core_incflag = core_incflag.sub(/\A-I/, "-isystem ") if CLANG_WEVERYTHING
-  super("#{core_incflag} #{$CPPFLAGS}", &block)
+  super("#{Shellwords.escape(newflags)} #{$CPPFLAGS}", &block)
 end
 
 Datadog::RubyCoreSource
@@ -353,11 +330,6 @@ Datadog::RubyCoreSource
         # checking if internal VM headers are available causes those checks to fail because of this warning (and not
         # because the headers are not available.)
         append_cflags "-Wunused-parameter"
-
-        # Ruby's build tooling checks compiler features and headers by compiling small C programs.
-        # CI treats warnings as errors, so an extra warning in one of those programs can make a
-        # supported feature look unavailable. Save -Weverything for the profiler build itself.
-        append_cflags "-Weverything" if CLANG_WEVERYTHING
       end
 
       headers_available

@@ -1,4 +1,3 @@
-require "shellwords"
 require "stringio"
 require "ext/libdatadog_extconf_helpers"
 require "libdatadog"
@@ -92,11 +91,9 @@ RSpec.describe Datadog::LibdatadogExtconfHelpers do
         target_incflags: incflags,
         target_ldflags: ldflags,
         target_libs: libs,
-        **header_options,
       )
     end
 
-    let(:header_options) { {} }
     let(:logger) { Class.new(StringIO) { alias_method :message, :printf }.new }
     # rubocop:disable Performance/UnfreezeString, Style/EmptyLiteral
     let(:incflags) { String.new }
@@ -139,16 +136,6 @@ RSpec.describe Datadog::LibdatadogExtconfHelpers do
           " -Wl,-rpath,$$$\\\\{ORIGIN\\}/../../../../../../gems/#{libdatadog_path}"
         expect(ldflags).to eq(expected_ldflags)
         expect(libs).to eq(" -ldatadog_profiling")
-      end
-
-      context "when system headers are requested" do
-        let(:header_options) { {system_headers: true} }
-        let(:gem_home) { "/home/user with spaces/.gem/ruby/3.2.0" }
-
-        it "passes the include path as a single argument to -isystem" do
-          expect(configure_libdatadog).to be true
-          expect(Shellwords.split(incflags)).to eq(["-isystem", "#{pkgconfig_folder}/../../include"])
-        end
       end
 
       context "when linker flags contain percent signs" do
