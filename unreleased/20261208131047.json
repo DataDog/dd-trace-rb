@@ -1,0 +1,6 @@
+{
+  "type": "Fixed",
+  "product": "Profiling",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6789",
+  "message": "Fix missing span ID and trace endpoint labels with `DD_PROFILING_PREVIEW_OTEL_CONTEXT_ENABLED` and `opentelemetry-api` below 1.5 on Ruby 3.1 or later, for threads with a fiber object, which is every thread on Ruby 4.1."
+}
