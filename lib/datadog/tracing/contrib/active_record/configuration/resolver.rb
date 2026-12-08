@@ -143,7 +143,12 @@ module Datadog
             end
 
             # Both resolvers perform the same operations for this implementation, but can be specialized
-            alias_method :normalize_for_resolve, :normalize_for_config
+            #
+            # Not an alias: from Ruby 4.3 an alias skips the prepended `MakaraResolver`.
+            # @see https://bugs.ruby-lang.org/issues/22273
+            def normalize_for_resolve(active_record_config)
+              normalize_for_config(active_record_config)
+            end
           end
         end
       end
