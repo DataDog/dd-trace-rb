@@ -5,8 +5,6 @@ require "spec_helper"
 require "datadog/core/telemetry/component"
 
 RSpec.describe "Native telemetry worker reuse across reconfigures" do
-  with_env(Datadog::Core::Telemetry::Ext::ENV_EXPERIMENTAL_NATIVE_TELEMETRY_WORKER => "true")
-
   let(:native_worker) { instance_double(Datadog::Core::Telemetry::Native::Worker) }
   let(:ruby_worker) { double(Datadog::Core::Telemetry::Worker) }
   let(:native_worker_class) do
@@ -43,6 +41,7 @@ RSpec.describe "Native telemetry worker reuse across reconfigures" do
     Datadog.send(:reset!)
     Datadog.configure do |c|
       c.telemetry.enabled = true
+      c.telemetry.native_worker = true
     end
   end
 

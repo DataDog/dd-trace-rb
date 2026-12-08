@@ -128,6 +128,7 @@ Datadog.configure do |c|
   c.agent.host = "127.0.0.1"
   c.agent.port = agent.port
   c.telemetry.enabled = true
+  c.telemetry.native_worker = (ARGV[0] == "true")
   c.service = "parity-svc"
 end
 component = Datadog.send(:components).telemetry
