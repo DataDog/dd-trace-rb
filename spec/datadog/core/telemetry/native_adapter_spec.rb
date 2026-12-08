@@ -3,7 +3,7 @@ require "spec_helper"
 require "datadog/core/telemetry/component"
 
 RSpec.describe Datadog::Core::Telemetry::NativeAdapter do
-  with_env(Datadog::Core::Telemetry::Ext::ENV_NATIVE_WORKER => "true")
+  with_env(Datadog::Core::Telemetry::Ext::ENV_EXPERIMENTAL_NATIVE_TELEMETRY_WORKER => "true")
 
   subject(:adapter) do
     described_class.new(
@@ -259,7 +259,7 @@ RSpec.describe Datadog::Core::Telemetry::NativeAdapter do
 
     context "when the experiment flag is off" do
       around do |example|
-        ClimateControl.modify(Datadog::Core::Telemetry::Ext::ENV_NATIVE_WORKER => nil) do
+        ClimateControl.modify(Datadog::Core::Telemetry::Ext::ENV_EXPERIMENTAL_NATIVE_TELEMETRY_WORKER => nil) do
           example.run
         end
       end
