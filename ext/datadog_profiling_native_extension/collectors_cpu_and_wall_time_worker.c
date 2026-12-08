@@ -1311,8 +1311,7 @@ static VALUE _native_miteruby_reset_after_fork(DDTRACE_UNUSED VALUE self) {
   int error = pthread_sigmask(SIG_BLOCK, sigprof_signal_mask, &previous_mask);
   if (error != 0) raise_syserr(error, "Failed to block SIGPROF for miteruby fork reset");
 
-  miteruby_raw_events_queue_destroy(miteruby_raw_events_queue);
-  int result = miteruby_raw_events_queue_init(miteruby_raw_events_queue);
+  int result = miteruby_raw_events_queue_reset_after_fork(miteruby_raw_events_queue);
   int init_error = errno;
 
   error = pthread_sigmask(SIG_SETMASK, &previous_mask, NULL);

@@ -6,7 +6,6 @@
 #include <sched.h>
 #include <signal.h>
 #include <string.h>
-#include <time.h>
 
 #define MITERUBY_RAW_EVENTS_QUEUE_CAPACITY_WORDS    (MITERUBY_RAW_EVENTS_QUEUE_CAPACITY_BYTES / sizeof(uint64_t))
 #define MITERUBY_RAW_EVENTS_QUEUE_CONSUMER_SLEEPING (UINT64_C(1) << 32)
@@ -67,16 +66,54 @@ static uint32_t miteruby_raw_events_queue_unread_count(uint32_t write_position, 
   return write_position - read_position;
 }
 
-void miteruby_raw_events_queue_wake_consumer(miteruby_raw_events_queue_t *raw_events_queue) {
+// Unlike a condition-variable signal, a semaphore remembers a wakeup that
+// arrives between the consumer setting its sleeping flag and waiting.
+// macOS has no unnamed POSIX semaphores, so it uses a Mach semaphore: signaling one is a single kernel trap, with no
+// user-space state that a signal handler could find half-updated (unlike dispatch_semaphore_signal, which can
+// create the semaphore lazily from a per-thread cache).
 #ifdef __APPLE__
-  (void)raw_events_queue; // Polling readers never set the sleeping flag.
+static int consumer_wakeup_init(miteruby_raw_events_queue_t *raw_events_queue) {
+  kern_return_t result = semaphore_create(mach_task_self(), &raw_events_queue->consumer_wakeup, SYNC_POLICY_FIFO, 0);
+  if (result == KERN_SUCCESS) return 0;
+  errno = result == KERN_RESOURCE_SHORTAGE ? ENOMEM : EINVAL;
+  return -1;
+}
+
+static void consumer_wakeup_destroy(miteruby_raw_events_queue_t *raw_events_queue) {
+  kern_return_t result = semaphore_destroy(mach_task_self(), raw_events_queue->consumer_wakeup);
+  if (result != KERN_SUCCESS) rb_bug("Failed to destroy miteruby raw events queue semaphore (kern_return_t=%d)", result);
+}
+
+void miteruby_raw_events_queue_wake_consumer(miteruby_raw_events_queue_t *raw_events_queue) {
+  kern_return_t result = semaphore_signal(raw_events_queue->consumer_wakeup);
+  if (result != KERN_SUCCESS) rb_bug("Failed to wake miteruby raw events queue consumer (kern_return_t=%d)", result);
+}
+
+// False on failure, other than being interrupted.
+static bool consumer_wakeup_wait(miteruby_raw_events_queue_t *raw_events_queue) {
+  kern_return_t result = semaphore_wait(raw_events_queue->consumer_wakeup);
+  return result == KERN_SUCCESS || result == KERN_ABORTED;
+}
 #else
-  // Unlike a condition-variable signal, a semaphore remembers a wakeup that
-  // arrives between the consumer setting its sleeping flag and sem_wait.
+static int consumer_wakeup_init(miteruby_raw_events_queue_t *raw_events_queue) {
+  return sem_init(&raw_events_queue->consumer_wakeup, 0, 0);
+}
+
+static void consumer_wakeup_destroy(miteruby_raw_events_queue_t *raw_events_queue) {
+  if (sem_destroy(&raw_events_queue->consumer_wakeup) != 0)
+    rb_bug("Failed to destroy miteruby raw events queue semaphore (errno=%d)", errno);
+}
+
+void miteruby_raw_events_queue_wake_consumer(miteruby_raw_events_queue_t *raw_events_queue) {
   if (sem_post(&raw_events_queue->consumer_wakeup) != 0)
     rb_bug("Failed to wake miteruby raw events queue consumer (errno=%d)", errno);
-#endif
 }
+
+// False on failure, other than being interrupted.
+static bool consumer_wakeup_wait(miteruby_raw_events_queue_t *raw_events_queue) {
+  return sem_wait(&raw_events_queue->consumer_wakeup) == 0 || errno == EINTR;
+}
+#endif
 
 static void miteruby_raw_events_queue_notify_extra(miteruby_raw_events_queue_t *raw_events_queue) {
   uint64_t current_write_state = atomic_load(&raw_events_queue->write_state);
@@ -100,20 +137,19 @@ int miteruby_raw_events_queue_init(miteruby_raw_events_queue_t *raw_events_queue
   atomic_init(&raw_events_queue->rejected_count, 0);
   atomic_init(&raw_events_queue->closed, false);
   raw_events_queue->next_read_position = 0;
-#ifdef __APPLE__
-  return 0;
-#else
-  return sem_init(&raw_events_queue->consumer_wakeup, 0, 0);
-#endif
+  return consumer_wakeup_init(raw_events_queue);
 }
 
 void miteruby_raw_events_queue_destroy(miteruby_raw_events_queue_t *raw_events_queue) {
-#ifdef __APPLE__
-  (void)raw_events_queue;
-#else
-  if (sem_destroy(&raw_events_queue->consumer_wakeup) != 0)
-    rb_bug("Failed to destroy miteruby raw events queue semaphore (errno=%d)", errno);
+  consumer_wakeup_destroy(raw_events_queue);
+}
+
+int miteruby_raw_events_queue_reset_after_fork(miteruby_raw_events_queue_t *raw_events_queue) {
+#ifndef __APPLE__
+  miteruby_raw_events_queue_destroy(raw_events_queue);
 #endif
+  // A forked child doesn't inherit Mach ports, so on macOS the old semaphore's name may even belong to another port now.
+  return miteruby_raw_events_queue_init(raw_events_queue);
 }
 
 MITERUBY_INTERNAL bool miteruby_raw_events_queue_try_write(miteruby_raw_events_queue_t *raw_events_queue, const uint64_t *data, uint16_t length_words,
@@ -247,13 +283,6 @@ extern inline __attribute__((always_inline)) miteruby_raw_events_queue_record_t 
     if (interrupted == NULL)
       return (miteruby_raw_events_queue_record_t){0};
 
-#ifdef __APPLE__
-    // Like Go on Darwin, poll instead of waking from the signal handler.
-    // Sleep only while empty: this API returns one record per call.
-    const struct timespec delay = {.tv_nsec = 100 * 1000 * 1000};
-    if (nanosleep(&delay, NULL) != 0 && errno != EINTR)
-      return (miteruby_raw_events_queue_record_t){.internal_error = true};
-#else
     // If the producer publishes data/EOF/rejections first, this CAS fails
     // and we look again. If we win, the producer inherits the obligation
     // to wake us at the half-full threshold, on rejection, or on close.
@@ -262,9 +291,8 @@ extern inline __attribute__((always_inline)) miteruby_raw_events_queue_record_t 
       continue;
     if (atomic_load(interrupted))
       return (miteruby_raw_events_queue_record_t){.interrupted = true};
-    if (sem_wait(&raw_events_queue->consumer_wakeup) != 0 && errno != EINTR)
+    if (!consumer_wakeup_wait(raw_events_queue))
       return (miteruby_raw_events_queue_record_t){.internal_error = true};
-#endif
   }
 }
 

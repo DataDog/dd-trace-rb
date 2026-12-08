@@ -60,6 +60,7 @@ RSpec.describe "miteruby_unity.o" do
       miteruby_raw_events_queue_destroy
       miteruby_raw_events_queue_init
       miteruby_raw_events_queue_read
+      miteruby_raw_events_queue_reset_after_fork
       miteruby_raw_events_queue_wake_consumer
       miteruby_sample_event_publish_mask
       miteruby_sample_event_publish_sighandler

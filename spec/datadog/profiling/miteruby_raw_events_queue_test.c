@@ -14,12 +14,12 @@
 
 static unsigned wait_failures;
 #ifdef __APPLE__
-static int test_nanosleep(const struct timespec *delay, struct timespec *remaining) {
-    if (wait_failures == 0) return nanosleep(delay, remaining);
-    errno = --wait_failures ? EINTR : EINVAL;
-    return -1;
+#include <mach/semaphore.h>
+static kern_return_t test_semaphore_wait(semaphore_t semaphore) {
+    if (wait_failures == 0) return semaphore_wait(semaphore);
+    return --wait_failures ? KERN_ABORTED : KERN_INVALID_ARGUMENT;
 }
-#define nanosleep test_nanosleep
+#define semaphore_wait test_semaphore_wait
 #else
 static int test_sem_wait(sem_t *semaphore) {
     if (wait_failures == 0) return sem_wait(semaphore);
@@ -30,7 +30,7 @@ static int test_sem_wait(sem_t *semaphore) {
 #endif
 #include "../../../ext/datadog_profiling_native_extension/miteruby/raw_events_queue.c"
 #ifdef __APPLE__
-#undef nanosleep
+#undef semaphore_wait
 #else
 #undef sem_wait
 #endif

@@ -1,6 +1,8 @@
 #pragma once
 
-#ifndef __APPLE__
+#ifdef __APPLE__
+#include <mach/mach.h>
+#else
 #include <semaphore.h>
 #endif
 #include <signal.h>
@@ -39,8 +41,10 @@ typedef struct {
 
   // Consumer-owned boundary; published on the next read to release the item.
   uint32_t next_read_position;
-  #ifndef __APPLE__
-      sem_t consumer_wakeup;
+  #ifdef __APPLE__
+    semaphore_t consumer_wakeup;
+  #else
+    sem_t consumer_wakeup;
   #endif
 
   uint64_t data[MITERUBY_RAW_EVENTS_QUEUE_CAPACITY_BYTES / sizeof(uint64_t)];
@@ -60,6 +64,8 @@ typedef struct {
 int miteruby_raw_events_queue_init(miteruby_raw_events_queue_t *raw_events_queue);
 // Destroy only after all producers and the consumer have stopped.
 void miteruby_raw_events_queue_destroy(miteruby_raw_events_queue_t *raw_events_queue);
+// In a forked child, before any producer or consumer runs there. Same result as miteruby_raw_events_queue_init.
+int miteruby_raw_events_queue_reset_after_fork(miteruby_raw_events_queue_t *raw_events_queue);
 
 // May spin/yield for the producer lock, but never waits for queue space.
 // Copies length_words uint64_t words; the source may be reused after return.
@@ -83,7 +89,6 @@ MITERUBY_INTERNAL bool miteruby_raw_events_queue_try_write(miteruby_raw_events_q
 /* @ivoanjo: Not sure if we need this, so let's keep it around for a bit longer.
 // Call once, after ALL producers (including handlers) have finished writing.
 // Signals that no more items will arrive and wakes a sleeping consumer.
-// On macOS, the consumer observes close on its next poll.
 // The consumer drains remaining items and rejection counts, then receives
 // end_of_stream = true so its read loop can terminate.
 // Uses the same signal_mask convention. Closing does not prevent writes;
@@ -100,13 +105,11 @@ void miteruby_raw_events_queue_close(miteruby_raw_events_queue_t *raw_events_que
 // to interrupt, set it to true before calling miteruby_raw_events_queue_wake_consumer.
 // Interruption leaves unread records available for a later read.
 // internal_error means invalid framing or a failed wait; the consumer must stop reading.
-// On macOS, blocking reads poll every 100 ms while empty; available items
-// return immediately. Other platforms use semaphore notifications.
 // EOF follows all items and rejection reports.
 miteruby_raw_events_queue_record_t miteruby_raw_events_queue_read(
     miteruby_raw_events_queue_t *raw_events_queue, atomic_bool *interrupted);
 
-// May run concurrently with the reader, including from a signal handler. macOS readers notice interrupts on their next poll.
+// May run concurrently with the reader, including from a signal handler.
 void miteruby_raw_events_queue_wake_consumer(miteruby_raw_events_queue_t *raw_events_queue);
 
 // The position right after the last published item.
