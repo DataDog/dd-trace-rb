@@ -1,0 +1,12 @@
+_v: 1
+name: sinatra
+display_name: Sinatra
+description: Instruments Sinatra HTTP requests, routes, and template rendering, and enables App and API Protection analysis
+  and blocking of request and JSON response data.
+packages:
+- name: sinatra
+category:
+- http.server
+- template.render
+systems: []
+creation_date: '2017-01-18'
