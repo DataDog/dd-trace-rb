@@ -683,6 +683,16 @@ module Datadog
             o.type :bool
           end
 
+          # Enable the `runtime.ruby.class_count` metric.
+          # Counting classes walks the whole Ruby heap while holding the GVL, so its cost grows with heap size.
+          # @default `DD_RUNTIME_METRICS_CLASS_COUNT_ENABLED` environment variable, otherwise `false`
+          # @return [Boolean]
+          option :class_count_enabled do |o|
+            o.type :bool
+            o.env "DD_RUNTIME_METRICS_CLASS_COUNT_ENABLED"
+            o.default false
+          end
+
           option :experimental_runtime_id_enabled do |o|
             o.type :bool
             # Note: Alias (DD_TRACE_EXPERIMENTAL_RUNTIME_ID_ENABLED) defined in supported-configurations.json
