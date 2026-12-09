@@ -40,6 +40,44 @@ GitLab CI configuration for the benchmarks that run on the
 - `ruby-acme-parallel-*` stages: included from
   [apm-sdks-benchmarks](https://github.com/DataDog/apm-sdks-benchmarks/tree/main/.gitlab).
     - Change them there.
+- `speedlab-*` jobs in the `macrobenchmarks` stage: included from
+  [Speedlab](https://gitlab.ddbuild.io/DataDog/apm-reliability/speedlab). See
+  [Macrobenchmarks: Speedlab](#macrobenchmarks-speedlab).
+
+## Macrobenchmarks: Speedlab
+
+The top-level `.gitlab-ci.yml` includes the Speedlab macrobenchmark jobs from
+[`DataDog/apm-reliability/speedlab`](https://gitlab.ddbuild.io/DataDog/apm-reliability/speedlab)
+in the `macrobenchmarks` stage, next to the macrobenchmarks above and `ruby-acme-parallel`. They
+measure this pipeline's commit: each benchmark job builds the workload against `CI_COMMIT_SHA`
+on its own EC2 host, and its convert job turns the results into Benchmarking Platform format.
+
+| Include | Benchmark jobs | Workload |
+| --- | --- | --- |
+| `ci-sdk-ruby-acme.yml` | `speedlab-ruby-acme` | ACME app with the tracer, against a no-tracer baseline |
+| `ci-sdk-ruby-gitlab.yml` | `speedlab-ruby-gitlab-tracing`, `-profiling`, `-appsec` | GitLab load tests, as the macrobenchmarks above, one family per job with its own baseline |
+
+The jobs are allowed to fail. Setting `SPEEDLAB_RUN=true` on a pipeline starts them;
+`SPEEDLAB_RUN_JOBS`, a job-name regex, limits that to matching jobs and leaves the others
+manual. The `workflow:rules` in `.gitlab-ci.yml` set these variables per pipeline:
+
+| Pipeline | Benchmark jobs started |
+| --- | --- |
+| `master`, nightly schedule (21:00 UTC) | all |
+| `vX.Y.Z` release tags | all |
+| `master`, any other pipeline (e.g. push) | `speedlab-ruby-acme` |
+| PR branches, `release`, `*-stable`, other tags, pipelines run with `FORCE_SHARED_PIPELINE` or `SKIP_SHARED_PIPELINE` | none (manual) |
+
+Convert and check jobs run after their benchmark job succeeds.
+
+To start them on another pipeline, run it with the pipeline variable `SPEEDLAB_RUN=true`,
+optionally with `SPEEDLAB_RUN_JOBS=/regex/` to start only the matching jobs. Pipeline variables
+take precedence over the `workflow:rules` ones; on `master`, such a pipeline still gets the
+`SPEEDLAB_RUN_JOBS` subset above unless it also sets `SPEEDLAB_RUN_JOBS=/.*/`.
+
+`speedlab-check-ruby-acme` compares the ACME results with thresholds committed in Speedlab; the
+GitLab families have no check. Suites, conditions and thresholds are maintained in Speedlab; see
+its `docs/sdk-ci.md` and `docs/grid.md`.
 
 ## How to add a new microbenchmark
 
@@ -160,3 +198,5 @@ faithful local run needs a comparable machine.
   [benchmarking-platform](https://github.com/DataDog/benchmarking-platform).
 - `ruby-acme-parallel-*` stages: steps live in
   [apm-sdks-benchmarks](https://github.com/DataDog/apm-sdks-benchmarks/tree/main/.gitlab).
+- `speedlab-*` jobs: suites and steps live in
+  [Speedlab](https://gitlab.ddbuild.io/DataDog/apm-reliability/speedlab).
