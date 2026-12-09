@@ -930,7 +930,10 @@ For `graphql` >= v2.2:
 
 ```ruby
 class YourSchema < GraphQL::Schema
-  trace_with Datadog::Tracing::Contrib::GraphQL::UnifiedTrace
+  trace_with Datadog::Tracing::Contrib::GraphQL::UnifiedTrace,
+    trace_scalars: false,
+    trace_authorized: true,
+    trace_resolve_type: true
 end
 ```
 
@@ -951,6 +954,21 @@ end
 ```
 
 **Note**: This integration does not support define-style schemas. Only class-based schemas are supported.
+
+**Controlling GraphQL spans**
+
+When using `UnifiedTrace`, pass these options to your schema's `trace_with` call:
+
+| Option | Default | Description |
+| ------ | ------- | ----------- |
+| `trace_scalars` | `false` | Create resolver spans for scalar and enum fields. |
+| `trace_authorized` | `true` | Create spans for object authorization, including lazy authorization. |
+| `trace_resolve_type` | `true` | Create spans for resolving interface and union types, including lazy type resolution. |
+
+For scalar and enum fields, `trace: true` on a field enables its resolver spans even when `trace_scalars: false`; `trace: false` disables them even when `trace_scalars: true`.
+These rules also apply to lists of scalars or enums and lazy field resolvers.
+Object-field resolver spans are created regardless of `trace_scalars`.
+Authorization and type resolution continue to run when their spans are disabled.
 
 **Adding custom tags to Datadog spans**
 
@@ -2856,6 +2874,11 @@ Datadog.configure do |c|
   # You can also set DD_RUNTIME_METRICS_RUNTIME_ID_ENABLED=true to configure this.
   c.runtime_metrics.experimental_runtime_id_enabled = true
 
+  # Optionally, you can enable the `runtime.ruby.class_count` metric. Defaults to `false`.
+  # Counting classes walks the whole Ruby heap on every flush, so its cost grows with heap size.
+  # You can also set DD_RUNTIME_METRICS_CLASS_COUNT_ENABLED=true to configure this.
+  c.runtime_metrics.class_count_enabled = true
+
   # Optionally, you can configure the Statsd instance used for sending runtime metrics.
   # Statsd is automatically configured with default settings if `dogstatsd-ruby` is available.
   # You can configure with host and port of Datadog Agent; defaults to 'localhost:8125'.
@@ -2869,7 +2892,7 @@ The stats are VM specific and will include:
 
 | Name                                        | Type    | Description                                                                                           | Available on                                                                                    |
 | ------------------------------------------- | ------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `runtime.ruby.class_count`                  | `gauge` | Number of classes in memory space.                                                                    | CRuby                                                                                           |
+| `runtime.ruby.class_count`                  | `gauge` | Number of classes in memory space.                                                                    | CRuby (if `class_count_enabled` is set)                                                         |
 | `runtime.ruby.gc.*`                         | `gauge` | Garbage collection statistics: collected from `GC.stat`.                                              | All runtimes                                                                                    |
 | `runtime.ruby.yjit.*`                       | `gauge` | YJIT statistics collected from `RubyVM::YJIT.runtime_stats`.                                          | CRuby (if enabled)                                                                              |
 | `runtime.ruby.thread_count`                 | `gauge` | Number of threads.                                                                                    | All runtimes                                                                                    |
@@ -2905,9 +2928,19 @@ Configure Feature Flags with environment variables or inside a `Datadog.configur
 
 `DD_EXPERIMENTAL_FLAGGING_PROVIDER_ENABLED` and `c.open_feature.enabled` are deprecated. When neither stable setting is explicitly configured, the legacy value `true` selects `remote_config` and `false` disables Feature Flags.
 
-The API key is sent only to the managed Datadog endpoint. A custom agentless URL is treated as opaque, and its query string is preserved without automatically adding `dd_env`.
+Configuration polling sends the API key only to the managed Datadog endpoint. A custom agentless configuration URL is treated as opaque, and its query string is preserved without automatically adding `dd_env`.
 
 Feature Flags respects `DD_TRACE_DEBUG` and outputs debugging diagnostics when it is enabled.
+
+#### Event delivery with agentless configuration
+
+When `c.feature_flags.configuration_source` is `agentless`, exposures and flag evaluations share one delivery route. The library prefers a local Agent or serverless relay that forwards EVP origin metadata; Datadog Agent 7.84.0 and later support this metadata. Otherwise, the library sends events directly to `https://event-platform-intake.<DD_SITE>`, authenticated with `DD_API_KEY`. Allow outbound HTTPS access to this host for direct delivery. If direct delivery is not configured, the library can still use an older Agent's advertised EVP endpoint. When `c.feature_flags.configuration_source` is `remote_config`, events are delivered only through the Agent.
+
+Direct event delivery supports `https_proxy` or `HTTPS_PROXY` and `no_proxy` or `NO_PROXY`; lowercase variables take precedence. Proxy URLs must use `http://` or a bare `host:port`, including for HTTPS intake requests. An explicitly empty HTTPS proxy variable disables proxying. When neither HTTPS proxy variable is set, Ruby's standard HTTP proxy settings apply; prefer `http_proxy` because Ruby warns when using uppercase `HTTP_PROXY`. These HTTPS proxy settings apply to event delivery; agentless configuration polling uses Ruby's standard HTTP proxy settings. Event delivery does not follow redirects.
+
+If the local route returns a 404 or 405 response, or a request fails before it is sent, the library resends that batch directly to Datadog one time, provided direct delivery is configured. If the local route encounters an ambiguous transport error, the library sends only later batches directly, so events the local route may have accepted are not duplicated. A 403, 429, or 5xx response keeps the local route and does not replay the batch.
+
+After switching to direct delivery, the library keeps using it in that process until you reconfigure the library with `Datadog.configure`. If no usable local route is available and direct delivery is not configured, the library logs a warning once until reconfiguration, drops the batch, and retries local discovery on the next batch after a 30-second cooldown.
 
 The provider requires `openfeature-sdk` 0.5.1 or later. It sends exposures, evaluation counts, and evaluation metrics from provider hooks, and earlier `openfeature-sdk` releases run no hooks. With an earlier release, flags still evaluate, Datadog receives no exposures or evaluation counts, and the provider logs one warning at initialization.
 
@@ -2960,7 +2993,7 @@ end
 - The callback runs on the evaluation thread and must not block or do I/O. Hand the data to a background queue.
 - An exception raised by the callback never affects the evaluation. The first one is logged at warn level, later ones at debug level.
 - The exposure cache keeps the last exposure for up to 1,000 of the most recently used flag and subject pairs. A cache hit does not confirm delivery to your data store; your code owns queueing and retries.
-- To record exposures only in your own data store, set `DD_FEATURE_FLAGS_EXPOSURES_DATADOG_LOGGING_ENABLED=false`. `should_send?` keeps returning the same results.
+- To record exposures only in your own data store, set `DD_FEATURE_FLAGS_EXPOSURES_DATADOG_LOGGING_ENABLED=false`. `should_send?` keeps returning the same results. To make evaluations stop counting and sending as exposures, see [Evaluation telemetry and exposures](#evaluation-telemetry-and-exposures).
 - The hook skips its callback, with one warning, for evaluations that do not come from a directly registered Datadog provider, such as evaluations through a composed provider.
 - Flag metadata contains one `__dd_feature.<key>` entry for each feature of the selected split. These entries are public.
 - Other flag metadata keys that start with `__dd_` are internal and can change or be missing. To get the exposure decision, use `ExposureHook` (`exposure?`, `cache_hit?`, and `should_send?`) instead of reading flag metadata.
@@ -3032,6 +3065,48 @@ Account for that change in experiment analysis.
 Each enabled mode requires matching native library support. An active provider raises `ArgumentError` at construction when the installed native library lacks it.
 Experiment allocation classification comes from `doLog`, so published winners must use ordinary allocations with `doLog: false` to remain eligible in both opt-out modes.
 Future mode also requires the backend to supply accurate `randomizationActivatedAt` values; absent activation times exclude experiment allocations.
+
+#### Evaluation telemetry and exposures
+
+A provider has two independent options, each `true` by default and set per provider in code:
+
+| Provider option | When `false` |
+|---|---|
+| `evaluation_telemetry_enabled:` | No flag evaluation events, no `feature_flag.evaluations` metric, and no span enrichment for this provider. |
+| `exposures_enabled:` | Evaluations through this provider are not exposures: none is recorded, deduplicated, sent to Datadog, or reported to `Datadog::OpenFeature::ExposureHook` as an exposure. With span enrichment on, spans record the flag but not the subject. |
+
+Neither option changes flag values or assignment. Each must be `true` or `false`; any other value, including `nil`, raises `ArgumentError`. Process-wide settings such as `DD_FEATURE_FLAGS_EXPOSURES_DATADOG_LOGGING_ENABLED` and `DD_FLAGGING_EVALUATION_COUNTS_ENABLED` still apply to every provider.
+
+Some applications decide something ahead of time, such as which version of a notification to send, and expose the subject only when they act on it, such as when the subject opens the notification. Register a second provider for the inspection, under its own OpenFeature domain, with both options set to `false`:
+
+```ruby
+require "datadog"
+require "datadog/open_feature/provider"
+require "open_feature/sdk"
+
+OpenFeature::SDK.configure do |config|
+  config.set_provider(Datadog::OpenFeature::Provider.new, domain: "live")
+  config.set_provider(
+    Datadog::OpenFeature::Provider.new(evaluation_telemetry_enabled: false, exposures_enabled: false),
+    domain: "peek",
+  )
+end
+
+live = OpenFeature::SDK.build_client(domain: "live")
+peek = OpenFeature::SDK.build_client(domain: "peek")
+user = OpenFeature::SDK::EvaluationContext.new(targeting_key: "user-123")
+
+# At send time: the variant the subject gets, with no exposure or evaluation telemetry.
+planned = peek.fetch_string_value(flag_key: "digest-subject-line", default_value: "control", evaluation_context: user)
+
+# When the subject opens the notification: the same variant, and the exposure.
+seen = live.fetch_string_value(flag_key: "digest-subject-line", default_value: "control", evaluation_context: user)
+```
+
+- Both providers share the process's flag configuration, so for the same flag, targeting key, attributes, and configuration, they return the same variant.
+- An inspection does not mark the subject as exposed, so the later live evaluation still sends the exposure.
+- Evaluate inspections through the inspection domain's client only. Hooks that the application registers itself, at the API or client level, still run; `ExposureHook` reports inspections with `exposure?` and `should_send?` false.
+- `exposures_enabled: false` differs from `DD_FEATURE_FLAGS_EXPOSURES_DATADOG_LOGGING_ENABLED=false`, which keeps exposures for deduplication and `ExposureHook` and only stops sending them to Datadog.
 
 #### Evaluation telemetry opt-out
 
@@ -3189,13 +3264,22 @@ Symbol Database requires MRI Ruby 2.7+ and Remote Configuration (enabled by defa
 
 ### Payload too large
 
-By default, Datadog limits the size of trace payloads to prevent memory overhead within instrumented applications. As a result, traces containing thousands of operations may not be sent to Datadog.
+Oversized trace payloads can be dropped by the tracer or rejected by the Datadog Agent. This can affect traces with many spans or spans containing large tags.
 
-If traces are missing, enable [debug mode](#debugging-and-diagnostics) to check if messages containing `"Dropping trace. Payload too large"` are logged.
+If traces are missing, check the [Datadog Agent logs](https://docs.datadoghq.com/agent/guide/agent-log-files/) for payload-size rejections or HTTP `413` errors. [Debug mode](#debugging-and-diagnostics) can also reveal tracer-side drops, such as `"Dropping trace. Payload too large"`.
 
-Since debug mode is verbose, **Datadog does not recommend leaving this enabled or enabling this in production.** Disable it after confirming. You can inspect the [Datadog Agent logs](https://docs.datadoghq.com/agent/guide/agent-log-files/) for similar messages.
+Since debug mode is verbose, Datadog does not recommend leaving it enabled or enabling it in production. After you have confirmed the presence (or absence) of tracer-side dropped messages, disable it.
 
-Partial flushing is enabled by default and splits large traces into smaller chunks after 500 spans finish. If traces are still dropped due to large payloads, lower [`tracing.partial_flush.min_spans_threshold`](#additional-configuration). If you have disabled partial flushing, re-enable it by setting `c.tracing.partial_flush.enabled = true` in `Datadog.configure`.
+Partial flushing flushes completed portions of an unfinished trace after 500 spans finish. If traces are still dropped due to large payloads, lower [`tracing.partial_flush.min_spans_threshold`](#additional-configuration). Partial flushing is enabled by default.  If you have disabled it, re-enable it. For example:
+
+```ruby
+Datadog.configure do |c|
+  c.tracing.partial_flush.enabled = true
+  c.tracing.partial_flush.min_spans_threshold = 100
+end
+```
+
+The threshold counts spans, not bytes, so partial flushing does not guarantee that every payload fits. If a single span is too large, reduce the size of its tags or captured data. Lower thresholds can increase flushing overhead; check both trace delivery and application performance after tuning.
 
 ### Stack level too deep
 
