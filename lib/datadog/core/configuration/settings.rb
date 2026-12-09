@@ -553,6 +553,7 @@ module Datadog
             end
 
             # Controls if the profiler should attempt to read context from the otel library
+            # Reading span context directly from OpenTelemetry requires `opentelemetry-api` 1.5 or later.
             #
             # @default false
             option :preview_otel_context_enabled do |o|
