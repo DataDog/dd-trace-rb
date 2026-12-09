@@ -314,7 +314,13 @@ VALUE thread_name_for(VALUE thread) {
   return thread_struct_from_object(thread)->name;
 }
 
-static VALUE noop_fiber_body(RB_BLOCK_CALL_FUNC_ARGLIST(_yielded_arg, _callback_arg)) {
+static VALUE noop_fiber_body(
+  DDTRACE_UNUSED VALUE _yielded_arg,
+  DDTRACE_UNUSED VALUE _callback_arg,
+  DDTRACE_UNUSED int _argc,
+  DDTRACE_UNUSED const VALUE *_argv,
+  DDTRACE_UNUSED VALUE _blockarg
+) {
   return Qnil;
 }
 
