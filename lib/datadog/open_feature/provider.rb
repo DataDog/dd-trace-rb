@@ -497,10 +497,12 @@ module Datadog
 
         result = fetch_engine_value(engine, flag_key, default_value, expected_type, evaluation_context)
 
-        # Build metadata before branching so provider-returned details carry eval-entry time.
-        flag_meta = build_flag_metadata(result, eval_time_ms)
+        span_hook = span_enrichment_hook if @evaluation_telemetry_enabled && !result.error?
 
-        record_dependency_evaluations(result, evaluation_context, eval_time_ms)
+        # Build metadata before branching so provider-returned details carry eval-entry time.
+        flag_meta = build_flag_metadata(result, eval_time_ms, span_enrichment: !span_hook.nil?)
+
+        record_dependency_evaluations(result, evaluation_context, eval_time_ms, span_enrichment: !span_hook.nil?)
 
         if result.error?
           return sdk_error_details(default_value, result.error_code, result.error_message, result.reason, flag_meta)
@@ -510,7 +512,7 @@ module Datadog
         # way to attach `ffe_*` tags across all supported OpenFeature SDK versions, since older
         # SDKs do not dispatch provider hooks. Guarded so enrichment can never break evaluation.
         if @evaluation_telemetry_enabled && !evaluation_telemetry_opted_out?(evaluation_context)
-          enrich_span(flag_key, result, evaluation_context)
+          enrich_span(flag_key, result, evaluation_context, span_hook)
         end
 
         details = sdk_success_details(result, flag_meta)
@@ -555,7 +557,7 @@ module Datadog
         snapshot
       end
 
-      def record_dependency_evaluations(result, evaluation_context, eval_time_ms)
+      def record_dependency_evaluations(result, evaluation_context, eval_time_ms, span_enrichment: false)
         return if evaluation_telemetry_opted_out?(evaluation_context)
         return if result.dependency_evaluations.nil? || result.dependency_evaluations.empty?
 
@@ -563,7 +565,7 @@ module Datadog
         return unless component
 
         result.dependency_evaluations.each do |key, dependency, _eligible|
-          metadata = build_flag_metadata(dependency, eval_time_ms)
+          metadata = build_flag_metadata(dependency, eval_time_ms, span_enrichment: span_enrichment)
           details = sdk_success_details(dependency, metadata)
           if dependency.error?
             details = sdk_error_details(dependency.value, dependency.error_code, dependency.error_message, dependency.reason, metadata)
@@ -638,7 +640,7 @@ module Datadog
         )
       end
 
-      def build_flag_metadata(result, eval_time_ms)
+      def build_flag_metadata(result, eval_time_ms, span_enrichment: false)
         metadata = result.flag_metadata&.dup || {}
         metadata[Ext::METADATA_OBSERVE_FULL_EVALUATION_DATA] =
           metadata[Ext::METADATA_OBSERVE_FULL_EVALUATION_DATA] == true
@@ -650,7 +652,7 @@ module Datadog
           serial_id = result.serial_id
           metadata[Ext::METADATA_SPLIT_SERIAL_ID] = serial_id unless serial_id.nil?
         elsif !@exposures_enabled
-          # Keeps exposure data the engine may return out of ExposureHook results.
+          # Exposure decisions stay disabled even when span enrichment needs the serial ID.
           metadata.delete(Ext::METADATA_DO_LOG)
           metadata.delete(Ext::METADATA_SPLIT_SERIAL_ID)
           metadata.delete(Ext::METADATA_EXPOSURE_CACHE_HIT)
@@ -659,7 +661,7 @@ module Datadog
         SplitFeatures.write(metadata, features) if features && !features.empty?
 
         serial_id = result.serial_id
-        metadata[Ext::METADATA_SPLIT_SERIAL_ID] = serial_id if !serial_id.nil? && span_enrichment_hook
+        metadata[Ext::METADATA_SPLIT_SERIAL_ID] = serial_id if !serial_id.nil? && span_enrichment
 
         # Eval-time stamped at provider entry; the EVP hook reads 'dd.eval.timestamp_ms' for
         # accurate first/last_evaluation bounds (it falls back to hook-fire time when absent).
@@ -672,13 +674,9 @@ module Datadog
       # wrapper. Reads the split serial id / do-log flag directly off the Datadog
       # `ResolutionDetails` struct and the targeting key off the built evaluation
       # context. A nil hook (gate off or component absent) is a no-op.
-      def enrich_span(flag_key, result, evaluation_context)
-        hook = span_enrichment_hook
+      def enrich_span(flag_key, result, evaluation_context, hook)
         return unless hook
 
-        # Hook resolved first so the common gate-off path short-circuits without
-        # resolving the tracer. With the gate on but no active trace there is
-        # nowhere to attach tags, so skip before building the capture call.
         return unless Datadog::Tracing.active_trace
 
         hook.capture(

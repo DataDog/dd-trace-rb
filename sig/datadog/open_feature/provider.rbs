@@ -172,7 +172,8 @@ module Datadog
       def record_dependency_evaluations: (
         ResolutionDetails result,
         ::OpenFeature::SDK::EvaluationContext? evaluation_context,
-        Integer eval_time_ms
+        Integer eval_time_ms,
+        ?span_enrichment: bool
       ) -> void
 
       def capture_dependency_telemetry: () { () -> void } -> void
@@ -200,13 +201,15 @@ module Datadog
 
       def build_flag_metadata: (
         ResolutionDetails result,
-        Integer eval_time_ms
+        Integer eval_time_ms,
+        ?span_enrichment: bool
       ) -> Hash[String, untyped]
 
       def enrich_span: (
         String flag_key,
         ResolutionDetails result,
-        ::OpenFeature::SDK::EvaluationContext? evaluation_context
+        ::OpenFeature::SDK::EvaluationContext? evaluation_context,
+        Hooks::SpanEnrichmentHook? hook
       ) -> void
 
       def exposure?: (ResolutionDetails result) -> bool

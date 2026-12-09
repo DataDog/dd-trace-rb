@@ -1502,6 +1502,15 @@ RSpec.describe Datadog::OpenFeature::Provider do
       expect(metadata).to eq("existing" => "kept")
     end
 
+    context "when evaluation telemetry is disabled" do
+      let(:provider) { described_class.new(evaluation_telemetry_enabled: false) }
+
+      it "does not look up the hook or add span enrichment metadata" do
+        expect(provider).not_to receive(:span_enrichment_hook)
+        expect(evaluation_details.flag_metadata).not_to have_key("__dd_split_serial_id")
+      end
+    end
+
     context "when the serial ID is zero" do
       let(:serial_id) { 0 }
 
