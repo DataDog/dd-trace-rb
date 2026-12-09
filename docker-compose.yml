@@ -167,7 +167,7 @@ services:
       - bundle-4.0:/usr/local/bundle
       - "ddagent_var_run:${TEST_DDAGENT_VAR_RUN}"
   tracer-4.1:
-    image: ghcr.io/datadog/images-rb/engines/ruby:4.1-gnu-gcc-gd1c928bd5cfe2e60d03d871a68497e556a8706b3
+    image: ghcr.io/datadog/images-rb/engines/ruby:4.1-gnu-gcc-g58b26a30b6e7395dfe405b1b5372a01b50e98ce9
     working_dir: /app
     command: /bin/bash
     depends_on: *common-depends-on
