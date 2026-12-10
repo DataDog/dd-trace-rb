@@ -265,6 +265,10 @@ RSpec.describe Datadog::AppSec::Context do
           ],
         )
       end
+
+      it "does not report waf.error telemetry metric" do
+        expect(telemetry).not_to have_received(:inc).with("appsec", "waf.error", any_args)
+      end
     end
 
     context "when multiple different matching runs were made within a single context" do
@@ -288,6 +292,16 @@ RSpec.describe Datadog::AppSec::Context do
           ],
         )
       end
+    end
+
+    it "reports waf.error telemetry metric when a run was a failure" do
+      allow_any_instance_of(Datadog::AppSec::SecurityEngine::Runner).to receive(:run).and_return(
+        Datadog::AppSec::SecurityEngine::Result::Error.new(error_code: -2, duration_ext_ns: 0, input_truncated: false),
+      )
+
+      context.run_waf({"server.request.query" => {"q" => "1' OR 1=1;"}}, 1_000_000)
+
+      expect(telemetry).to have_received(:inc).with("appsec", "waf.error", 1, tags: hash_including(waf_error: "-2"))
     end
   end
 
@@ -323,7 +337,7 @@ RSpec.describe Datadog::AppSec::Context do
       end
 
       let(:run_result) do
-        Datadog::AppSec::SecurityEngine::Result::Error.new(duration_ext_ns: 0, input_truncated: false)
+        Datadog::AppSec::SecurityEngine::Result::Error.new(error_code: -1, duration_ext_ns: 0, input_truncated: false)
       end
       let(:waf_evaluation_data) do
         {"server.request.query" => {"q" => "1' OR 1=1;"}}
@@ -341,6 +355,12 @@ RSpec.describe Datadog::AppSec::Context do
 
         context.run_waf(waf_evaluation_data, 1_000_000)
         context.run_rasp("sqli", evaluation_data, 1_000_000)
+      end
+
+      it "does not report waf.error telemetry metric" do
+        context.run_rasp("sqli", evaluation_data, 1_000_000)
+
+        expect(telemetry).not_to have_received(:inc).with("appsec", "waf.error", any_args)
       end
     end
 
