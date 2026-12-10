@@ -86,13 +86,13 @@ void dynamic_sampling_rate_after_sample(dynamic_sampling_rate_state *state, long
   // The idea here is that we're targeting a maximum % of wall-time spent sampling.
   // So for instance, if sampling_time_ns is 2% of the time we spend working, how much is the 98% we should spend
   // sleeping? As an example, if the last sample took 1ms and the target overhead is 2%, we should sleep for 49ms.
-  uint64_t time_to_sleep_ns = sampling_time_ns * ((100.0 - overhead_target)/overhead_target);
+  double requested_sleep_ns = sampling_time_ns * ((100.0 - overhead_target)/overhead_target);
 
   // In case a sample took an unexpected long time (e.g. maybe a VM was paused, or a laptop was suspended), we clamp the
   // value so it doesn't get too crazy
-  time_to_sleep_ns = uint64_min_of(time_to_sleep_ns, MAX_TIME_UNTIL_NEXT_SAMPLE_NS);
+  double time_to_sleep_ns = double_min_of(requested_sleep_ns, MAX_TIME_UNTIL_NEXT_SAMPLE_NS);
 
-  atomic_store(&state->next_sample_after_monotonic_wall_time_ns, wall_time_ns_after_sample + time_to_sleep_ns);
+  atomic_store(&state->next_sample_after_monotonic_wall_time_ns, wall_time_ns_after_sample + (uint64_t) time_to_sleep_ns);
 }
 
 // ---
