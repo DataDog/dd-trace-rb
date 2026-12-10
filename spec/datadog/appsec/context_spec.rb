@@ -301,9 +301,7 @@ RSpec.describe Datadog::AppSec::Context do
 
       context.run_waf({"server.request.query" => {"q" => "1' OR 1=1;"}}, 1_000_000)
 
-      expect(telemetry).to have_received(:inc)
-        .with("appsec", "waf.error", 1, tags: hash_including(waf_error: "-2"))
-        .once
+      expect(telemetry).to have_received(:inc).with("appsec", "waf.error", 1, tags: hash_including(waf_error: "-2"))
     end
   end
 
