@@ -7,6 +7,16 @@ runs: 3
 instruction_files:
   - AGENTS.md
 
+# Guidance removed from minimal and retained in default at the same commit.
+setup:
+  files:
+    - AGENTS.md
+    - CLAUDE.md
+  directories:
+    - .agents/skills
+    - .claude/skills
+    - .cursor/rules
+
 # Testing-level presets (choose one via --level / LLMVAL_LEVEL). Start on `minimum` during bring-up: cheap & fast.
 # Explicit --case / --max-cases / --runs override a preset.
 default_level: minimum
@@ -18,6 +28,13 @@ presets:
     max_cases: 2
     runs: 3
   full:                    # whole suite (empty preset = all cases)
+    runs: 3
+  # Extend as representative workflows are added.
+  setup-calibration:
+    runs: 3
+    cases: ["ruby-tracer-test-selection-001", "ruby-tracer-env-access-002"]
+  # No case list or max_cases: include every setup-eligible case. Future additions are picked up automatically.
+  setup-full:
     runs: 3
 
 # A blocking case FAILs only on a CONFIDENT sub-floor pairwise loss; mark a case `only_warn: true` to soften it.
