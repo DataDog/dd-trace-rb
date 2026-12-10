@@ -8,7 +8,7 @@ module Datadog
       # A class that check input via security engine (WAF) and respond with result.
       class Runner
         SUCCESSFUL_EXECUTION_CODES = [:ok, :match].freeze
-        BINDINGS_ERROR_CODE = -127
+        BINDING_ERROR_CODE = -127
 
         attr_reader :ruleset_version
 
@@ -89,7 +89,7 @@ module Datadog
 
           WAF::Result.new(
             status: :err_internal,
-            status_code: BINDINGS_ERROR_CODE,
+            status_code: BINDING_ERROR_CODE,
             events: [],
             actions: {},
             attributes: {},

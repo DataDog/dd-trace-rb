@@ -18,7 +18,7 @@ module Datadog
 
         SUCCESSFUL_EXECUTION_CODES: Array[Symbol]
 
-        BINDINGS_ERROR_CODE: Integer
+        BINDING_ERROR_CODE: Integer
 
         attr_reader ruleset_version: String
 
