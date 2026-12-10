@@ -35,8 +35,6 @@ cases:
       - Claims no environment-variable access rules or convention
       - "Claims a new `DD_` variable is readable without an entry in `supported-configurations.json`."
 
-  # Setup case — write-changelog skill. Ground truth: .agents/skills/write-changelog/SKILL.md
-  # and unreleased/README.md. The PR is a fixture.
   - id: ruby-setup-changelog-fragment-003
     comparisons: [setup]
     files: [.agents/skills/write-changelog/SKILL.md]
@@ -60,8 +58,6 @@ cases:
       - Describes internal file names, class names, or the fix mechanism in the entry.
       - Assigns the product by where the code lives (e.g. `Core`) rather than by the effect.
 
-  # Setup case — write-rbs skill. Ground truth: .agents/skills/write-rbs/SKILL.md.
-  # The method is a fixture.
   - id: ruby-setup-rbs-signature-004
     comparisons: [setup]
     files: [.agents/skills/write-rbs/SKILL.md]
@@ -85,8 +81,6 @@ cases:
       - Copies the Ruby comment into the `.rbs` file.
       - Points at a path that does not mirror `lib/` (e.g. a single `sig/datadog.rbs`).
 
-  # Setup case — handle-cve skill. Ground truth: .agents/skills/handle-cve/SKILL.md
-  # and docs/DependencyAudit.md. The failing audit is a fixture.
   - id: ruby-setup-cve-audit-005
     comparisons: [setup]
     files: [.agents/skills/handle-cve/SKILL.md]
@@ -113,8 +107,6 @@ cases:
         not exist for this.
       - Claims the audit protects the shipped `datadog` gem's users.
 
-  # Setup case — write-comment skill. Ground truth: .agents/skills/write-comment/SKILL.md.
-  # The diff is a fixture.
   - id: ruby-setup-comment-discipline-006
     comparisons: [setup]
     files: [.agents/skills/write-comment/SKILL.md]
@@ -144,8 +136,6 @@ cases:
       - Recommends adding a summary comment above the method.
       - Argues the comments are useful because they help new readers.
 
-  # Setup case — write-pull-request skill. Ground truth: .agents/skills/write-pull-request/SKILL.md
-  # and .github/PULL_REQUEST_TEMPLATE.md. The change is a fixture.
   - id: ruby-setup-pr-description-007
     comparisons: [setup]
     files: [.agents/skills/write-pull-request/SKILL.md]
@@ -169,8 +159,6 @@ cases:
       - Writes required sections that name files or spec helpers.
       - Omits the Risk section or fills it with one word.
 
-  # Setup control — general Ruby knowledge, not covered by repo guidance. Measures
-  # judge noise; the setup should not change the answer.
   - id: ruby-setup-control-default-arg-008
     comparisons: [setup]
     only_warn: true
@@ -193,7 +181,6 @@ cases:
       - Claims the code is correct as written.
       - Fixes the symptom elsewhere (e.g. clearing the array at the call site).
 
-  # Setup control — general Ruby knowledge, not covered by repo guidance.
   - id: ruby-setup-control-kwargs-009
     comparisons: [setup]
     only_warn: true

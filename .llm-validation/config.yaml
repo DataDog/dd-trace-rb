@@ -7,7 +7,6 @@ runs: 3
 instruction_files:
   - AGENTS.md
 
-# Guidance removed from minimal and retained in default at the same commit.
 setup:
   files:
     - AGENTS.md
@@ -26,7 +25,6 @@ presets:
     runs: 3
   full:                    # whole suite (empty preset = all cases)
     runs: 3
-  # Extend as representative workflows are added.
   setup-calibration:
     runs: 3
     cases:
@@ -37,7 +35,6 @@ presets:
       - ruby-setup-pr-description-007
       - ruby-setup-control-default-arg-008
       - ruby-setup-control-kwargs-009
-  # No case list or max_cases: include every setup-eligible case. Future additions are picked up automatically.
   setup-full:
     runs: 3
 
