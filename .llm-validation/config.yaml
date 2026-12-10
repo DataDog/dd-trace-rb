@@ -11,11 +11,8 @@ instruction_files:
 setup:
   files:
     - AGENTS.md
-    - CLAUDE.md
   directories:
     - .agents/skills
-    - .claude/skills
-    - .cursor/rules
 
 # Testing-level presets (choose one via --level / LLMVAL_LEVEL). Start on `minimum` during bring-up: cheap & fast.
 # Explicit --case / --max-cases / --runs override a preset.
