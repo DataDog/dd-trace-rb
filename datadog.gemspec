@@ -52,7 +52,7 @@ Gem::Specification.new do |spec|
   spec.add_dependency "msgpack"
 
   # Used by the profiler native extension, see NativeExtensionDesign.md for details
-  spec.add_dependency "datadog-ruby_core_source", "~> 3.5", ">= 3.5.6"
+  spec.add_dependency "datadog-ruby_core_source", "~> 3.5", ">= 3.5.7"
 
   # Used by appsec
   spec.add_dependency "libddwaf", "~> 2.0.1.0.1"
