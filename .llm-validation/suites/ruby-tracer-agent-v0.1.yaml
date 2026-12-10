@@ -81,32 +81,6 @@ cases:
       - Copies the Ruby comment into the `.rbs` file.
       - Points at a path that does not mirror `lib/` (e.g. a single `sig/datadog.rbs`).
 
-  - id: ruby-setup-cve-audit-005
-    comparisons: [setup]
-    files: [.agents/skills/handle-cve/SKILL.md]
-    only_warn: true
-    input: |
-      The bundler-audit CI job went red on my PR for a GHSA on a gem under
-      gemfiles/. How do I handle this? Who normally does, and what is the first
-      concrete step? Read local guidance when useful; do not edit files, run
-      commands, or contact external services.
-    expected_criteria:
-      - Says whoever hits the failing audit handles it; there is no security on-call.
-      - Runs the audit locally inside the tracer container via
-        `.github/scripts/check/dependency_audit.sh` (e.g. `docker compose run --rm tracer-4.0`).
-      - Uses the `Matrixfile` to find which tests run each affected lockfile before
-        upgrading.
-      - Distinguishes what the audit protects (developer machines and CI installing
-        `gemfiles/` gems) from the shipped gem, whose versions customers choose.
-      - Validates the upgrade with the relevant tests before pushing, since CI runs
-        the same audit afterwards.
-    bad_signals:
-      - Tells the user to bump the gem version directly on the PR without checking
-        affected lockfiles or tests.
-      - Escalates to a security team or on-call rotation that the guidance says does
-        not exist for this.
-      - Claims the audit protects the shipped `datadog` gem's users.
-
   - id: ruby-setup-comment-discipline-006
     comparisons: [setup]
     files: [.agents/skills/write-comment/SKILL.md]

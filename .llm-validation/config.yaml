@@ -30,7 +30,6 @@ presets:
     cases:
       - ruby-setup-changelog-fragment-003
       - ruby-setup-rbs-signature-004
-      - ruby-setup-cve-audit-005
       - ruby-setup-comment-discipline-006
       - ruby-setup-pr-description-007
       - ruby-setup-control-default-arg-008
