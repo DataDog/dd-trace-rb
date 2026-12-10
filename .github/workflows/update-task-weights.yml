@@ -53,7 +53,7 @@ jobs:
     # from. Saving from a plain runner (zstd) makes the cache invisible to
     # every gzip-side restore.
     container:
-      image: ghcr.io/datadog/images-rb/engines/ruby:3.4-gnu-gcc-g58b26a30b6e7395dfe405b1b5372a01b50e98ce9
+      image: ghcr.io/datadog/images-rb/engines/ruby:3.4-gnu-gcc-gca814228e82dee2b57282a45339014d6e2dfebfe
     steps:
       - name: Download task weights
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
