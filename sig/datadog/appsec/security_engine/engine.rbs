@@ -6,9 +6,9 @@ module Datadog
 
         @handle_ref: ThreadSafeRef
 
-        @ruleset_version: String
+        @ruleset_version: ruleset_version
 
-        @reconfigured_ruleset_version: String
+        @reconfigured_ruleset_version: ruleset_version
 
         @default_ruleset: (String | Symbol | File | StringIO | Hash[untyped, untyped])
 
@@ -44,7 +44,7 @@ module Datadog
 
         def report_configuration_diagnostics: (WAF::diagnostics diagnostics, action: String, telemetry: Core::Telemetry::Component) -> void
 
-        def metric: (String metric_name, success: bool, ruleset_version: String, telemetry: Core::Telemetry::Component) -> void
+        def metric: (String metric_name, success: bool, ruleset_version: ruleset_version, telemetry: Core::Telemetry::Component) -> void
       end
     end
   end

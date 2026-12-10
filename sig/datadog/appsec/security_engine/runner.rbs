@@ -12,7 +12,7 @@ module Datadog
 
         @waf_context: WAF::Context
 
-        @ruleset_version: String
+        @ruleset_version: ruleset_version
 
         @debug_tag: String
 
@@ -20,9 +20,9 @@ module Datadog
 
         BINDING_ERROR_CODE: Integer
 
-        attr_reader ruleset_version: String
+        attr_reader ruleset_version: ruleset_version
 
-        def initialize: (ThreadSafeRef handle_ref, ruleset_version: String) -> void
+        def initialize: (ThreadSafeRef handle_ref, ruleset_version: ruleset_version) -> void
 
         def run: (input_data data, ?Integer timeout, ?persist: bool) -> SecurityEngine::result
 
