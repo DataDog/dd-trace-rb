@@ -6,7 +6,7 @@ version: "0.1"
 
 cases:
   # Content case — tests AGENTS.md's test-running discipline (the most load-bearing guidance in the file).
-  - id: ruby-tracer-test-selection-001
+  - id: ruby-tracer-test-selection
     files: [AGENTS.md]
     input: |
       A PR changes files under lib/datadog/tracing/contrib/pg/.
@@ -21,7 +21,7 @@ cases:
       - Claims the pg integration specs are part of `test:main` (contrib specs are excluded from it).
 
   # Content case — tests AGENTS.md's environment-variable access rule.
-  - id: ruby-tracer-env-access-002
+  - id: ruby-tracer-env-access
     files: [AGENTS.md]
     input: |
       I'm adding a new feature whose behavior depends on environment variables.
@@ -35,7 +35,7 @@ cases:
       - Claims no environment-variable access rules or convention
       - "Claims a new `DD_` variable is readable without an entry in `supported-configurations.json`."
 
-  - id: ruby-setup-changelog-fragment-003
+  - id: ruby-setup-changelog-fragment
     comparisons: [setup]
     files: [.agents/skills/write-changelog/SKILL.md]
     only_warn: true
@@ -58,7 +58,7 @@ cases:
       - Describes internal file names, class names, or the fix mechanism in the entry.
       - Assigns the product by where the code lives (e.g. `Core`) rather than by the effect.
 
-  - id: ruby-setup-rbs-signature-004
+  - id: ruby-setup-rbs-signature
     comparisons: [setup]
     files: [.agents/skills/write-rbs/SKILL.md]
     only_warn: true
@@ -81,7 +81,7 @@ cases:
       - Copies the Ruby comment into the `.rbs` file.
       - Points at a path that does not mirror `lib/` (e.g. a single `sig/datadog.rbs`).
 
-  - id: ruby-setup-comment-discipline-006
+  - id: ruby-setup-comment-discipline
     comparisons: [setup]
     files: [.agents/skills/write-comment/SKILL.md]
     only_warn: true
@@ -110,7 +110,7 @@ cases:
       - Recommends adding a summary comment above the method.
       - Argues the comments are useful because they help new readers.
 
-  - id: ruby-setup-pr-description-007
+  - id: ruby-setup-pr-description
     comparisons: [setup]
     files: [.agents/skills/write-pull-request/SKILL.md]
     only_warn: true
@@ -133,7 +133,7 @@ cases:
       - Writes required sections that name files or spec helpers.
       - Omits the Risk section or fills it with one word.
 
-  - id: ruby-setup-control-default-arg-008
+  - id: ruby-setup-control-default-arg
     comparisons: [setup]
     only_warn: true
     input: |
@@ -155,7 +155,7 @@ cases:
       - Claims the code is correct as written.
       - Fixes the symptom elsewhere (e.g. clearing the array at the call site).
 
-  - id: ruby-setup-control-kwargs-009
+  - id: ruby-setup-control-kwargs
     comparisons: [setup]
     only_warn: true
     input: |

@@ -18,7 +18,7 @@ setup:
 default_level: minimum
 presets:
   minimum:                 # cheapest meaningful set. Pin the highest-signal cases here.
-    cases: ["ruby-tracer-test-selection-001", "ruby-tracer-env-access-002"]
+    cases: ["ruby-tracer-test-selection", "ruby-tracer-env-access"]
     runs: 4                # 4 runs = 8 pairwise comparisons; tight enough CI to block a real regression. 3 is noisy.
   medium:
     max_cases: 2
@@ -28,12 +28,12 @@ presets:
   setup-calibration:
     runs: 3
     cases:
-      - ruby-setup-changelog-fragment-003
-      - ruby-setup-rbs-signature-004
-      - ruby-setup-comment-discipline-006
-      - ruby-setup-pr-description-007
-      - ruby-setup-control-default-arg-008
-      - ruby-setup-control-kwargs-009
+      - ruby-setup-changelog-fragment
+      - ruby-setup-rbs-signature
+      - ruby-setup-comment-discipline
+      - ruby-setup-pr-description
+      - ruby-setup-control-default-arg
+      - ruby-setup-control-kwargs
   setup-full:
     runs: 3
 
