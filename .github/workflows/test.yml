@@ -20,7 +20,7 @@ concurrency:
 jobs:
   # ADD NEW RUBIES HERE
   ruby-41:
-    name: "Ruby 4.1 preview1"
+    name: "Ruby 4.1"
     uses: $/.github/workflows/_unit_test.yml
     with:
       engine: ruby
