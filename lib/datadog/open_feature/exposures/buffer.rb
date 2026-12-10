@@ -21,6 +21,14 @@ module Datadog
           super
         end
 
+        def pending_dropped_count
+          @dropped
+        end
+
+        def any?
+          !empty?
+        end
+
         protected
 
         def drain!

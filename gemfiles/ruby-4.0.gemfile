@@ -41,8 +41,10 @@ gem 'warning', '~> 1' # NOTE: Used in spec_helper.rb
 gem 'webmock', '>= 3.10.0'
 gem 'webrick', '>= 1.8.2'
 group :check do
-  gem 'rbs', '~> 4.0', require: false
-  gem 'steep', '~> 2.0', require: false
+  # Unreleased fixes for `steep check` being slow on large namespaces: ruby/rbs#3143, soutaro/steep#2347.
+  # Switch back to released versions once both are released. MANUAL-PIN: rbs, steep
+  gem 'rbs', git: 'https://github.com/ruby/rbs', ref: 'adfbe7b81eda23b16b3a0133f716e502d151452d', require: false
+  gem 'steep', git: 'https://github.com/soutaro/steep', ref: '6c7c629a8fa7ac0e26c95dbf3df2fc774fb40514', require: false
   gem 'ruby_memcheck', '>= 3'
   gem 'standard', '~> 1.49.0', require: false
   # Rubocop version must be pinned to major.minor because its demanded
@@ -58,7 +60,6 @@ group :check do
   #
   # TODO: Remove once rubocop has updated its dependencies
   gem 'tsort'
-  gem 'bundler-audit', '~> 0.9.3', require: false
 end
 group :dev do
   gem 'appraisal', '~> 2.4.0', require: false

@@ -6,10 +6,37 @@ RSpec.describe Datadog::AppSec::Metrics::Collector do
   subject(:collector) { described_class.new }
 
   describe "#record_waf" do
+    it "counts attribute-only WAF matches" do
+      result = Datadog::AppSec::SecurityEngine::Result::Match.new(
+        events: [], actions: {}, attributes: {"_dd.appsec.fp.http.endpoint" => "fingerprint"},
+        keep: false, timeout: false, duration_ns: 100, duration_ext_ns: 200, input_truncated: false,
+      )
+
+      collector.record_waf(result)
+
+      expect(collector.waf.evals).to eq(1)
+      expect(collector.waf.matches).to eq(1)
+      expect(collector.waf.rule_triggers).to eq(0)
+      expect(collector.waf.duration_ns).to eq(100)
+    end
+
+    it "counts matches with actions and no events as rule triggers" do
+      result = Datadog::AppSec::SecurityEngine::Result::Match.new(
+        events: [], actions: {"block_request" => {"status_code" => 403, "type" => "auto"}}, attributes: {},
+        keep: false, timeout: false, duration_ns: 100, duration_ext_ns: 200, input_truncated: false,
+      )
+
+      collector.record_waf(result)
+
+      expect(collector.waf.matches).to eq(1)
+      expect(collector.waf.rule_triggers).to eq(1)
+    end
+
     context "when no results were recorded" do
       it "contains all metrics in initial state" do
         expect(collector.waf.evals).to eq(0)
         expect(collector.waf.matches).to eq(0)
+        expect(collector.waf.rule_triggers).to eq(0)
         expect(collector.waf.errors).to eq(0)
         expect(collector.waf.timeouts).to eq(0)
         expect(collector.waf.duration_ns).to eq(0)
@@ -24,13 +51,14 @@ RSpec.describe Datadog::AppSec::Metrics::Collector do
       let(:result) do
         Datadog::AppSec::SecurityEngine::Result::Ok.new(
           events: [], actions: {}, attributes: {}, keep: false, timeout: false, duration_ns: 100, duration_ext_ns: 200,
-          input_truncated: false
+          input_truncated: false,
         )
       end
 
       it "contains metrics of a single result" do
         expect(collector.waf.evals).to eq(1)
         expect(collector.waf.matches).to eq(0)
+        expect(collector.waf.rule_triggers).to eq(0)
         expect(collector.waf.errors).to eq(0)
         expect(collector.waf.timeouts).to eq(0)
         expect(collector.waf.duration_ns).to eq(100)
@@ -48,20 +76,22 @@ RSpec.describe Datadog::AppSec::Metrics::Collector do
       let(:result_1) do
         Datadog::AppSec::SecurityEngine::Result::Ok.new(
           events: [], actions: {}, attributes: {}, keep: false, timeout: false, duration_ns: 100, duration_ext_ns: 200,
-          input_truncated: false
+          input_truncated: false,
         )
       end
 
       let(:result_2) do
         Datadog::AppSec::SecurityEngine::Result::Match.new(
-          events: [], actions: {}, attributes: {}, keep: false, timeout: false, duration_ns: 1000, duration_ext_ns: 1200,
-          input_truncated: false
+          events: [{"rule" => {"id" => "test-rule"}}], actions: {}, attributes: {}, keep: false, timeout: false,
+          duration_ns: 1000, duration_ext_ns: 1200,
+          input_truncated: false,
         )
       end
 
       it "contains cumulative metrics of both results" do
         expect(collector.waf.timeouts).to eq(0)
         expect(collector.waf.matches).to eq(1)
+        expect(collector.waf.rule_triggers).to eq(1)
         expect(collector.waf.errors).to eq(0)
         expect(collector.waf.duration_ns).to eq(1100)
         expect(collector.waf.duration_ext_ns).to eq(1400)
@@ -79,14 +109,15 @@ RSpec.describe Datadog::AppSec::Metrics::Collector do
       let(:result_1) do
         Datadog::AppSec::SecurityEngine::Result::Ok.new(
           events: [], actions: {}, attributes: {}, keep: false, timeout: true, duration_ns: 100, duration_ext_ns: 500,
-          input_truncated: false
+          input_truncated: false,
         )
       end
 
       let(:result_2) do
         Datadog::AppSec::SecurityEngine::Result::Match.new(
-          events: [], actions: {}, attributes: {}, keep: false, timeout: true, duration_ns: 400, duration_ext_ns: 1200,
-          input_truncated: false
+          events: [{"rule" => {"id" => "test-rule"}}], actions: {}, attributes: {}, keep: false, timeout: true,
+          duration_ns: 400, duration_ext_ns: 1200,
+          input_truncated: false,
         )
       end
 
@@ -97,6 +128,7 @@ RSpec.describe Datadog::AppSec::Metrics::Collector do
       it "accumulates timeouts in addition to other metics" do
         expect(collector.waf.evals).to eq(3)
         expect(collector.waf.matches).to eq(1)
+        expect(collector.waf.rule_triggers).to eq(1)
         expect(collector.waf.errors).to eq(1)
         expect(collector.waf.timeouts).to eq(2)
         expect(collector.waf.duration_ns).to eq(500)
@@ -107,11 +139,42 @@ RSpec.describe Datadog::AppSec::Metrics::Collector do
   end
 
   describe "#record_rasp" do
+    it "counts attribute-only RASP matches" do
+      result = Datadog::AppSec::SecurityEngine::Result::Match.new(
+        events: [], actions: {}, attributes: {"appsec.api.redirection.move_target" => "/redirect"},
+        keep: true, timeout: false, duration_ns: 100, duration_ext_ns: 200, input_truncated: false,
+      )
+
+      collector.record_rasp(result, type: "ssrf", phase: "response")
+
+      expect(collector.rasp.evals).to eq(1)
+      expect(collector.rasp.matches).to eq(1)
+      expect(collector.rasp.rule_triggers).to eq(0)
+      expect(collector.rasp.duration_ns).to eq(100)
+      expect(collector.waf.matches).to eq(0)
+    end
+
+    it "counts blocking detections as RASP rule triggers without touching WAF counters" do
+      result = Datadog::AppSec::SecurityEngine::Result::Match.new(
+        events: [], actions: {"block_request" => {"status_code" => 403, "type" => "auto"}}, attributes: {},
+        keep: true, timeout: false, duration_ns: 100, duration_ext_ns: 200, input_truncated: false,
+      )
+
+      collector.record_rasp(result, type: "ssrf", phase: "response")
+
+      expect(collector.rasp.matches).to eq(1)
+      expect(collector.rasp.rule_triggers).to eq(1)
+      expect(collector.waf.evals).to eq(0)
+      expect(collector.waf.matches).to eq(0)
+      expect(collector.waf.rule_triggers).to eq(0)
+    end
+
     context "when no results were recorded" do
       it "contains all metrics in initial state" do
         expect(collector.rasp.evals).to eq(0)
-        expect(collector.waf.matches).to eq(0)
-        expect(collector.waf.errors).to eq(0)
+        expect(collector.rasp.matches).to eq(0)
+        expect(collector.rasp.rule_triggers).to eq(0)
+        expect(collector.rasp.errors).to eq(0)
         expect(collector.rasp.timeouts).to eq(0)
         expect(collector.rasp.duration_ns).to eq(0)
         expect(collector.rasp.duration_ext_ns).to eq(0)
@@ -126,14 +189,14 @@ RSpec.describe Datadog::AppSec::Metrics::Collector do
       let(:result) do
         Datadog::AppSec::SecurityEngine::Result::Ok.new(
           events: [], actions: {}, attributes: {}, keep: false, timeout: false, duration_ns: 100, duration_ext_ns: 200,
-          input_truncated: false
+          input_truncated: false,
         )
       end
 
       it "contains metrics of a single result" do
         expect(collector.rasp.evals).to eq(1)
-        expect(collector.waf.matches).to eq(0)
-        expect(collector.waf.errors).to eq(0)
+        expect(collector.rasp.matches).to eq(0)
+        expect(collector.rasp.errors).to eq(0)
         expect(collector.rasp.timeouts).to eq(0)
         expect(collector.rasp.duration_ns).to eq(100)
         expect(collector.rasp.duration_ext_ns).to eq(200)
@@ -151,21 +214,25 @@ RSpec.describe Datadog::AppSec::Metrics::Collector do
       let(:result_1) do
         Datadog::AppSec::SecurityEngine::Result::Ok.new(
           events: [], actions: {}, attributes: {}, keep: false, timeout: false, duration_ns: 100, duration_ext_ns: 200,
-          input_truncated: false
+          input_truncated: false,
         )
       end
 
       let(:result_2) do
         Datadog::AppSec::SecurityEngine::Result::Match.new(
-          events: [], actions: {}, attributes: {}, keep: false, timeout: false, duration_ns: 1000, duration_ext_ns: 1200,
-          input_truncated: false
+          events: [{"rule" => {"id" => "test-rule"}}], actions: {}, attributes: {}, keep: false, timeout: false,
+          duration_ns: 1000, duration_ext_ns: 1200,
+          input_truncated: false,
         )
       end
 
       it "contains cumulative metrics of both results" do
         expect(collector.rasp.evals).to eq(2)
-        expect(collector.waf.matches).to eq(1)
-        expect(collector.waf.errors).to eq(0)
+        expect(collector.rasp.matches).to eq(1)
+        expect(collector.rasp.rule_triggers).to eq(1)
+        expect(collector.rasp.errors).to eq(0)
+        expect(collector.waf.matches).to eq(0)
+        expect(collector.waf.rule_triggers).to eq(0)
         expect(collector.rasp.timeouts).to eq(0)
         expect(collector.rasp.duration_ns).to eq(1100)
         expect(collector.rasp.duration_ext_ns).to eq(1400)
@@ -184,14 +251,14 @@ RSpec.describe Datadog::AppSec::Metrics::Collector do
       let(:result_1) do
         Datadog::AppSec::SecurityEngine::Result::Ok.new(
           events: [], actions: {}, attributes: {}, keep: false, timeout: true, duration_ns: 100, duration_ext_ns: 500,
-          input_truncated: false
+          input_truncated: false,
         )
       end
 
       let(:result_2) do
         Datadog::AppSec::SecurityEngine::Result::Match.new(
-          events: [], actions: {}, attributes: {}, keep: false, timeout: true,
-          duration_ns: 400, duration_ext_ns: 1200, input_truncated: false
+          events: [{"rule" => {"id" => "test-rule"}}], actions: {}, attributes: {}, keep: false, timeout: true,
+          duration_ns: 400, duration_ext_ns: 1200, input_truncated: false,
         )
       end
 
@@ -201,8 +268,10 @@ RSpec.describe Datadog::AppSec::Metrics::Collector do
 
       it "accumulates timeouts in addition to other metics" do
         expect(collector.rasp.evals).to eq(3)
-        expect(collector.waf.matches).to eq(1)
-        expect(collector.waf.errors).to eq(1)
+        expect(collector.rasp.matches).to eq(1)
+        expect(collector.rasp.errors).to eq(1)
+        expect(collector.waf.matches).to eq(0)
+        expect(collector.waf.errors).to eq(0)
         expect(collector.rasp.timeouts).to eq(2)
         expect(collector.rasp.duration_ns).to eq(500)
         expect(collector.rasp.duration_ext_ns).to eq(2000)
@@ -220,14 +289,14 @@ RSpec.describe Datadog::AppSec::Metrics::Collector do
       let(:result_1) do
         Datadog::AppSec::SecurityEngine::Result::Ok.new(
           events: [], actions: {}, attributes: {}, keep: false, timeout: false,
-          duration_ns: 100, duration_ext_ns: 200, input_truncated: false
+          duration_ns: 100, duration_ext_ns: 200, input_truncated: false,
         )
       end
 
       let(:result_2) do
         Datadog::AppSec::SecurityEngine::Result::Ok.new(
           events: [], actions: {}, attributes: {}, keep: false, timeout: false,
-          duration_ns: 1000, duration_ext_ns: 1200, input_truncated: false
+          duration_ns: 1000, duration_ext_ns: 1200, input_truncated: false,
         )
       end
 
@@ -243,14 +312,14 @@ RSpec.describe Datadog::AppSec::Metrics::Collector do
       let(:result_1) do
         Datadog::AppSec::SecurityEngine::Result::Ok.new(
           events: [], actions: {}, attributes: {}, keep: false, timeout: false,
-          duration_ns: 100, duration_ext_ns: 200, input_truncated: false
+          duration_ns: 100, duration_ext_ns: 200, input_truncated: false,
         )
       end
 
       let(:result_2) do
         Datadog::AppSec::SecurityEngine::Result::Ok.new(
           events: [], actions: {}, attributes: {}, keep: false, timeout: false,
-          duration_ns: 1000, duration_ext_ns: 1200, input_truncated: false
+          duration_ns: 1000, duration_ext_ns: 1200, input_truncated: false,
         )
       end
 

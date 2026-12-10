@@ -12,13 +12,13 @@ RSpec.describe "RestClient::Request patch for SSRF detection" do
       metrics: metrics,
       run_rasp: waf_response,
       downstream_body_sampler: Datadog::AppSec::CounterSampler.new(1.0),
-      state: {downstream_body_analyzed_count: 0}
+      state: {downstream_body_analyzed_count: 0},
     )
   end
-  let(:waf_response) { instance_double(Datadog::AppSec::SecurityEngine::Result::Ok, match?: false) }
+  let(:waf_response) { instance_double(Datadog::AppSec::SecurityEngine::Result::Ok, match?: false, rule_triggered?: false, attributes: {}, keep?: false) }
   let(:metrics) do
     instance_double(
-      Datadog::AppSec::Metrics::Collector, record_ignored_downstream_response_body: nil
+      Datadog::AppSec::Metrics::Collector, record_ignored_downstream_response_body: nil,
     )
   end
 
@@ -43,98 +43,98 @@ RSpec.describe "RestClient::Request patch for SSRF detection" do
           "Set-Cookie" => ["a=1", "b=2"],
           "Via" => ["1.1 foo.io", "2.2 bar.io"],
           "Age" => "1",
-        }
+        },
       )
 
     stub_request(:post, "http://example.com/application-json")
       .to_return(
         status: 200,
         body: '{"response":"OK"}',
-        headers: {"Content-Type" => "application/json", "Content-Length" => "17"}
+        headers: {"Content-Type" => "application/json", "Content-Length" => "17"},
       )
 
     stub_request(:post, "http://example.com/invalid-json")
       .to_return(
         status: 200,
         body: "not json",
-        headers: {"Content-Type" => "application/json", "Content-Length" => "8"}
+        headers: {"Content-Type" => "application/json", "Content-Length" => "8"},
       )
 
     stub_request(:post, "http://example.com/application-json-no-content-length")
       .to_return(
         status: 200,
         body: '{"response":"OK"}',
-        headers: {"Content-Type" => "application/json"}
+        headers: {"Content-Type" => "application/json"},
       )
 
     stub_request(:post, "http://example.com/application-json-zero-content-length")
       .to_return(
         status: 200,
         body: '{"response":"OK"}',
-        headers: {"Content-Type" => "application/json", "Content-Length" => "0"}
+        headers: {"Content-Type" => "application/json", "Content-Length" => "0"},
       )
 
     stub_request(:post, "http://example.com/application-json-invalid-content-length")
       .to_return(
         status: 200,
         body: '{"response":"OK"}',
-        headers: {"Content-Type" => "application/json", "Content-Length" => "12, 3"}
+        headers: {"Content-Type" => "application/json", "Content-Length" => "12, 3"},
       )
 
     stub_request(:post, "http://example.com/application-json-too-big")
       .to_return(
         status: 200,
         body: '{"response":"OK"}',
-        headers: {"Content-Type" => "application/json", "Content-Length" => "17"}
+        headers: {"Content-Type" => "application/json", "Content-Length" => "17"},
       )
 
     stub_request(:post, "http://example.com/application-json-content-length-lie")
       .to_return(
         status: 200,
         body: '{"response":"OK"}',
-        headers: {"Content-Type" => "application/json", "Content-Length" => "2"}
+        headers: {"Content-Type" => "application/json", "Content-Length" => "2"},
       )
 
     stub_request(:post, "http://example.com/redirect-301")
       .to_return(
         status: 301,
         body: '{"redirect":"body"}',
-        headers: {"Content-Type" => "application/json", "Location" => "/redirect-chain-finish"}
+        headers: {"Content-Type" => "application/json", "Location" => "/redirect-chain-finish"},
       )
 
     stub_request(:post, "http://example.com/redirect-302")
       .to_return(
         status: 302,
         body: "<html>Redirecting...</html>",
-        headers: {"Content-Type" => "text/html", "Location" => "http://example.com/application-json"}
+        headers: {"Content-Type" => "text/html", "Location" => "http://example.com/application-json"},
       )
 
     stub_request(:post, "http://example.com/redirect-no-location")
       .to_return(
         status: 301,
         body: '{"redirect":"body"}',
-        headers: {"Content-Type" => "application/json", "Content-Length" => "19"}
+        headers: {"Content-Type" => "application/json", "Content-Length" => "19"},
       )
 
     stub_request(:get, "http://example.com/redirect-chain-start")
       .to_return(
         status: 301,
         body: '{"hop":"1"}',
-        headers: {"Content-Type" => "application/json", "Location" => "http://example.com/redirect-chain-hop"}
+        headers: {"Content-Type" => "application/json", "Location" => "http://example.com/redirect-chain-hop"},
       )
 
     stub_request(:get, "http://example.com/redirect-chain-hop")
       .to_return(
         status: 302,
         body: '{"hop":"2"}',
-        headers: {"Content-Type" => "application/json", "Location" => "/redirect-chain-finish"}
+        headers: {"Content-Type" => "application/json", "Location" => "/redirect-chain-finish"},
       )
 
     stub_request(:get, "http://example.com/redirect-chain-finish")
       .to_return(
         status: 200,
         body: '{"final":"response"}',
-        headers: {"Content-Type" => "application/json", "Content-Length" => "20"}
+        headers: {"Content-Type" => "application/json", "Content-Length" => "20"},
       )
   end
 
@@ -165,40 +165,38 @@ RSpec.describe "RestClient::Request patch for SSRF detection" do
       expect(Datadog::AppSec.active_context).to receive(:run_rasp)
         .with(
           "ssrf",
-          {},
           hash_including(
             "server.io.net.url" => "http://example.com/text-plain?z=1",
             "server.io.net.request.method" => "POST",
             "server.io.net.request.headers" => hash_including(
               "cookie" => "x=1; y=2",
               "accept" => "text/plain, application/json",
-              "dnt" => "1"
-            )
+              "dnt" => "1",
+            ),
           ),
           kind_of(Integer),
-          phase: "request"
+          phase: "request",
         )
 
       expect(Datadog::AppSec.active_context).to receive(:run_rasp)
         .with(
           "ssrf",
-          {},
           hash_including(
             "server.io.net.response.status" => "200",
             "server.io.net.response.headers" => hash_including(
               "set-cookie" => "a=1, b=2",
               "via" => "1.1 foo.io, 2.2 bar.io",
-              "age" => "1"
-            )
+              "age" => "1",
+            ),
           ),
           kind_of(Integer),
-          phase: "response"
+          phase: "response",
         )
 
       RestClient.post(
         "http://example.com/text-plain?z=1",
         nil,
-        {"Cookie" => "x=1; y=2", "Accept" => "text/plain, application/json", "DNT" => "1"}
+        {"Cookie" => "x=1; y=2", "Accept" => "text/plain, application/json", "DNT" => "1"},
       )
     end
 
@@ -213,9 +211,9 @@ RSpec.describe "RestClient::Request patch for SSRF detection" do
   context "when request body is nil" do
     before { RestClient.post("http://example.com/application-json", nil, {"Content-Type" => "application/json"}) }
 
-    it "excludes body from ephemeral data" do
+    it "excludes body from evaluation data" do
       expect(context).to have_received(:run_rasp).with(
-        "ssrf", {}, hash_not_including("server.io.net.request.body"), anything, phase: "request"
+        "ssrf", hash_not_including("server.io.net.request.body"), anything, phase: "request",
       )
     end
   end
@@ -224,9 +222,9 @@ RSpec.describe "RestClient::Request patch for SSRF detection" do
     context "when JSON is valid" do
       before { RestClient.post("http://example.com/application-json", '{"key":"value"}', {"Content-Type" => "application/json"}) }
 
-      it "does not include request body in ephemeral data" do
+      it "does not include request body in evaluation data" do
         expect(context).to have_received(:run_rasp).with(
-          "ssrf", {}, hash_not_including("server.io.net.request.body"), anything, phase: "request"
+          "ssrf", hash_not_including("server.io.net.request.body"), anything, phase: "request",
         )
       end
     end
@@ -238,9 +236,9 @@ RSpec.describe "RestClient::Request patch for SSRF detection" do
         RestClient.post("http://example.com/application-json", "not json", {"Content-Type" => "application/json"})
       end
 
-      it "does not include body in ephemeral data or report telemetry" do
+      it "does not include body in evaluation data or report telemetry" do
         expect(context).to have_received(:run_rasp)
-          .with("ssrf", {}, hash_not_including("server.io.net.request.body"), anything, phase: "request")
+          .with("ssrf", hash_not_including("server.io.net.request.body"), anything, phase: "request")
 
         expect(Datadog::AppSec.telemetry).not_to have_received(:report)
       end
@@ -259,9 +257,9 @@ RSpec.describe "RestClient::Request patch for SSRF detection" do
       end
     end
 
-    it "does not include request body in ephemeral data" do
+    it "does not include request body in evaluation data" do
       expect(context).to have_received(:run_rasp).with(
-        "ssrf", {}, hash_not_including("server.io.net.request.body"), anything, phase: "request"
+        "ssrf", hash_not_including("server.io.net.request.body"), anything, phase: "request",
       )
     end
   end
@@ -269,20 +267,20 @@ RSpec.describe "RestClient::Request patch for SSRF detection" do
   context "when request content-type is not JSON" do
     before { RestClient.post("http://example.com/application-json", '{"key":"value"}', {"Content-Type" => "text/plain"}) }
 
-    it "does not include request body in ephemeral data" do
+    it "does not include request body in evaluation data" do
       expect(context).to have_received(:run_rasp)
-        .with("ssrf", {}, hash_not_including("server.io.net.request.body"), anything, phase: "request")
+        .with("ssrf", hash_not_including("server.io.net.request.body"), anything, phase: "request")
       expect(context).to have_received(:run_rasp)
-        .with("ssrf", {}, hash_including("server.io.net.response.body" => {"response" => "OK"}), anything, phase: "response")
+        .with("ssrf", hash_including("server.io.net.response.body" => {"response" => "OK"}), anything, phase: "response")
     end
   end
 
   context "when request content-type is application/x-www-form-urlencoded" do
     before { RestClient.post("http://example.com/application-json", {key: "value", foo: "bar"}) }
 
-    it "does not include request body in ephemeral data" do
+    it "does not include request body in evaluation data" do
       expect(context).to have_received(:run_rasp).with(
-        "ssrf", {}, hash_not_including("server.io.net.request.body"), anything, phase: "request"
+        "ssrf", hash_not_including("server.io.net.request.body"), anything, phase: "request",
       )
     end
   end
@@ -290,10 +288,10 @@ RSpec.describe "RestClient::Request patch for SSRF detection" do
   context "when response body is valid JSON" do
     before { RestClient.post("http://example.com/application-json", nil) }
 
-    it "includes parsed body in ephemeral data" do
-      expect(context).to have_received(:run_rasp).with("ssrf", {}, anything, anything, phase: "request")
+    it "includes parsed body in evaluation data" do
+      expect(context).to have_received(:run_rasp).with("ssrf", anything, anything, phase: "request")
       expect(context).to have_received(:run_rasp).with(
-        "ssrf", {}, hash_including("server.io.net.response.body" => {"response" => "OK"}), anything, phase: "response"
+        "ssrf", hash_including("server.io.net.response.body" => {"response" => "OK"}), anything, phase: "response",
       )
     end
 
@@ -309,9 +307,9 @@ RSpec.describe "RestClient::Request patch for SSRF detection" do
       RestClient.post("http://example.com/invalid-json", nil)
     end
 
-    it "does not include body in ephemeral data and reports error to telemetry" do
+    it "does not include body in evaluation data and reports error to telemetry" do
       expect(context).to have_received(:run_rasp)
-        .with("ssrf", {}, hash_not_including("server.io.net.response.body"), anything, phase: "response")
+        .with("ssrf", hash_not_including("server.io.net.response.body"), anything, phase: "response")
 
       expect(Datadog::AppSec.telemetry).to have_received(:report)
         .with(an_instance_of(JSON::ParserError), description: "AppSec: Failed to parse body")
@@ -321,9 +319,9 @@ RSpec.describe "RestClient::Request patch for SSRF detection" do
   context "when response content-type is not JSON" do
     before { RestClient.post("http://example.com/text-plain?z=1", nil) }
 
-    it "does not include body in ephemeral data" do
+    it "does not include body in evaluation data" do
       expect(context).to have_received(:run_rasp)
-        .with("ssrf", {}, hash_not_including("server.io.net.response.body"), anything, phase: "response")
+        .with("ssrf", hash_not_including("server.io.net.response.body"), anything, phase: "response")
     end
 
     it "records the ignored response body" do
@@ -334,9 +332,9 @@ RSpec.describe "RestClient::Request patch for SSRF detection" do
   context "when response content-length is missing" do
     before { RestClient.post("http://example.com/application-json-no-content-length", nil) }
 
-    it "does not include body in ephemeral data" do
+    it "does not include body in evaluation data" do
       expect(context).to have_received(:run_rasp)
-        .with("ssrf", {}, hash_not_including("server.io.net.response.body"), anything, phase: "response")
+        .with("ssrf", hash_not_including("server.io.net.response.body"), anything, phase: "response")
     end
 
     it "records the ignored response body" do
@@ -347,9 +345,9 @@ RSpec.describe "RestClient::Request patch for SSRF detection" do
   context "when response content-length is zero" do
     before { RestClient.post("http://example.com/application-json-zero-content-length", nil) }
 
-    it "does not include body in ephemeral data" do
+    it "does not include body in evaluation data" do
       expect(context).to have_received(:run_rasp)
-        .with("ssrf", {}, hash_not_including("server.io.net.response.body"), anything, phase: "response")
+        .with("ssrf", hash_not_including("server.io.net.response.body"), anything, phase: "response")
     end
 
     it "records the ignored response body" do
@@ -360,9 +358,9 @@ RSpec.describe "RestClient::Request patch for SSRF detection" do
   context "when response content-length is invalid" do
     before { RestClient.post("http://example.com/application-json-invalid-content-length", nil) }
 
-    it "does not include body in ephemeral data" do
+    it "does not include body in evaluation data" do
       expect(context).to have_received(:run_rasp)
-        .with("ssrf", {}, hash_not_including("server.io.net.response.body"), anything, phase: "response")
+        .with("ssrf", hash_not_including("server.io.net.response.body"), anything, phase: "response")
     end
 
     it "records the ignored response body" do
@@ -377,9 +375,9 @@ RSpec.describe "RestClient::Request patch for SSRF detection" do
       RestClient.post("http://example.com/application-json-too-big", nil)
     end
 
-    it "does not include body in ephemeral data" do
+    it "does not include body in evaluation data" do
       expect(context).to have_received(:run_rasp)
-        .with("ssrf", {}, hash_not_including("server.io.net.response.body"), anything, phase: "response")
+        .with("ssrf", hash_not_including("server.io.net.response.body"), anything, phase: "response")
     end
 
     it "records the ignored response body" do
@@ -390,9 +388,9 @@ RSpec.describe "RestClient::Request patch for SSRF detection" do
   context "when response content-length is smaller than the body" do
     before { RestClient.post("http://example.com/application-json-content-length-lie", nil) }
 
-    it "does not include body in ephemeral data" do
+    it "does not include body in evaluation data" do
       expect(context).to have_received(:run_rasp)
-        .with("ssrf", {}, hash_not_including("server.io.net.response.body"), anything, phase: "response")
+        .with("ssrf", hash_not_including("server.io.net.response.body"), anything, phase: "response")
     end
 
     it "records the ignored response body" do
@@ -411,10 +409,10 @@ RSpec.describe "RestClient::Request patch for SSRF detection" do
 
     it "analyzes response body only for the first request" do
       expect(context).to have_received(:run_rasp)
-        .with("ssrf", {}, hash_including("server.io.net.response.body" => {"response" => "OK"}), anything, phase: "response")
+        .with("ssrf", hash_including("server.io.net.response.body" => {"response" => "OK"}), anything, phase: "response")
 
       expect(context).to have_received(:run_rasp)
-        .with("ssrf", {}, hash_not_including("server.io.net.response.body"), anything, phase: "response")
+        .with("ssrf", hash_not_including("server.io.net.response.body"), anything, phase: "response")
     end
   end
 
@@ -434,16 +432,16 @@ RSpec.describe "RestClient::Request patch for SSRF detection" do
         metrics: metrics,
         run_rasp: waf_response,
         downstream_body_sampler: Datadog::AppSec::CounterSampler.new(0.5),
-        state: {downstream_body_analyzed_count: 0}
+        state: {downstream_body_analyzed_count: 0},
       )
     end
 
     it "analyzes one response body" do
       expect(context).to have_received(:run_rasp)
-        .with("ssrf", {}, hash_including("server.io.net.response.body" => {"response" => "OK"}), anything, phase: "response").once
+        .with("ssrf", hash_including("server.io.net.response.body" => {"response" => "OK"}), anything, phase: "response").once
 
       expect(context).to have_received(:run_rasp)
-        .with("ssrf", {}, hash_not_including("server.io.net.response.body"), anything, phase: "response").twice
+        .with("ssrf", hash_not_including("server.io.net.response.body"), anything, phase: "response").twice
     end
   end
 
@@ -454,26 +452,25 @@ RSpec.describe "RestClient::Request patch for SSRF detection" do
       # NOTE: RestClient raises exceptions for POST redirects instead of auto-following
     end
 
-    it "does not include request body in ephemeral data" do
+    it "does not include request body in evaluation data" do
       expect(context).to have_received(:run_rasp)
-        .with("ssrf", {}, hash_not_including("server.io.net.request.body"), anything, phase: "request")
+        .with("ssrf", hash_not_including("server.io.net.request.body"), anything, phase: "request")
     end
 
-    it "does not include redirect response body in ephemeral data" do
+    it "does not include redirect response body in evaluation data" do
       expect(context).to have_received(:run_rasp)
-        .with("ssrf", {}, hash_not_including("server.io.net.response.body"), anything, phase: "response")
+        .with("ssrf", hash_not_including("server.io.net.response.body"), anything, phase: "response")
     end
 
-    it "includes redirect response status and headers in ephemeral data" do
+    it "includes redirect response status and headers in evaluation data" do
       expect(context).to have_received(:run_rasp).with(
         "ssrf",
-        {},
         hash_including(
           "server.io.net.response.status" => "301",
-          "server.io.net.response.headers" => hash_including("location" => "/redirect-chain-finish")
+          "server.io.net.response.headers" => hash_including("location" => "/redirect-chain-finish"),
         ),
         anything,
-        phase: "response"
+        phase: "response",
       )
     end
   end
@@ -485,14 +482,14 @@ RSpec.describe "RestClient::Request patch for SSRF detection" do
       # NOTE: RestClient raises exceptions for POST redirects instead of auto-following
     end
 
-    it "does not include redirect response body in ephemeral data" do
+    it "does not include redirect response body in evaluation data" do
       expect(context).to have_received(:run_rasp)
-        .with("ssrf", {}, hash_not_including("server.io.net.response.body"), anything, phase: "response")
+        .with("ssrf", hash_not_including("server.io.net.response.body"), anything, phase: "response")
     end
 
-    it "includes redirect response status in ephemeral data" do
+    it "includes redirect response status in evaluation data" do
       expect(context).to have_received(:run_rasp)
-        .with("ssrf", {}, hash_including("server.io.net.response.status" => "302"), anything, phase: "response")
+        .with("ssrf", hash_including("server.io.net.response.status" => "302"), anything, phase: "response")
     end
   end
 
@@ -503,34 +500,34 @@ RSpec.describe "RestClient::Request patch for SSRF detection" do
       # NOTE: RestClient raises exceptions for POST redirects instead of auto-following
     end
 
-    it "includes response body in ephemeral data since it is not a true redirect" do
+    it "includes response body in evaluation data since it is not a true redirect" do
       expect(context).to have_received(:run_rasp)
-        .with("ssrf", {}, hash_including("server.io.net.response.body" => {"redirect" => "body"}), anything, phase: "response")
+        .with("ssrf", hash_including("server.io.net.response.body" => {"redirect" => "body"}), anything, phase: "response")
     end
   end
 
   context "when GET request auto-follows redirect chain" do
     before { RestClient.get("http://example.com/redirect-chain-start") }
 
-    it "includes request URL for each hop in ephemeral data" do
+    it "includes request URL for each hop in evaluation data" do
       expect(context).to have_received(:run_rasp)
-        .with("ssrf", {}, hash_including("server.io.net.url" => "http://example.com/redirect-chain-start"), anything, phase: "request")
+        .with("ssrf", hash_including("server.io.net.url" => "http://example.com/redirect-chain-start"), anything, phase: "request")
       expect(context).to have_received(:run_rasp)
-        .with("ssrf", {}, hash_including("server.io.net.url" => "http://example.com/redirect-chain-hop"), anything, phase: "request")
+        .with("ssrf", hash_including("server.io.net.url" => "http://example.com/redirect-chain-hop"), anything, phase: "request")
       expect(context).to have_received(:run_rasp)
-        .with("ssrf", {}, hash_including("server.io.net.url" => "http://example.com/redirect-chain-finish"), anything, phase: "request")
+        .with("ssrf", hash_including("server.io.net.url" => "http://example.com/redirect-chain-finish"), anything, phase: "request")
     end
 
-    it "does not include redirect response bodies in ephemeral data" do
+    it "does not include redirect response bodies in evaluation data" do
       expect(context).not_to have_received(:run_rasp)
-        .with("ssrf", {}, hash_including("server.io.net.response.body" => {"hop" => "1"}), anything, phase: "response")
+        .with("ssrf", hash_including("server.io.net.response.body" => {"hop" => "1"}), anything, phase: "response")
       expect(context).not_to have_received(:run_rasp)
-        .with("ssrf", {}, hash_including("server.io.net.response.body" => {"hop" => "2"}), anything, phase: "response")
+        .with("ssrf", hash_including("server.io.net.response.body" => {"hop" => "2"}), anything, phase: "response")
     end
 
-    it "includes final response body in ephemeral data" do
+    it "includes final response body in evaluation data" do
       expect(context).to have_received(:run_rasp)
-        .with("ssrf", {}, hash_including("server.io.net.response.body" => {"final" => "response"}), anything, phase: "response")
+        .with("ssrf", hash_including("server.io.net.response.body" => {"final" => "response"}), anything, phase: "response")
     end
 
     it "clears downstream_redirect_url state after following redirect chain with relative URL" do
@@ -561,7 +558,7 @@ RSpec.describe "RestClient::Request patch for SSRF detection" do
         .to_return(
           status: 301,
           body: "redirecting",
-          headers: {"Content-Type" => "text/plain", "Location" => "http://example.com/other"}
+          headers: {"Content-Type" => "text/plain", "Location" => "http://example.com/other"},
         )
     end
 
@@ -573,10 +570,10 @@ RSpec.describe "RestClient::Request patch for SSRF detection" do
 
     it "calls response-phase RASP for RawResponse" do
       expect(context).to receive(:run_rasp)
-        .with("ssrf", {}, anything, anything, phase: "request")
+        .with("ssrf", anything, anything, phase: "request")
 
       expect(context).to receive(:run_rasp)
-        .with("ssrf", {}, hash_including("server.io.net.response.status" => "301"), anything, phase: "response")
+        .with("ssrf", hash_including("server.io.net.response.status" => "301"), anything, phase: "response")
 
       expect { RestClient::Request.execute(method: :post, url: "http://example.com/raw-redirect", raw_response: true) }
         .to raise_error(RestClient::MovedPermanently)
@@ -593,10 +590,10 @@ RSpec.describe "RestClient::Request patch for SSRF detection" do
 
     it "calls response-phase RASP for RawResponse" do
       expect(context).to have_received(:run_rasp)
-        .with("ssrf", {}, anything, anything, phase: "request")
+        .with("ssrf", anything, anything, phase: "request")
 
       expect(context).to have_received(:run_rasp)
-        .with("ssrf", {}, hash_including("server.io.net.response.status" => "200"), anything, phase: "response")
+        .with("ssrf", hash_including("server.io.net.response.status" => "200"), anything, phase: "response")
     end
   end
 
@@ -611,9 +608,9 @@ RSpec.describe "RestClient::Request patch for SSRF detection" do
       end
     end
 
-    it "includes final response body in ephemeral data" do
+    it "includes final response body in evaluation data" do
       expect(context).to have_received(:run_rasp)
-        .with("ssrf", {}, hash_including("server.io.net.response.body" => {"final" => "response"}), anything, phase: "response")
+        .with("ssrf", hash_including("server.io.net.response.body" => {"final" => "response"}), anything, phase: "response")
     end
 
     it "clears downstream_redirect_url state after following redirect" do

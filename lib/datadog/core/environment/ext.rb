@@ -8,17 +8,13 @@ module Datadog
       # @public_api Changing resource names, tag names, or environment variables creates breaking changes.
       module Ext
         # e.g for CRuby '3.0.1', for JRuby '9.2.19.0', for TruffleRuby '21.1.0'
-        ENGINE_VERSION = if defined?(RUBY_ENGINE_VERSION)
-          RUBY_ENGINE_VERSION
-        else
-          # CRuby < 2.3 doesn't support RUBY_ENGINE_VERSION
-          RUBY_VERSION
-        end
+        ENGINE_VERSION = RUBY_ENGINE_VERSION
 
         ENV_API_KEY = "DD_API_KEY"
         ENV_ENVIRONMENT = "DD_ENV"
         ENV_EXTERNAL_ENV = "DD_EXTERNAL_ENV"
         ENV_HOSTNAME = "DD_HOSTNAME"
+        ENV_OTEL_RESOURCE_ATTRIBUTES = "OTEL_RESOURCE_ATTRIBUTES"
         ENV_SERVICE = "DD_SERVICE"
         ENV_SITE = "DD_SITE"
         ENV_TAGS = "DD_TAGS"

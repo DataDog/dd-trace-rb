@@ -1,47 +1,55 @@
 module Datadog
   module OpenFeature
-    class ResolutionDetails < ::Struct[untyped]
+    class ResolutionDetails < Struct[untyped]
+      type dependency_evaluation = [String, ResolutionDetails, bool]
+
+      attr_accessor dependency_evaluations: Array[dependency_evaluation]?
+
       attr_accessor value: untyped
 
-      attr_accessor reason: ::String?
+      attr_accessor reason: String?
 
-      attr_accessor variant: ::String?
+      attr_accessor variant: String?
 
-      attr_accessor error_code: ::String?
+      attr_accessor error_code: String?
 
-      attr_accessor error_message: ::String?
+      attr_accessor error_message: String?
 
-      attr_accessor flag_metadata: ::Hash[::String, untyped]?
+      attr_accessor flag_metadata: Hash[String, untyped]?
 
-      attr_accessor allocation_key: ::String?
+      attr_accessor allocation_key: String?
 
-      attr_accessor serial_id: ::Integer?
+      attr_accessor serial_id: Integer?
 
-      attr_accessor extra_logging: ::Hash[::String, untyped]?
+      attr_accessor extra_logging: Hash[String, untyped]?
+
+      attr_accessor features: Array[Core::FeatureFlags::ResolutionDetails::feature_t]?
 
       attr_accessor log?: bool?
 
       attr_accessor error?: bool?
 
       def self.new: (
+        ?dependency_evaluations: Array[dependency_evaluation]?,
         ?value: untyped,
-        ?reason: ::String?,
-        ?variant: ::String?,
-        ?error_code: ::String?,
-        ?error_message: ::String?,
-        ?flag_metadata: ::Hash[::String, untyped]?,
-        ?allocation_key: ::String?,
-        ?serial_id: ::Integer?,
-        ?extra_logging: ::Hash[::String, untyped]?,
+        ?reason: String?,
+        ?variant: String?,
+        ?error_code: String?,
+        ?error_message: String?,
+        ?flag_metadata: Hash[String, untyped]?,
+        ?allocation_key: String?,
+        ?serial_id: Integer?,
+        ?extra_logging: Hash[String, untyped]?,
+        ?features: Array[Core::FeatureFlags::ResolutionDetails::feature_t]?,
         ?log?: bool?,
         ?error?: bool?
       ) -> ResolutionDetails
 
       def self.build_error: (
         value: untyped,
-        error_code: ::String,
-        error_message: ::String,
-        ?reason: ::String
+        error_code: String,
+        error_message: String,
+        ?reason: String
       ) -> ResolutionDetails
     end
   end

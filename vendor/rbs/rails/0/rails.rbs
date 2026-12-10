@@ -11,6 +11,9 @@ module ActiveRecord
   end
 
   module ConnectionAdapters
+    class AbstractAdapter
+    end
+
     module SQLite3Adapter
     end
 
@@ -32,4 +35,9 @@ module Rails
   end
 
   def self.env: -> String
+end
+
+module ActiveJob
+  class Base
+  end
 end

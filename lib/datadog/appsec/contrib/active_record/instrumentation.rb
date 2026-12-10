@@ -10,9 +10,7 @@ module Datadog
       module ActiveRecord
         # AppSec module that will be prepended to ActiveRecord adapter
         module Instrumentation
-          module_function
-
-          def detect_sql_injection(sql, adapter_name)
+          def self.detect_sql_injection(sql, adapter_name)
             return unless AppSec.rasp_enabled?
 
             context = AppSec.active_context
@@ -23,23 +21,30 @@ module Datadog
             db_system = adapter_name.downcase
             db_system = "sqlite" if db_system == "sqlite3"
 
-            ephemeral_data = {
+            evaluation_data = {
               "server.db.statement" => sql,
               "server.db.system" => db_system,
             }
 
             waf_timeout = Datadog.configuration.appsec.waf_timeout
-            result = context.run_rasp(Ext::RASP_SQLI, {}, ephemeral_data, waf_timeout)
+            result = context.run_rasp(Ext::RASP_SQLI, evaluation_data, waf_timeout)
 
-            if result.match?
-              AppSec::Event.tag(context, result)
-              TraceKeeper.keep!(context.trace) if result.keep?
+            if SecurityEvent.record?(result)
+              context.events.push(AppSec::SecurityEvent.new(result, trace: context.trace, span: context.span))
+            end
 
-              context.events.push(
-                AppSec::SecurityEvent.new(result, trace: context.trace, span: context.span)
-              )
+            TraceKeeper.keep!(context.trace) if result.keep?
+            AppSec::Event.tag(context) if result.rule_triggered?
+            AppSec::ActionsHandler.handle(result.actions) if result.match?
+          end
 
-              AppSec::ActionsHandler.handle(result.actions)
+          module PreprocessQueryAdapterPatch
+            private
+
+            def preprocess_query(sql)
+              Instrumentation.detect_sql_injection(sql, adapter_name)
+
+              super
             end
           end
 

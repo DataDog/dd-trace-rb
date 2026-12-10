@@ -88,7 +88,7 @@ module Datadog
           default_value
         end
 
-        # Only used in error message creation. Match get_environment_variable logic to return the resolved environment variable name.
+        # Match get_environment_variable logic to return the resolved environment variable name.
         def resolve_env(name, source_env: @source_env)
           if unset_by_spec?(name, source_env[name]) && @aliases[name]
             @aliases[name].each do |alias_name|

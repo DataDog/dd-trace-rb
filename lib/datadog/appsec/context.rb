@@ -37,17 +37,21 @@ module Datadog
           raise ArgumentError, "not a Datadog::AppSec::Context" unless context.instance_of?(Context)
           raise ActiveContextError, "another context is active, nested contexts are not supported" if active
 
+          # NOTE: Activation makes the caller a member, so a caller that only
+          #       activates and deactivates never has to call `attach`
+          context.attach
           Thread.current[Ext::ACTIVE_CONTEXT_KEY] = context
         end
 
         def deactivate
-          active&.finalize!
+          active&.detach
         ensure
           Thread.current[Ext::ACTIVE_CONTEXT_KEY] = nil
         end
 
         def active
-          Thread.current[Ext::ACTIVE_CONTEXT_KEY]
+          context = Thread.current[Ext::ACTIVE_CONTEXT_KEY]
+          context if context && !context.finalized?
         end
       end
 
@@ -55,9 +59,12 @@ module Datadog
         @trace = trace
         @span = span
         @waf_runner = waf_runner
+        @mutex = Mutex.new
+        @attached_count = 0
+        @finalized = false
         @metrics = Metrics::Collector.new
         @downstream_body_sampler = CounterSampler.new(
-          Datadog.configuration.appsec.api_security.downstream_body_analysis.sample_rate
+          Datadog.configuration.appsec.api_security.downstream_body_analysis.sample_rate,
         )
         @state = {
           events: [],
@@ -66,15 +73,15 @@ module Datadog
         }
       end
 
-      def run_waf(persistent_data, ephemeral_data, timeout = WAF::LibDDWAF::DDWAF_RUN_TIMEOUT)
-        result = @waf_runner.run(persistent_data, ephemeral_data, timeout)
+      def run_waf(evaluation_data, timeout = WAF::LibDDWAF::DDWAF_RUN_TIMEOUT)
+        result = @waf_runner.run(evaluation_data, timeout)
 
         @metrics.record_waf(result)
         result
       end
 
-      def run_rasp(type, persistent_data, ephemeral_data, timeout = WAF::LibDDWAF::DDWAF_RUN_TIMEOUT, phase: nil)
-        result = @waf_runner.run(persistent_data, ephemeral_data, timeout)
+      def run_rasp(type, evaluation_data, timeout = WAF::LibDDWAF::DDWAF_RUN_TIMEOUT, phase: nil)
+        result = @waf_runner.run(evaluation_data, timeout, persist: false)
 
         Metrics::Telemetry.report_rasp(type, result, phase: phase)
         @metrics.record_rasp(result, type: type, phase: phase)
@@ -86,12 +93,33 @@ module Datadog
         @state[:events]
       end
 
-      def mark_as_interrupted!
-        @state[:interrupted] = true
+      def catch_interrupt
+        Kernel.catch(Ext::INTERRUPT) do
+          yield
+          return false
+        end
+
+        true
+      end
+
+      def interrupt!(action_params)
+        @mutex.synchronize do
+          @state[:interrupted] = true
+          @state[:interrupt_params] = action_params unless @state.key?(:interrupt_params)
+        end
+
+        throw(Ext::INTERRUPT, action_params)
+      rescue UncaughtThrowError
+        # NOTE: Without a catch up the stack, the throw raises into the host app
+        Datadog.logger.warn("AppSec: request was interrupted outside of an interruption point, continuing execution")
       end
 
       def interrupted?
-        @state[:interrupted]
+        @mutex.synchronize { @state[:interrupted] }
+      end
+
+      def mark_as_interrupted!
+        @mutex.synchronize { @state[:interrupted] = true }
       end
 
       def waf_runner_ruleset_version
@@ -103,8 +131,8 @@ module Datadog
       end
 
       def extract_schema!
-        persistent_data = {"waf.context.processor" => {"extract-schema" => true}}
-        waf_result = run_waf(persistent_data, {}, Datadog.configuration.appsec.waf_timeout)
+        evaluation_data = {"waf.context.processor" => {"extract-schema" => true}}
+        waf_result = run_waf(evaluation_data, Datadog.configuration.appsec.waf_timeout)
         security_event = AppSec::SecurityEvent.new(waf_result, trace: trace, span: span)
 
         @state[:schema_extracted] = security_event.schema?
@@ -127,8 +155,37 @@ module Datadog
         Metrics::TelemetryExporter.export_api_security_metrics(self)
       end
 
-      def finalize!
+      def attach
+        @mutex.synchronize do
+          return false if @finalized
+
+          @attached_count += 1
+        end
+
+        true
+      end
+
+      def detach
+        @mutex.synchronize do
+          return if @attached_count.zero?
+
+          @attached_count -= 1
+          return unless @attached_count.zero?
+
+          @finalized = true
+        end
+
         @waf_runner.finalize!
+      rescue => e
+        AppSec.telemetry.report(e, description: "AppSec: Failed to finalize context")
+      end
+
+      def finalized?
+        @mutex.synchronize { @finalized }
+      end
+
+      def shared?
+        @mutex.synchronize { @attached_count > 1 }
       end
     end
   end

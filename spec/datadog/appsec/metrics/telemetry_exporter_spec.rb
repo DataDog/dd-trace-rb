@@ -18,7 +18,7 @@ RSpec.describe Datadog::AppSec::Metrics::TelemetryExporter do
         Datadog::AppSec::Context,
         waf_runner_ruleset_version: "1.0.0",
         interrupted?: false,
-        trace: trace
+        trace: trace,
       )
     end
 
@@ -26,8 +26,8 @@ RSpec.describe Datadog::AppSec::Metrics::TelemetryExporter do
 
     let(:waf_metrics) do
       Datadog::AppSec::Metrics::Collector::Store.new(
-        evals: 0, matches: 0, errors: 0, timeouts: 0, duration_ns: 0, duration_ext_ns: 0,
-        inputs_truncated: 0, downstream_requests: 0
+        evals: 0, matches: 0, rule_triggers: 0, errors: 0, timeouts: 0, duration_ns: 0, duration_ext_ns: 0,
+        inputs_truncated: 0, downstream_requests: 0,
       )
     end
 
@@ -43,21 +43,34 @@ RSpec.describe Datadog::AppSec::Metrics::TelemetryExporter do
           block_failure: "false",
           rate_limited: "false",
           input_truncated: "false",
-        }
+        },
       )
 
       described_class.export_waf_request_metrics(waf_metrics, context)
     end
 
-    it 'sets rule_triggered as "true" when metrics has non-zero count of matches' do
+    it 'sets rule_triggered as "true" when metrics has non-zero count of rule triggers' do
+      waf_metrics.matches = 1
+      waf_metrics.rule_triggers = 1
+
+      expect(Datadog::AppSec.telemetry).to receive(:inc).with(
+        Datadog::AppSec::Ext::TELEMETRY_METRICS_NAMESPACE, "waf.requests", 1,
+        tags: hash_including(rule_triggered: "true"),
+      )
+
+      described_class.export_waf_request_metrics(waf_metrics, context)
+    end
+
+    it 'sets rule_triggered as "false" when matches were recorded without rule triggers' do
       waf_metrics.matches = 1
 
       expect(Datadog::AppSec.telemetry).to receive(:inc).with(
         Datadog::AppSec::Ext::TELEMETRY_METRICS_NAMESPACE, "waf.requests", 1,
-        tags: hash_including(rule_triggered: "true")
+        tags: hash_including(rule_triggered: "false"),
       )
 
       described_class.export_waf_request_metrics(waf_metrics, context)
+      expect(waf_metrics.matches).to eq(1)
     end
 
     it 'sets waf_error as "true" when metrics has non-zero count of errors' do
@@ -65,7 +78,7 @@ RSpec.describe Datadog::AppSec::Metrics::TelemetryExporter do
 
       expect(Datadog::AppSec.telemetry).to receive(:inc).with(
         Datadog::AppSec::Ext::TELEMETRY_METRICS_NAMESPACE, "waf.requests", 1,
-        tags: hash_including(waf_error: "true")
+        tags: hash_including(waf_error: "true"),
       )
 
       described_class.export_waf_request_metrics(waf_metrics, context)
@@ -76,7 +89,7 @@ RSpec.describe Datadog::AppSec::Metrics::TelemetryExporter do
 
       expect(Datadog::AppSec.telemetry).to receive(:inc).with(
         Datadog::AppSec::Ext::TELEMETRY_METRICS_NAMESPACE, "waf.requests", 1,
-        tags: hash_including(waf_timeout: "true")
+        tags: hash_including(waf_timeout: "true"),
       )
 
       described_class.export_waf_request_metrics(waf_metrics, context)
@@ -87,7 +100,7 @@ RSpec.describe Datadog::AppSec::Metrics::TelemetryExporter do
 
       expect(Datadog::AppSec.telemetry).to receive(:inc).with(
         Datadog::AppSec::Ext::TELEMETRY_METRICS_NAMESPACE, "waf.requests", 1,
-        tags: hash_including(input_truncated: "true")
+        tags: hash_including(input_truncated: "true"),
       )
 
       described_class.export_waf_request_metrics(waf_metrics, context)
@@ -98,7 +111,7 @@ RSpec.describe Datadog::AppSec::Metrics::TelemetryExporter do
 
       expect(Datadog::AppSec.telemetry).to receive(:inc).with(
         Datadog::AppSec::Ext::TELEMETRY_METRICS_NAMESPACE, "waf.requests", 1,
-        tags: hash_including(request_blocked: "true")
+        tags: hash_including(request_blocked: "true"),
       )
 
       described_class.export_waf_request_metrics(waf_metrics, context)
@@ -109,7 +122,7 @@ RSpec.describe Datadog::AppSec::Metrics::TelemetryExporter do
 
       expect(Datadog::AppSec.telemetry).to receive(:inc).with(
         Datadog::AppSec::Ext::TELEMETRY_METRICS_NAMESPACE, "waf.requests", 1,
-        tags: hash_including(rate_limited: "true")
+        tags: hash_including(rate_limited: "true"),
       )
 
       described_class.export_waf_request_metrics(waf_metrics, context)
@@ -125,7 +138,7 @@ RSpec.describe Datadog::AppSec::Metrics::TelemetryExporter do
     it "increases api_security.request.schema metric when schema was extracted" do
       expect(telemetry).to receive(:inc).with(
         Datadog::AppSec::Ext::TELEMETRY_METRICS_NAMESPACE, "api_security.request.schema", 1,
-        tags: {framework: "rails"}
+        tags: {framework: "rails"},
       )
 
       context.state[:schema_extracted] = true
@@ -136,7 +149,7 @@ RSpec.describe Datadog::AppSec::Metrics::TelemetryExporter do
     it "increases api_security.request.no_schema metric when schema was not extracted" do
       expect(telemetry).to receive(:inc).with(
         Datadog::AppSec::Ext::TELEMETRY_METRICS_NAMESPACE, "api_security.request.no_schema", 1,
-        tags: {framework: "rails"}
+        tags: {framework: "rails"},
       )
 
       context.state[:schema_extracted] = false
@@ -154,7 +167,7 @@ RSpec.describe Datadog::AppSec::Metrics::TelemetryExporter do
     it "increases api_security.missing_route metric when http.route tag is missing on the context span" do
       expect(telemetry).to receive(:inc).with(
         Datadog::AppSec::Ext::TELEMETRY_METRICS_NAMESPACE, "api_security.missing_route", 1,
-        tags: {framework: "rails"}
+        tags: {framework: "rails"},
       )
 
       context.state[:web_framework] = "rails"
@@ -164,7 +177,7 @@ RSpec.describe Datadog::AppSec::Metrics::TelemetryExporter do
     it "does not increase api_security.missing_route metric when http.route tag is present on the context span" do
       expect(telemetry).not_to receive(:inc).with(
         Datadog::AppSec::Ext::TELEMETRY_METRICS_NAMESPACE, "api_security.missing_route", 1,
-        tags: {framework: "rails"}
+        tags: {framework: "rails"},
       )
 
       span.set_tag(Datadog::Tracing::Metadata::Ext::HTTP::TAG_ROUTE, "/foo")
