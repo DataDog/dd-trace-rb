@@ -166,6 +166,22 @@ services:
       - extension-build-tmp:/app/tmp
       - bundle-4.0:/usr/local/bundle
       - "ddagent_var_run:${TEST_DDAGENT_VAR_RUN}"
+  tracer-4.1:
+    image: ghcr.io/datadog/images-rb/engines/ruby:4.1-gnu-gcc-gca814228e82dee2b57282a45339014d6e2dfebfe
+    working_dir: /app
+    command: /bin/bash
+    depends_on: *common-depends-on
+    env_file: ./.env
+    environment:
+      <<: *common-environment
+      BUNDLE_GEMFILE: /app/gemfiles/ruby-4.1.gemfile
+    stdin_open: true
+    tty: true
+    volumes:
+      - .:/app
+      - extension-build-tmp-4.1:/app/tmp
+      - bundle-4.1:/usr/local/bundle
+      - "ddagent_var_run:${TEST_DDAGENT_VAR_RUN}"
   # ADD NEW RUBIES HERE
   ddagent:
     image: datadog/agent
@@ -298,6 +314,7 @@ volumes:
   bundle-3.3:
   bundle-3.4:
   bundle-4.0:
+  bundle-4.1:
   # ADD NEW RUBIES HERE
   ddagent_var_run:
   # Temporary folder used while compiling the profiling native extension. We place this in a volume to avoid the
@@ -306,3 +323,4 @@ volumes:
   # https://www.docker.com/blog/speed-boost-achievement-unlocked-on-docker-desktop-4-6-for-mac/
   # (which is not available for those of us still on macOS 11).
   extension-build-tmp:
+  extension-build-tmp-4.1:

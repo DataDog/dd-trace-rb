@@ -23,6 +23,8 @@ jobs:
         engine:
           # ADD NEW RUBIES HERE
           - name: ruby
+            version: '4.1'
+          - name: ruby
             version: '4.0'
           - name: ruby
             version: '3.4'
