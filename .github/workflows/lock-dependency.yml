@@ -55,7 +55,7 @@ jobs:
           - name: ruby
             version: "2.5"
     container:
-      image: ghcr.io/datadog/images-rb/engines/${{ matrix.engine.name }}:${{ matrix.engine.version }}-gnu-gcc-g58b26a30b6e7395dfe405b1b5372a01b50e98ce9
+      image: ghcr.io/datadog/images-rb/engines/${{ matrix.engine.name }}:${{ matrix.engine.version }}-gnu-gcc-gca814228e82dee2b57282a45339014d6e2dfebfe
       env:
         BUNDLE_GEMFILE: gemfiles/${{ matrix.engine.name }}-${{ matrix.engine.version }}.gemfile
         BUNDLE_WITHOUT: check

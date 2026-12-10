@@ -213,12 +213,6 @@ appraise 'opentelemetry' do
   gem "opentelemetry-common", ">= 0.23.0"
 end
 
-appraise 'opentelemetry_otlp' do
-  gem 'opentelemetry-api', '< 1.5'
-  gem 'opentelemetry-sdk', '~> 1.1'
-  gem 'opentelemetry-exporter-otlp'
-end
-
 appraise 'opentelemetry_otlp_1_5' do
   gem 'opentelemetry-api', '>= 1.5'
   gem 'opentelemetry-sdk', '~> 1.1'
