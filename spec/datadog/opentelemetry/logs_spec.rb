@@ -239,8 +239,47 @@ RSpec.describe "OpenTelemetry Logs Integration", ruby: ">= 3.1" do
   end
 
   describe "Log Injection" do
-    it "disables Datadog log injection after provider setup" do
-      expect(Datadog.configuration.tracing.log_injection).to be(false)
+    it "keeps Datadog log injection enabled" do
+      expect(Datadog.configuration.tracing.log_injection).to be(true)
+    end
+
+    context "when a log record is emitted inside a trace" do
+      let(:body_text) { "log inside a trace" }
+      let(:otlp_logs_url) { URI("#{testagent_base_uri}/logs") }
+
+      subject(:log_record) do
+        try_wait_until(seconds: 2) do
+          response = Net::HTTP.get_response(otlp_logs_url)
+          next unless response.is_a?(Net::HTTPSuccess)
+
+          logs = JSON.parse(response.body)
+          next unless logs.is_a?(Array) && !logs.empty?
+
+          logs
+            .flat_map { |entry| Array(entry["resource_logs"]) }
+            .flat_map { |log| Array(log["scope_logs"]) }
+            .flat_map { |scope_log| Array(scope_log["log_records"]) }
+            .find { |record| record.dig("body", "string_value")&.include?(body_text) }
+        end
+      end
+
+      let!(:correlation) do
+        ::OpenTelemetry.tracer_provider.tracer("test").in_span("otel.logs.injection") do
+          provider.logger(name: "app").on_emit(timestamp: Time.now, severity_number: 9, body: body_text)
+          Datadog::Tracing.correlation
+        end
+      end
+
+      before { provider.force_flush }
+
+      it "exports the trace context only in the record's trace fields, without dd.* attributes" do
+        expect(log_record).not_to be_nil
+        expect(log_record["trace_id"]).not_to be_empty
+        expect(log_record["span_id"].unpack1("m0").unpack1("Q>").to_s).to eq(correlation.span_id.to_s)
+        attribute_keys = Array(log_record["attributes"]).map { |attribute| attribute["key"] }
+        expect(attribute_keys.grep(/\Add\./)).to be_empty
+        expect(correlation.to_log_format).to include("dd.trace_id=", "dd.span_id=")
+      end
     end
   end
 
