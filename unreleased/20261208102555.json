@@ -1,6 +1,0 @@
-{
-  "type": "Fixed",
-  "product": "Profiling",
-  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6787",
-  "message": "Fix profiling being unavailable on Ruby 4.1 after a thread structure self-test failure."
-}
