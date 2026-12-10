@@ -20,7 +20,8 @@ module Datadog
         def export(log_records, timeout: nil)
           SDK.telemetry_inc(METRIC_EXPORT_ATTEMPTS, 1)
           SDK.telemetry_inc(METRIC_LOG_RECORDS, log_records.size)
-          result = super(strip_injected_correlation(log_records), timeout: timeout)
+          log_records = strip_injected_correlation(log_records)
+          result = super
           metric_name = (result == 0) ? METRIC_EXPORT_SUCCESSES : METRIC_EXPORT_FAILURES
           SDK.telemetry_inc(metric_name, 1)
           result
@@ -35,7 +36,8 @@ module Datadog
         def strip_injected_correlation(log_records)
           log_records.map do |log_record|
             attributes = log_record.attributes
-            next log_record unless attributes&.any? { |key, _| INJECTED_CORRELATION_ATTRIBUTES.include?(key) }
+            next log_record if attributes.nil?
+            next log_record unless attributes.any? { |key, _| INJECTED_CORRELATION_ATTRIBUTES.include?(key) }
 
             stripped = log_record.dup
             stripped.attributes = attributes.reject { |key, _| INJECTED_CORRELATION_ATTRIBUTES.include?(key) }

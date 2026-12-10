@@ -69,6 +69,7 @@ module OpenTelemetry
       end
 
       class LogRecordData
+        attr_accessor attributes: ::Hash[::String, untyped]?
       end
 
       module Export
