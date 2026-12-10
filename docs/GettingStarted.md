@@ -2874,6 +2874,11 @@ Datadog.configure do |c|
   # You can also set DD_RUNTIME_METRICS_RUNTIME_ID_ENABLED=true to configure this.
   c.runtime_metrics.experimental_runtime_id_enabled = true
 
+  # Optionally, you can enable the `runtime.ruby.class_count` metric. Defaults to `false`.
+  # Counting classes walks the whole Ruby heap on every flush, so its cost grows with heap size.
+  # You can also set DD_RUNTIME_METRICS_CLASS_COUNT_ENABLED=true to configure this.
+  c.runtime_metrics.class_count_enabled = true
+
   # Optionally, you can configure the Statsd instance used for sending runtime metrics.
   # Statsd is automatically configured with default settings if `dogstatsd-ruby` is available.
   # You can configure with host and port of Datadog Agent; defaults to 'localhost:8125'.
@@ -2887,7 +2892,7 @@ The stats are VM specific and will include:
 
 | Name                                        | Type    | Description                                                                                           | Available on                                                                                    |
 | ------------------------------------------- | ------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `runtime.ruby.class_count`                  | `gauge` | Number of classes in memory space.                                                                    | CRuby                                                                                           |
+| `runtime.ruby.class_count`                  | `gauge` | Number of classes in memory space.                                                                    | CRuby (if `class_count_enabled` is set)                                                         |
 | `runtime.ruby.gc.*`                         | `gauge` | Garbage collection statistics: collected from `GC.stat`.                                              | All runtimes                                                                                    |
 | `runtime.ruby.yjit.*`                       | `gauge` | YJIT statistics collected from `RubyVM::YJIT.runtime_stats`.                                          | CRuby (if enabled)                                                                              |
 | `runtime.ruby.thread_count`                 | `gauge` | Number of threads.                                                                                    | All runtimes                                                                                    |
@@ -3171,6 +3176,8 @@ OpenFeature::SDK.set_provider_and_wait(provider)
 **Setup**
 
 To get started with profiling, follow the [Enabling the Ruby Profiler](https://docs.datadoghq.com/tracing/profiler/enabling/ruby/) guide.
+
+Correlating profiles with spans from the OpenTelemetry SDK using `DD_PROFILING_PREVIEW_OTEL_CONTEXT_ENABLED` requires `opentelemetry-api` 1.5 or later.
 
 #### Troubleshooting
 

@@ -314,6 +314,16 @@ VALUE thread_name_for(VALUE thread) {
   return thread_struct_from_object(thread)->name;
 }
 
+static VALUE noop_fiber_body(
+  DDTRACE_UNUSED VALUE _yielded_arg,
+  DDTRACE_UNUSED VALUE _callback_arg,
+  DDTRACE_UNUSED int _argc,
+  DDTRACE_UNUSED const VALUE *_argv,
+  DDTRACE_UNUSED VALUE _blockarg
+) {
+  return Qnil;
+}
+
 // This test validates the layout of the rb_thread_t structure. Because the fields we check are near the end of
 // the structure, if somehow we can't read the values we set, this probably means we're getting the structure wrong
 // and we should stop immediately (this includes covering the use of `stat_insn_usage` on Ruby <= 3.2).
@@ -325,8 +335,11 @@ static VALUE self_test_thread_struct_in_thread(DDTRACE_UNUSED void *unused) {
   VALUE thread = rb_thread_current();
   rb_thread_t *thread_struct = thread_struct_from_object(thread);
 
-  // Without a root fiber, Ruby includes the VM stack in the thread's reported size. Calling rb_fiber_current()
-  // creates the root fiber, so Ruby accounts for the stack under that fiber instead, leaving it out of thread size.
+  // Without a root fiber, Ruby includes the VM stack in the thread's reported size. Setting `th->root_fiber` makes
+  // Ruby account for the stack under that fiber instead, leaving it out of thread size.
+  // Ruby < 4.1 sets it in rb_fiber_current() (via root_fiber_alloc()). https://github.com/ruby/ruby/commit/eaa83e505f
+  // removed root_fiber_alloc(), so now only a fiber switch sets it, hence resuming a fiber that does nothing.
+  rb_fiber_resume(rb_fiber_new(noop_fiber_body, Qnil), 0, NULL);
   VALUE fiber = rb_fiber_current();
 
   // Check size first, when possible, to avoid out-of-bounds field reads if Ruby's structure is smaller than we expect.
@@ -1048,7 +1061,7 @@ VALUE ddtrace_alloc_free_rb_mod_name(VALUE mod) {
 // Reading the field is what rb_mod_name() does (MRI: classname()), minus the cross-library call, which shows up in
 // profiles as we do this for every frame. See has_permanent_classpath() below for why RCLASS_EXT_PRIME.
 #if defined(RCLASS_EXT_PRIME) // 4.0+
-  VALUE name = RCLASS_EXT_PRIME(mod)->classpath;
+  VALUE name = RCLASSEXT_CLASSPATH(RCLASS_EXT_PRIME(mod));
 #elif defined(HAVE_PERMANENT_CLASSPATH) // 3.3 - 3.4
   VALUE name = RCLASS_EXT(mod)->classpath;
 #elif defined(NO_ALLOC_FREE_MOD_NAME) // 2.6 and older
