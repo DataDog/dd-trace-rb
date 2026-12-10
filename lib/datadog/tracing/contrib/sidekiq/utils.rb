@@ -49,9 +49,17 @@ module Datadog
               # Drop the mailer class, the mailer method and the delivery method.
               wrapped_args.drop(3)
             when "ActionMailer::MailDeliveryJob"
-              # The fourth argument holds the mailer params and the method args.
+              # The fourth argument holds the method args, plus the mailer params
+              # for a parameterized mailer and the keyword args when it has any.
               mail = wrapped_args[3]
-              mail.is_a?(Hash) ? mail.values_at("params", "args") : wrapped_args.drop(3)
+              if mail.is_a?(Hash)
+                mail_args = mail["args"].is_a?(Array) ? mail["args"] : []
+                unwrapped = mail.key?("params") ? [mail["params"], mail_args] : mail_args.dup
+                unwrapped << mail["kwargs"] unless mail["kwargs"].nil?
+                unwrapped
+              else
+                wrapped_args.drop(3)
+              end
             else
               wrapped_args
             end

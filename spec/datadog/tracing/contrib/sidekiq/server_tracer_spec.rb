@@ -219,6 +219,34 @@ RSpec.describe "Server tracer" do
         expect(job_span.get_tag("sidekiq.job.args")).to eq([{"locale" => "en"}, [42]].to_s)
       end
 
+      it "reports only the arguments of an ActionMailer::MailDeliveryJob without params" do
+        mail = {"args" => [42]}
+        push_wrapped("ActionMailer::MailDeliveryJob", ["UserMailer", "welcome", "deliver_now", mail])
+
+        expect(job_span.get_tag("sidekiq.job.args")).to eq([42].to_s)
+      end
+
+      it "reports no arguments for an ActionMailer::MailDeliveryJob with an empty argument list" do
+        mail = {"args" => []}
+        push_wrapped("ActionMailer::MailDeliveryJob", ["UserMailer", "welcome", "deliver_now", mail])
+
+        expect(job_span.get_tag("sidekiq.job.args")).to be_nil
+      end
+
+      it "keeps the keyword arguments of an ActionMailer::MailDeliveryJob" do
+        mail = {"args" => [], "kwargs" => {"user_id" => 42}}
+        push_wrapped("ActionMailer::MailDeliveryJob", ["UserMailer", "welcome", "deliver_now", mail])
+
+        expect(job_span.get_tag("sidekiq.job.args")).to eq([{"user_id" => 42}].to_s)
+      end
+
+      it "keeps the params, arguments and keyword arguments of a parameterized ActionMailer::MailDeliveryJob" do
+        mail = {"params" => {"locale" => "en"}, "args" => [42], "kwargs" => {"user_id" => 7}}
+        push_wrapped("ActionMailer::MailDeliveryJob", ["UserMailer", "welcome", "deliver_now", mail])
+
+        expect(job_span.get_tag("sidekiq.job.args")).to eq([{"locale" => "en"}, [42], {"user_id" => 7}].to_s)
+      end
+
       it "keeps the raw arguments when the payload is not in the ActiveJob format" do
         Sidekiq::Client.push("class" => wrapper_class, "wrapped" => "FooJob", "args" => ["plain"])
 
