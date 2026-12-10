@@ -81,7 +81,7 @@ module Datadog
 
           @input_truncated: bool
 
-          @waf_error_code: Integer
+          @error_code: Integer
 
           attr_reader events: WAF::events
 
@@ -93,9 +93,9 @@ module Datadog
 
           attr_reader duration_ext_ns: Integer
 
-          attr_reader waf_error_code: Integer
+          attr_reader error_code: Integer
 
-          def initialize: (waf_error_code: Integer, duration_ext_ns: Integer, input_truncated: bool) -> void
+          def initialize: (error_code: Integer, duration_ext_ns: Integer, input_truncated: bool) -> void
 
           def keep?: () -> bool
 

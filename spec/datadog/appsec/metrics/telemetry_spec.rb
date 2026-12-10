@@ -164,7 +164,7 @@ RSpec.describe Datadog::AppSec::Metrics::Telemetry do
 
     context "when reporting a error run result" do
       let(:run_result) do
-        Datadog::AppSec::SecurityEngine::Result::Error.new(waf_error_code: -1, duration_ext_ns: 0, input_truncated: false)
+        Datadog::AppSec::SecurityEngine::Result::Error.new(error_code: -1, duration_ext_ns: 0, input_truncated: false)
       end
 
       it "does not set WAF metrics on the span" do
@@ -183,7 +183,7 @@ RSpec.describe Datadog::AppSec::Metrics::Telemetry do
       )
 
       described_class.report_waf_error(
-        Datadog::AppSec::SecurityEngine::Result::Error.new(waf_error_code: -3, duration_ext_ns: 0, input_truncated: false),
+        Datadog::AppSec::SecurityEngine::Result::Error.new(error_code: -3, duration_ext_ns: 0, input_truncated: false),
         ruleset_version: "1.2.3",
       )
     end

@@ -296,7 +296,7 @@ RSpec.describe Datadog::AppSec::Context do
 
     it "reports waf.error telemetry metric when a run was a failure" do
       allow_any_instance_of(Datadog::AppSec::SecurityEngine::Runner).to receive(:run).and_return(
-        Datadog::AppSec::SecurityEngine::Result::Error.new(waf_error_code: -2, duration_ext_ns: 0, input_truncated: false),
+        Datadog::AppSec::SecurityEngine::Result::Error.new(error_code: -2, duration_ext_ns: 0, input_truncated: false),
       )
 
       context.run_waf({"server.request.query" => {"q" => "1' OR 1=1;"}}, 1_000_000)
@@ -337,7 +337,7 @@ RSpec.describe Datadog::AppSec::Context do
       end
 
       let(:run_result) do
-        Datadog::AppSec::SecurityEngine::Result::Error.new(waf_error_code: -1, duration_ext_ns: 0, input_truncated: false)
+        Datadog::AppSec::SecurityEngine::Result::Error.new(error_code: -1, duration_ext_ns: 0, input_truncated: false)
       end
       let(:waf_evaluation_data) do
         {"server.request.query" => {"q" => "1' OR 1=1;"}}

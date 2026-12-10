@@ -46,7 +46,7 @@ RSpec.describe Datadog::AppSec::SecurityEngine::Result do
     end
 
     context "when the result is an error" do
-      let(:result) { described_class::Error.new(waf_error_code: -1, duration_ext_ns: 0, input_truncated: false) }
+      let(:result) { described_class::Error.new(error_code: -1, duration_ext_ns: 0, input_truncated: false) }
 
       it { is_expected.to be(false) }
     end
@@ -78,7 +78,7 @@ RSpec.describe Datadog::AppSec::SecurityEngine::Result do
     end
 
     context "when initializing error result" do
-      subject(:result) { described_class::Error.new(waf_error_code: -1, duration_ext_ns: 100, input_truncated: false) }
+      subject(:result) { described_class::Error.new(error_code: -1, duration_ext_ns: 100, input_truncated: false) }
 
       it { expect(result).not_to be_keep }
       it { expect(result).not_to be_timeout }
@@ -88,7 +88,7 @@ RSpec.describe Datadog::AppSec::SecurityEngine::Result do
       it { expect(result.attributes).to eq({}) }
       it { expect(result.duration_ns).to eq(0) }
       it { expect(result.duration_ext_ns).to eq(100) }
-      it { expect(result.waf_error_code).to eq(-1) }
+      it { expect(result.error_code).to eq(-1) }
     end
   end
 
@@ -151,7 +151,7 @@ RSpec.describe Datadog::AppSec::SecurityEngine::Result do
     end
 
     context 'when result is an "error" type' do
-      subject(:result) { described_class::Error.new(waf_error_code: -1, duration_ext_ns: 0, input_truncated: false) }
+      subject(:result) { described_class::Error.new(error_code: -1, duration_ext_ns: 0, input_truncated: false) }
 
       it { expect(result).not_to be_match }
     end
@@ -192,7 +192,7 @@ RSpec.describe Datadog::AppSec::SecurityEngine::Result do
     end
 
     context 'when result is an "error" type' do
-      subject(:result) { described_class::Error.new(waf_error_code: -1, duration_ext_ns: 0, input_truncated: false) }
+      subject(:result) { described_class::Error.new(error_code: -1, duration_ext_ns: 0, input_truncated: false) }
 
       it { expect(result).to be_error }
     end
@@ -222,7 +222,7 @@ RSpec.describe Datadog::AppSec::SecurityEngine::Result do
     end
 
     context 'when result is an "error" type' do
-      subject(:result) { described_class::Error.new(waf_error_code: -1, duration_ext_ns: 0, input_truncated: false) }
+      subject(:result) { described_class::Error.new(error_code: -1, duration_ext_ns: 0, input_truncated: false) }
 
       it { expect(result).not_to be_keep }
     end

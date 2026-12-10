@@ -261,7 +261,7 @@ RSpec.describe Datadog::AppSec::SecurityEngine::Runner do
       end
 
       it "passes WAF status code to the error result" do
-        expect(runner.run({"addr.a" => "a"}, 1_000).waf_error_code).to eq(-2)
+        expect(runner.run({"addr.a" => "a"}, 1_000).error_code).to eq(-2)
       end
 
       context "when WAF::Result#input_truncated? is true" do
@@ -297,7 +297,7 @@ RSpec.describe Datadog::AppSec::SecurityEngine::Runner do
         expect(run_result).to be_kind_of(Datadog::AppSec::SecurityEngine::Result::Error)
         expect(run_result).not_to be_input_truncated
         expect(run_result.duration_ext_ns).to be > 0
-        expect(run_result.waf_error_code).to eq(described_class::BINDING_ERROR_CODE)
+        expect(run_result.error_code).to eq(described_class::BINDING_ERROR_CODE)
       end
     end
 
@@ -314,7 +314,7 @@ RSpec.describe Datadog::AppSec::SecurityEngine::Runner do
         expect(Datadog::AppSec.telemetry).to have_received(:report)
           .with(kind_of(Datadog::AppSec::WAF::ConversionError), description: "libddwaf-rb internal low-level error")
         expect(result).to be_kind_of(Datadog::AppSec::SecurityEngine::Result::Error)
-        expect(result.waf_error_code).to eq(described_class::BINDING_ERROR_CODE)
+        expect(result.error_code).to eq(described_class::BINDING_ERROR_CODE)
       end
     end
   end

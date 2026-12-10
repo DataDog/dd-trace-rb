@@ -41,7 +41,7 @@ module Datadog
             tags: {
               waf_version: WAF::VERSION::BASE_STRING,
               event_rules_version: ruleset_version,
-              waf_error: result.waf_error_code.to_s,
+              waf_error: result.error_code.to_s,
             },
           )
         end

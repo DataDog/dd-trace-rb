@@ -44,7 +44,7 @@ module Datadog
 
           unless SUCCESSFUL_EXECUTION_CODES.include?(result.status)
             return Result::Error.new(
-              waf_error_code: result.status_code,
+              error_code: result.status_code,
               duration_ext_ns: stop_ns - start_ns,
               input_truncated: result.input_truncated?,
             )
