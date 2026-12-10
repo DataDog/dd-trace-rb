@@ -524,8 +524,8 @@ RSpec.describe Datadog::OpenFeature::Provider do
 
     [:immediate, :future_experiments_only].product([:explicit, :configuration]).each do |requested_mode, source|
       context "when #{requested_mode} is captured from #{source} while offline" do
-        let(:mode) { (source == :explicit) ? requested_mode.to_s : nil }
-        let(:setting) { requested_mode.to_s }
+        let(:mode) { (source == :explicit) ? requested_mode.to_s.dup : nil }
+        let(:setting) { requested_mode.to_s.dup }
         let(:provider) do
           unless Datadog::Core::FeatureFlags::Configuration.method_defined?(:get_assignment_with_opt_out_mode)
             skip "Requires a libdatadog build with opt-out modes"
