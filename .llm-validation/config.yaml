@@ -32,7 +32,14 @@ presets:
   # Extend as representative workflows are added.
   setup-calibration:
     runs: 3
-    cases: ["ruby-tracer-test-selection-001", "ruby-tracer-env-access-002"]
+    cases:
+      - ruby-setup-changelog-fragment-003
+      - ruby-setup-rbs-signature-004
+      - ruby-setup-cve-audit-005
+      - ruby-setup-comment-discipline-006
+      - ruby-setup-pr-description-007
+      - ruby-setup-control-default-arg-008
+      - ruby-setup-control-kwargs-009
   # No case list or max_cases: include every setup-eligible case. Future additions are picked up automatically.
   setup-full:
     runs: 3
