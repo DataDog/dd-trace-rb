@@ -281,6 +281,51 @@ RSpec.describe "OpenTelemetry Logs Integration", ruby: ">= 3.1" do
         expect(correlation.to_log_format).to include("dd.trace_id=", "dd.span_id=")
       end
     end
+
+    context "when a bridge copies injected correlation fields into the record attributes" do
+      let(:body_text) { "bridged log with correlation fields" }
+
+      subject(:log_record) do
+        try_wait_until(seconds: 2) do
+          response = Net::HTTP.get_response(URI("#{testagent_base_uri}/logs"))
+          next unless response.is_a?(Net::HTTPSuccess)
+
+          logs = JSON.parse(response.body)
+          next unless logs.is_a?(Array) && !logs.empty?
+
+          logs
+            .flat_map { |entry| Array(entry["resource_logs"]) }
+            .flat_map { |log| Array(log["scope_logs"]) }
+            .flat_map { |scope_log| Array(scope_log["log_records"]) }
+            .find { |record| record.dig("body", "string_value")&.include?(body_text) }
+        end
+      end
+
+      before do
+        provider.logger(name: "app").on_emit(
+          timestamp: Time.now,
+          severity_number: 9,
+          body: body_text,
+          attributes: {
+            "dd" => '{"trace_id":"1","span_id":"2"}',
+            "dd.trace_id" => "1",
+            "dd.span_id" => "2",
+            "dd.env" => "test",
+            "dd.service" => "test-service",
+            "dd.version" => "1.0.0",
+            "dd.custom" => "kept",
+            "ddsource" => "ruby",
+            "user.id" => "42",
+          },
+        )
+        provider.force_flush
+      end
+
+      it "drops the injected correlation fields from the exported record only" do
+        attribute_keys = Array(log_record["attributes"]).map { |attribute| attribute["key"] }
+        expect(attribute_keys).to contain_exactly("dd.custom", "ddsource", "user.id")
+      end
+    end
   end
 
   describe "Configuration" do

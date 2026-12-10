@@ -109,7 +109,7 @@
 - `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` - Custom endpoint (defaults to the Datadog agent otlp endpoint)
 
 > [!NOTE]
-> Datadog log injection (`DD_LOGS_INJECTION`) stays enabled when OpenTelemetry logs export is enabled. Only records emitted through the OpenTelemetry Logs API are exported over OTLP, and they carry trace context in their own `trace_id` and `span_id` fields. Log injection only adds `dd.trace_id` and `dd.span_id` to the output of supported loggers (Rails, Lograge, SemanticLogger, ActiveJob), which is not exported over OTLP, so the two never overlap.
+> Datadog log injection (`DD_LOGS_INJECTION`) stays enabled when OpenTelemetry logs export is enabled, so supported loggers (Rails, Lograge, SemanticLogger, ActiveJob) keep `dd.trace_id` and `dd.span_id` in their own output. Exported OpenTelemetry log records carry trace context in their own `trace_id` and `span_id` fields. If a bridge such as the SemanticLogger OpenTelemetry appender forwards an injected logger to OpenTelemetry, the `dd`, `dd.trace_id`, `dd.span_id`, `dd.env`, `dd.service` and `dd.version` attributes are removed from the exported record.
 
 ## Limitations
 
