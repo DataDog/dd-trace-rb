@@ -59,20 +59,7 @@ bool gc_profiling_has_major_gc_finished(void) {
   return rb_gc_latest_gc_info(state_sym) == none_sym && rb_gc_latest_gc_info(major_by_sym) != Qnil;
 }
 
-uint8_t gc_profiling_set_metadata(ddog_prof_Label *labels, int labels_length) {
-  uint8_t max_label_count =
-    1 + // thread id
-    1 + // thread name
-    1 + // state
-    1 + // event
-    1 + // gc reason
-    1 + // gc cause
-    1;  // gc type
-
-  if (max_label_count > labels_length) {
-    raise_error(rb_eArgError, "BUG: gc_profiling_set_metadata invalid labels_length (%d) < max_label_count (%d)", labels_length, max_label_count);
-  }
-
+uint8_t gc_profiling_set_metadata(ddog_prof_Label labels[static GC_SAMPLE_MAX_LABELS]) {
   uint8_t label_pos = 0;
 
   labels[label_pos++] = (ddog_prof_Label) {
@@ -117,8 +104,8 @@ uint8_t gc_profiling_set_metadata(ddog_prof_Label *labels, int labels_length) {
     .str = gc_type_pretty(major_by, rb_gc_latest_gc_info(state_sym)),
   };
 
-  if (label_pos > max_label_count) {
-    raise_error(rb_eRuntimeError, "BUG: gc_profiling_set_metadata unexpected label_pos (%d) > max_label_count (%d)", label_pos, max_label_count);
+  if (label_pos > GC_SAMPLE_MAX_LABELS) {
+    raise_error(rb_eRuntimeError, "BUG: gc_profiling_set_metadata unexpected label_pos (%d) > max_label_count (%d)", label_pos, GC_SAMPLE_MAX_LABELS);
   }
 
   return label_pos;

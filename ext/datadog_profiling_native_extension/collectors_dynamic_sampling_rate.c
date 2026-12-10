@@ -146,5 +146,5 @@ VALUE _native_after_sample(DDTRACE_UNUSED VALUE self, VALUE overhead_target_perc
 
   dynamic_sampling_rate_after_sample(&state, NUM2LONG(wall_time_ns_after_sample), NUM2ULL(sampling_time_ns));
 
-  return ULL2NUM(atomic_load(&state.next_sample_after_monotonic_wall_time_ns));
+  return LONG2NUM(atomic_load(&state.next_sample_after_monotonic_wall_time_ns));
 }
