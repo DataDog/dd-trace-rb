@@ -187,7 +187,7 @@ RSpec.describe Datadog::Core::Configuration::ConfigHelper do
           described_class.new(
             source_env: {"OTEL_SUPPORTED_ENV_VAR" => ""},
             supported_configurations: ["DD_SUPPORTED_ENV_VAR"],
-            aliases: {"DD_SUPPORTED_ENV_VAR" => ["OTEL_SUPPORTED_ENV_VAR"]}
+            aliases: {"DD_SUPPORTED_ENV_VAR" => ["OTEL_SUPPORTED_ENV_VAR"]},
           )
         end
 
@@ -201,7 +201,7 @@ RSpec.describe Datadog::Core::Configuration::ConfigHelper do
       subject(:config_helper) do
         described_class.new(
           source_env: {"OTEL_SUPPORTED_ENV_VAR" => ""},
-          supported_configurations: ["OTEL_SUPPORTED_ENV_VAR"]
+          supported_configurations: ["OTEL_SUPPORTED_ENV_VAR"],
         )
       end
 
