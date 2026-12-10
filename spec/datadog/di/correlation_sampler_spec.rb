@@ -365,16 +365,14 @@ RSpec.describe Datadog::DI::CorrelationSampler do
       retained = Array.new(2) { Object.new }
       retained.each { |trace| ledger.store(trace, budget) }
 
-      # The thread's stack is freed on join, so the traces allocated inside
-      # become unreachable and GC.start collects them.
-      Thread.new do
-        Array.new(2) { Object.new }.each { |trace| ledger.store(trace, budget) }
-        nil
-      end.join
-      GC.start
+      # GC.start cannot guarantee collection of any particular trace.
+      doomed = Array.new(2) { Object.new }
+      doomed.each { |trace| ledger.store(trace, budget) }
+      doomed.each do |trace|
+        allow(ledger.entries.fetch(trace.object_id).trace_ref).to receive(:weakref_alive?).and_return(false)
+      end
 
-      # The filler traces are held strongly, so only the two thread traces
-      # are dead when the sweeps run.
+      # Hold the survivors strongly so only the two stubbed references report dead.
       survivors = 5.times.map { Object.new }
       survivors.each { |trace| ledger.store(trace, budget) }
 
