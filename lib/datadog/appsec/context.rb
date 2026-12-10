@@ -84,6 +84,7 @@ module Datadog
       def run_rasp(type, evaluation_data, timeout = WAF::LibDDWAF::DDWAF_RUN_TIMEOUT, phase: nil)
         result = @waf_runner.run(evaluation_data, timeout, persist: false)
 
+        Metrics::Telemetry.report_rasp_error(result, type: type, ruleset_version: waf_runner_ruleset_version, phase: phase)
         Metrics::Telemetry.report_rasp(type, result, phase: phase)
         @metrics.record_rasp(result, type: type, phase: phase)
 

@@ -10,6 +10,8 @@ module Datadog
         def self.report_rasp: (Ext::rasp_rule_type type, SecurityEngine::result result, ?phase: String?) -> void
 
         def self.report_waf_error: (SecurityEngine::result result, ruleset_version: SecurityEngine::ruleset_version) -> void
+
+        def self.report_rasp_error: (SecurityEngine::result result, type: Ext::rasp_rule_type, ruleset_version: SecurityEngine::ruleset_version, ?phase: String?) -> void
       end
     end
   end

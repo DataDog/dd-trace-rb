@@ -357,9 +357,11 @@ RSpec.describe Datadog::AppSec::Context do
         context.run_rasp("sqli", evaluation_data, 1_000_000)
       end
 
-      it "does not report waf.error telemetry metric" do
+      it "reports rasp.error telemetry metric" do
         context.run_rasp("sqli", evaluation_data, 1_000_000)
 
+        expect(telemetry).to have_received(:inc)
+          .with("appsec", "rasp.error", 1, tags: hash_including(waf_error: "-1", rule_type: "sqli"))
         expect(telemetry).not_to have_received(:inc).with("appsec", "waf.error", any_args)
       end
     end

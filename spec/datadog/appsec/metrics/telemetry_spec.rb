@@ -200,4 +200,39 @@ RSpec.describe Datadog::AppSec::Metrics::Telemetry do
       )
     end
   end
+
+  describe ".report_rasp_error" do
+    it "reports rasp.error with the WAF error code and rule tags" do
+      expect(telemetry).to receive(:inc).with(
+        "specsec", "rasp.error", 1,
+        tags: {
+          waf_version: "1.42.99",
+          event_rules_version: "1.2.3",
+          waf_error: "-127",
+          rule_type: "ssrf",
+          rule_variant: "request",
+        },
+      )
+
+      described_class.report_rasp_error(
+        Datadog::AppSec::SecurityEngine::Result::Error.new(error_code: -127, duration_ext_ns: 0, input_truncated: false),
+        type: "ssrf",
+        ruleset_version: "1.2.3",
+        phase: "request",
+      )
+    end
+
+    it "does not report rasp.error when result is ok" do
+      expect(telemetry).not_to receive(:inc)
+
+      described_class.report_rasp_error(
+        Datadog::AppSec::SecurityEngine::Result::Ok.new(
+          events: [], actions: {}, attributes: {}, keep: false, timeout: false,
+          duration_ns: 0, duration_ext_ns: 0, input_truncated: false,
+        ),
+        type: "ssrf",
+        ruleset_version: "1.2.3",
+      )
+    end
+  end
 end
