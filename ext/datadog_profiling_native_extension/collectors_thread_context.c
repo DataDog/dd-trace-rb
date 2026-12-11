@@ -300,7 +300,7 @@ typedef struct {
   VALUE span;
   VALUE span_id;
   VALUE trace_id;
-} otel_span;
+} otel_span_t;
 
 static void thread_context_collector_typed_data_mark(void *state_ptr);
 static void thread_context_collector_typed_data_free(void *state_ptr);
@@ -384,7 +384,7 @@ static void otel_without_ddtrace_trace_identifiers_for(
   VALUE thread,
   trace_identifiers *trace_identifiers_result
 );
-static otel_span otel_span_from(VALUE otel_context, VALUE otel_current_span_key);
+static otel_span_t otel_span_from(VALUE otel_context, VALUE otel_current_span_key);
 static bool is_otel_current_span_key_needed(thread_context_collector_state *state);
 static uint64_t otel_span_id_to_uint(VALUE otel_span_id);
 static VALUE safely_lookup_hash_without_going_into_ruby_code(VALUE hash, VALUE key);
@@ -1944,9 +1944,9 @@ static void ddtrace_otel_trace_identifiers_for(
   // trace and span representing it. Each ddtrace trace is then connected to the previous otel span, forming a linked
   // list. The local root span is going to be the trace/span we find at the end of this linked list.
   while (otel_values != Qnil) {
-    VALUE current_otel_span = safely_lookup_hash_without_going_into_ruby_code(otel_values, otel_current_span_key);
-    if (current_otel_span == Qnil) break;
-    VALUE next_trace = rb_ivar_get(current_otel_span, at_datadog_trace_id);
+    VALUE otel_span = safely_lookup_hash_without_going_into_ruby_code(otel_values, otel_current_span_key);
+    if (otel_span == Qnil) break;
+    VALUE next_trace = rb_ivar_get(otel_span, at_datadog_trace_id);
     if (next_trace == Qnil) break;
 
     current_trace = next_trace;
@@ -2070,14 +2070,14 @@ static void otel_without_ddtrace_trace_identifiers_for(
   long active_context_index = RARRAY_LEN(context_storage) - 1;
   if (active_context_index < 0) return;
 
-  otel_span active_span = otel_span_from(rb_ary_entry(context_storage, active_context_index), otel_current_span_key);
+  otel_span_t active_span = otel_span_from(rb_ary_entry(context_storage, active_context_index), otel_current_span_key);
   if (active_span.span == Qnil) return;
 
-  otel_span local_root_span = active_span;
+  otel_span_t local_root_span = active_span;
 
   // Now find the oldest span starting from the active span that still has the same trace id as the active span
   for (long i = active_context_index - 1; i >= 0; i--) {
-    otel_span checking_span = otel_span_from(rb_ary_entry(context_storage, i), otel_current_span_key);
+    otel_span_t checking_span = otel_span_from(rb_ary_entry(context_storage, i), otel_current_span_key);
     if (checking_span.span == Qnil) return;
 
     if (rb_str_equal(active_span.trace_id, checking_span.trace_id) == Qfalse) break;
@@ -2105,8 +2105,8 @@ static void otel_without_ddtrace_trace_identifiers_for(
   trace_identifiers_result->trace_endpoint = trace_resource;
 }
 
-static otel_span otel_span_from(VALUE otel_context, VALUE otel_current_span_key) {
-  otel_span failed = {.span = Qnil, .span_id = Qnil, .trace_id = Qnil};
+static otel_span_t otel_span_from(VALUE otel_context, VALUE otel_current_span_key) {
+  otel_span_t failed = {.span = Qnil, .span_id = Qnil, .trace_id = Qnil};
 
   if (otel_context == Qnil) return failed;
 
@@ -2125,7 +2125,7 @@ static otel_span otel_span_from(VALUE otel_context, VALUE otel_current_span_key)
   VALUE trace_id = rb_ivar_get(span_context, at_trace_id_id /* @trace_id */);
   if (span_id == Qnil || trace_id == Qnil || !RB_TYPE_P(span_id, T_STRING) || !RB_TYPE_P(trace_id, T_STRING)) return failed;
 
-  return (otel_span) {.span = span, .span_id = span_id, .trace_id = trace_id};
+  return (otel_span_t) {.span = span, .span_id = span_id, .trace_id = trace_id};
 }
 
 // Otel span ids are represented as a big-endian 8-byte string
