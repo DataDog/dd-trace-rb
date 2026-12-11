@@ -84,6 +84,11 @@ int imemo_mask(void);
 
 bool is_raised_flag_set(VALUE thread);
 
+#if defined(__linux__) && defined(__aarch64__)
+  // Async-signal-safe. True if Ruby's SIGSEGV handler raises a SystemStackError for a fault at this address.
+  bool ruby_recovers_from_stack_overflow_at(uintptr_t fault_address);
+#endif
+
 // Can be nil if `rb_fiber_current()` or similar has not been called (gets allocated lazily)
 // Only implemented for Ruby 3.1+
 VALUE current_fiber_for(VALUE thread);

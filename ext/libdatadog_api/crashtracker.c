@@ -6,6 +6,7 @@
 
 static VALUE _native_start_or_update_on_fork(int argc, VALUE *argv, DDTRACE_UNUSED VALUE _self);
 static VALUE _native_stop(DDTRACE_UNUSED VALUE _self);
+static VALUE _native_overflow_native_stack_for_testing(DDTRACE_UNUSED VALUE _self);
 
 void crashtracker_report_exception_init(VALUE crashtracker_class);
 
@@ -20,6 +21,7 @@ void crashtracker_init(VALUE core_module) {
 
   rb_define_singleton_method(crashtracker_class, "_native_start_or_update_on_fork", _native_start_or_update_on_fork, -1);
   rb_define_singleton_method(crashtracker_class, "_native_stop", _native_stop, 0);
+  rb_define_singleton_method(crashtracker_class, "_native_overflow_native_stack_for_testing", _native_overflow_native_stack_for_testing, 0);
 
   // Initialize Ruby non-signal-crash reporting
   crashtracker_report_exception_init(crashtracker_class);
@@ -124,4 +126,18 @@ static VALUE _native_stop(DDTRACE_UNUSED VALUE _self) {
   CHECK_VOID_RESULT("Failed to stop the crash tracker", result);
 
   return Qtrue;
+}
+
+__attribute__((noinline)) static int overflow_native_stack(int depth) {
+  volatile char frame[1024];
+  frame[0] = (char) depth;
+  if (depth == INT_MAX) return 0; // Never reached, avoids an infinite recursion warning
+  // Not a tail call, so each call keeps its frame
+  return overflow_native_stack(depth + 1) + frame[0];
+}
+
+// Overflows the native stack without calling into Ruby, so Ruby's stack checks never see it and the overflow
+// reaches Ruby's SIGSEGV handler, which raises a SystemStackError.
+static VALUE _native_overflow_native_stack_for_testing(DDTRACE_UNUSED VALUE _self) {
+  return INT2FIX(overflow_native_stack(0));
 }
