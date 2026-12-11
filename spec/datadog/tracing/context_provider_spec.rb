@@ -246,3 +246,110 @@ RSpec.describe Datadog::Tracing::FiberLocalContext do
     end
   end
 end
+
+RSpec.describe Datadog::Tracing::FiberInheritedContext do
+  subject(:fiber_inherited_context) { described_class.new }
+
+  before { skip "Requires Fiber storage (Ruby 3.2+)" unless Fiber.respond_to?(:[]) }
+
+  let(:trace) { instance_double(Datadog::Tracing::TraceOperation, "trace", finished?: false, active_span: nil) }
+  let(:other_trace) { instance_double(Datadog::Tracing::TraceOperation, "other trace", finished?: false, active_span: nil) }
+
+  def inherited_trace
+    Fiber.new { fiber_inherited_context.local.inherited_position&.trace }.resume
+  end
+
+  before { fiber_inherited_context.local.activate!(trace) }
+  after { fiber_inherited_context.local = nil }
+
+  describe "#local" do
+    context "in another fiber" do
+      it "creates a context that inherits the creating fiber's position" do
+        main_fiber_context = fiber_inherited_context.local
+
+        other_fiber_context = Fiber.new { fiber_inherited_context.local }.resume
+
+        expect(other_fiber_context).to_not be(main_fiber_context)
+        expect(other_fiber_context.active_trace).to be nil
+        expect(other_fiber_context.inherited_position).to have_attributes(thread: Thread.current, trace: trace, span: nil)
+      end
+
+      it "inherits through fibers that never accessed the context" do
+        expect(Fiber.new { inherited_trace }.resume).to be trace
+      end
+
+      it "keeps the position from when the fiber was created" do
+        fiber = Fiber.new { fiber_inherited_context.local.inherited_position.trace }
+        fiber_inherited_context.local.activate!(other_trace)
+
+        expect(fiber.resume).to be trace
+      end
+
+      it "inherits nothing once the creating fiber's trace is deactivated" do
+        fiber_inherited_context.local.activate!(nil)
+
+        expect(inherited_trace).to be nil
+      end
+    end
+
+    context "with an OTel thread context" do
+      subject(:fiber_inherited_context) { described_class.new(otel_thread_context: otel_thread_context) }
+
+      let(:otel_thread_context) { instance_spy(Datadog::Tracing::OTelThreadContext) }
+
+      it "passes it to the context created in another fiber" do
+        Fiber.new { fiber_inherited_context.local.activate!(other_trace) }.resume
+
+        expect(otel_thread_context).to have_received(:update_from_trace_op).with(other_trace)
+      end
+    end
+
+    context "in a fiber created with storage: nil" do
+      it "creates a context without inheritance" do
+        other_fiber_context = Fiber.new(storage: nil) { fiber_inherited_context.local }.resume
+
+        expect(other_fiber_context.inherited_position).to be nil
+      end
+    end
+
+    context "in another thread" do
+      it "creates a context without inheritance, and drops the copied position" do
+        other_thread_context, storage = Thread.new { [fiber_inherited_context.local, Fiber.current.storage] }.value
+
+        expect(other_thread_context.inherited_position).to be nil
+        expect(storage.values.grep(described_class::Position).map(&:trace)).to_not include(trace)
+      end
+    end
+  end
+
+  describe "#subscribe_to_trace_events!" do
+    let(:events) { Datadog::Tracing::TraceOperation::Events.new }
+    let(:span) { instance_double(Datadog::Tracing::SpanOperation) }
+
+    before { fiber_inherited_context.subscribe_to_trace_events!(events) }
+
+    it "records the active span of the fiber's trace when a span starts" do
+      allow(trace).to receive(:active_span).and_return(span)
+      events.span_before_start.publish(span, trace)
+
+      expect(Fiber.new { fiber_inherited_context.local.inherited_position.span }.resume).to be span
+    end
+
+    it "ignores spans of a trace that is not active in the fiber" do
+      allow(other_trace).to receive(:active_span).and_return(span)
+      events.span_before_start.publish(span, other_trace)
+
+      expect(Fiber.new { fiber_inherited_context.local.inherited_position.span }.resume).to be nil
+    end
+  end
+
+  describe "#local=" do
+    it "is inherited by fibers created afterwards" do
+      new_context = Datadog::Tracing::Context.new(trace: other_trace)
+      fiber_inherited_context.local = new_context
+
+      expect(fiber_inherited_context.local).to be(new_context)
+      expect(inherited_trace).to be other_trace
+    end
+  end
+end
