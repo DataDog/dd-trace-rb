@@ -371,6 +371,30 @@ RSpec.describe "OpenTelemetry Logs Integration", ruby: ">= 3.1" do
         end
       end
 
+      context "with an injected span ID next to a different trace ID" do
+        let(:log_attributes) do
+          lambda do |correlation|
+            {"dd.trace_id" => "1", "dd.span_id" => correlation.span_id.to_s}
+          end
+        end
+
+        it "keeps both IDs" do
+          expect(exported_attribute_keys).to contain_exactly("dd.trace_id", "dd.span_id")
+        end
+      end
+
+      context "with a dd tag that carries application fields next to the injected ones" do
+        let(:log_attributes) do
+          lambda do |correlation|
+            {"dd" => JSON.generate(correlation.to_h[:dd].merge(team: "backend"))}
+          end
+        end
+
+        it "keeps the tag" do
+          expect(exported_attribute_keys).to contain_exactly("dd")
+        end
+      end
+
       context "when the record has no trace context" do
         let(:emit_inside_span) { false }
         let(:log_attributes) do

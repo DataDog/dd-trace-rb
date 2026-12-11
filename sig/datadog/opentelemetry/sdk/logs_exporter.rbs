@@ -12,6 +12,7 @@ module Datadog
         INJECTED_TRACE_ID_ATTRIBUTE: "dd.trace_id"
         INJECTED_SPAN_ID_ATTRIBUTE: "dd.span_id"
         INJECTED_SETTINGS_ATTRIBUTES: Hash[String, Symbol]
+        INJECTED_TAG_KEYS: Array[String]
 
         def initialize: (endpoint: String, timeout: Float, headers: Hash[untyped, untyped]) -> void
 
@@ -21,11 +22,11 @@ module Datadog
 
         def strip_injected_correlation: (Array[::OpenTelemetry::SDK::Logs::LogRecordData] log_records) -> Array[::OpenTelemetry::SDK::Logs::LogRecordData]
 
-        def duplicate_correlation_keys: (::OpenTelemetry::SDK::Logs::LogRecordData log_record, Hash[String, untyped] attributes) -> Array[String]
+        def duplicate_correlation_keys: (::OpenTelemetry::SDK::Logs::LogRecordData log_record, Hash[String, Object] attributes) -> Array[String]
 
-        def record_span_id: (::OpenTelemetry::SDK::Logs::LogRecordData log_record) -> String?
+        def record_trace_context: (::OpenTelemetry::SDK::Logs::LogRecordData log_record) -> [String, Array[String]]?
 
-        def injected_tags?: (untyped value, String span_id) -> bool
+        def injected_tags?: (Object? value, String span_id, Array[String] trace_ids) -> bool
       end
     end
   end

@@ -21,6 +21,7 @@ module Datadog
         INJECTED_TRACE_ID_ATTRIBUTE = "dd.trace_id"
         INJECTED_SPAN_ID_ATTRIBUTE = "dd.span_id"
         INJECTED_SETTINGS_ATTRIBUTES = {"dd.env" => :env, "dd.service" => :service, "dd.version" => :version}.freeze
+        INJECTED_TAG_KEYS = %w[env service version trace_id span_id].freeze
 
         def export(log_records, timeout: nil)
           SDK.telemetry_inc(METRIC_EXPORT_ATTEMPTS, 1)
@@ -61,31 +62,41 @@ module Datadog
           end.keys
 
           # Without trace context on the record, the injected IDs are its only link to the trace.
-          span_id = record_span_id(log_record)
-          return keys if span_id.nil?
+          context = record_trace_context(log_record)
+          return keys if context.nil?
 
-          if attributes[INJECTED_SPAN_ID_ATTRIBUTE] == span_id
-            keys << INJECTED_SPAN_ID_ATTRIBUTE
-            keys << INJECTED_TRACE_ID_ATTRIBUTE if attributes.key?(INJECTED_TRACE_ID_ATTRIBUTE)
+          span_id, trace_ids = context
+          if attributes[INJECTED_SPAN_ID_ATTRIBUTE] == span_id && trace_ids.include?(attributes[INJECTED_TRACE_ID_ATTRIBUTE].to_s)
+            keys << INJECTED_SPAN_ID_ATTRIBUTE << INJECTED_TRACE_ID_ATTRIBUTE
           end
-          keys << INJECTED_TAGS_ATTRIBUTE if injected_tags?(attributes[INJECTED_TAGS_ATTRIBUTE], span_id)
+          keys << INJECTED_TAGS_ATTRIBUTE if injected_tags?(attributes[INJECTED_TAGS_ATTRIBUTE], span_id, trace_ids)
           keys
         end
 
-        def record_span_id(log_record)
+        # Returns the record's span ID and the forms Datadog log injection writes its trace ID in
+        # (low 64 bits in decimal, or all 128 bits in hex), or nil when the record has no trace context.
+        def record_trace_context(log_record)
           span_id = log_record.span_id
-          return if span_id.nil? || span_id.bytesize != 8
+          trace_id = log_record.trace_id
+          return if span_id.nil? || span_id.bytesize != 8 || trace_id.nil? || trace_id.bytesize != 16
 
-          id = span_id.unpack1("Q>").to_i
-          id.to_s unless id.zero?
+          span = span_id.unpack1("Q>").to_i
+          return if span.zero?
+
+          high = trace_id.byteslice(0, 8).to_s.unpack1("Q>").to_i
+          low = trace_id.byteslice(8, 8).to_s.unpack1("Q>").to_i
+          [span.to_s, [low.to_s, Kernel.format("%032x", (high << 64) | low)]]
         end
 
-        # SemanticLogger serializes the injected `dd` named tag as a JSON object.
-        def injected_tags?(value, span_id)
+        # SemanticLogger serializes the injected `dd` named tag as a JSON object. Only an object made of
+        # the injected keys, for this record's span and trace, is a duplicate.
+        def injected_tags?(value, span_id, trace_ids)
           return false unless value.is_a?(String)
 
           tags = JSON.parse(value)
-          tags.is_a?(Hash) && tags["span_id"].to_s == span_id
+          return false unless tags.is_a?(Hash) && (tags.keys - INJECTED_TAG_KEYS).empty?
+
+          tags["span_id"].to_s == span_id && trace_ids.include?(tags["trace_id"].to_s)
         rescue JSON::ParserError
           false
         end

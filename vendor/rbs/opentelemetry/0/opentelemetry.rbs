@@ -71,6 +71,7 @@ module OpenTelemetry
       class LogRecordData
         attr_accessor attributes: ::Hash[::String, untyped]?
         attr_accessor span_id: ::String?
+        attr_accessor trace_id: ::String?
       end
 
       module Export
