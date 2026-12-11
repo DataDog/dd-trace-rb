@@ -1,0 +1,6 @@
+{
+  "type": "Fixed",
+  "product": "Open Feature",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6400",
+  "message": "Fix `ExposureHook::Evaluation#split_serial_id` returning `nil` for evaluations that are not exposures when `DD_EXPERIMENTAL_FLAGGING_PROVIDER_SPAN_ENRICHMENT_ENABLED` is on."
+}
