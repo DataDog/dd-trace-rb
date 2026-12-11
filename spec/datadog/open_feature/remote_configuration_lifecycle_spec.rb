@@ -1,0 +1,98 @@
+# frozen_string_literal: true
+
+require "spec_helper"
+require "datadog/open_feature"
+require "datadog/open_feature/provider"
+
+RSpec.describe "Feature Flags Remote Configuration lifecycle" do
+  let(:configuration) { ::OpenFeature::SDK::Configuration.new }
+
+  def configure(source = nil)
+    Datadog.configure do |c|
+      c.feature_flags.configuration_source = source if source
+      c.feature_flags.agentless.base_url = "http://ffe.test/config"
+      c.feature_flags.agentless.poll_interval_seconds = 600
+      c.open_feature.evaluation_counts_enabled = false
+      c.remote.enabled = true
+      c.telemetry.enabled = false
+    end
+  end
+
+  def remote
+    Datadog.send(:components, allow_initialization: false).remote
+  end
+
+  before do
+    allow_any_instance_of(Datadog::Core::Remote::Negotiation).to receive(:endpoint?).and_return(false)
+  end
+
+  after do
+    configuration.send(:reset)
+    Datadog.shutdown!
+    Datadog.configuration.reset!
+    Datadog::OpenFeature.instance_variable_set(:@adopted_providers, nil)
+  end
+
+  context "with Remote Configuration delivery" do
+    it "registers Feature Flags without starting polling" do
+      configure("remote_config")
+
+      expect(remote).not_to be_started
+      expect(remote.instance_variable_get(:@capabilities).products).to include("FFE_FLAGS")
+    end
+
+    it "starts one worker, on the first request after a Rails-style reconfiguration" do
+      started_workers = []
+      allow_any_instance_of(Datadog::Core::Remote::Worker).to receive(:start).and_wrap_original do |method|
+        started_workers << method.receiver
+        method.call
+      end
+      configure("remote_config")
+      configuration.set_provider(Datadog::OpenFeature::Provider.new)
+      configure("remote_config")
+
+      expect(started_workers).to be_empty
+
+      Datadog::Core::Remote::Tie.boot
+
+      expect(started_workers).to eq([remote.worker])
+    end
+
+    it "leaves polling in a forked child to the child's first request" do
+      skip "Fork not supported" unless Process.respond_to?(:fork)
+      configure("remote_config")
+
+      expect_in_fork do
+        started_before_boot = remote.started?
+        Datadog::Core::Remote::Tie.boot
+        started_after_boot = remote.started?
+        remote.shutdown!
+
+        raise "Remote Configuration started before the first request" if started_before_boot
+        raise "Remote Configuration did not start on the first request" unless started_after_boot
+      end
+    end
+  end
+
+  context "with the default configuration source", webmock: true do
+    let(:flags) do
+      '{"id":"1","createdAt":"2024-04-17T19:40:53.716Z","format":"SERVER",' \
+        '"environment":{"name":"test"},"flags":{}}'
+    end
+    let!(:configuration_requests) do
+      stub_request(:get, %r{\Ahttp://ffe\.test/config}).to_return(
+        status: 200,
+        body: %({"data":{"type":"universal-flag-configuration","id":"1","attributes":#{flags}}}),
+      )
+    end
+
+    it "uses agentless delivery when the provider initializes, without starting Remote Configuration" do
+      configure
+
+      configuration.set_provider_and_wait(Datadog::OpenFeature::Provider.new)
+
+      expect(configuration_requests).to have_been_requested.once
+      expect(remote).not_to be_started
+    end
+  end
+end

@@ -85,7 +85,7 @@ module Datadog
 
       def dropped_reason: (Configuration::FlagSelection flag_selection) -> String
 
-      def start_remote_configuration: () -> bool
+      def register_remote_configuration: () -> bool
 
       def configuration_changed: (Component::configuration_event event) -> void
     end
