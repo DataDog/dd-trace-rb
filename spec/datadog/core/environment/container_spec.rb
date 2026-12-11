@@ -195,6 +195,7 @@ RSpec.describe Datadog::Core::Environment::Container do
 
       before do
         cgroup_file.puts "0::#{v2_path}"
+        cgroup_file.puts "2:memory:#{v2_path}"
         cgroup_file.puts "1:cpuset:/#{platform}/#{container_id}"
         cgroup_file.rewind
       end
@@ -207,17 +208,20 @@ RSpec.describe Datadog::Core::Environment::Container do
         end
       end
 
-      context "when the v2 inode path is readable" do
+      context "when both inode paths are readable" do
         let(:inode_path) { "/sys/fs/cgroup#{v2_path}" }
+        let(:memory_inode_path) { "/sys/fs/cgroup/memory#{v2_path}" }
         let(:controllers_file_exists) { false }
 
         before do
           allow(described_class).to receive(:running_on_host?).and_return(false)
           allow(File).to receive(:exist?).with("/sys/fs/cgroup/cgroup.controllers").and_return(controllers_file_exists)
           allow(File).to receive(:exist?).with(inode_path).and_return(true)
+          allow(File).to receive(:exist?).with(memory_inode_path).and_return(true)
           allow(File).to receive(:exist?).with("/sys/fs/cgroup/cpuset/docker/#{container_id}").and_return(false)
           allow(File).to receive(:stat).and_call_original
           allow(File).to receive(:stat).with(inode_path).and_return(double(ino: 12345))
+          allow(File).to receive(:stat).with(memory_inode_path).and_return(double(ino: 23456))
         end
 
         it "uses the v1 container ID for origin headers" do
@@ -281,12 +285,14 @@ RSpec.describe Datadog::Core::Environment::Container do
 
       let(:cgroup_path) { "/" }
       let(:inode_path) { "/sys/fs/cgroup#{cgroup_path}" }
+      let(:named_hierarchy_path) { nil }
       let(:running_on_host) { false }
       let(:inode_path_exists) { true }
       let(:controllers_file_exists) { true }
 
       before do
         cgroup_file.puts "0::#{cgroup_path}"
+        cgroup_file.puts "1:name=systemd:#{named_hierarchy_path}" if named_hierarchy_path
         cgroup_file.rewind
 
         allow(described_class).to receive(:running_on_host?).and_return(running_on_host)
@@ -313,6 +319,35 @@ RSpec.describe Datadog::Core::Environment::Container do
 
         context "when the cgroup directory is absent" do
           let(:inode_path_exists) { false }
+
+          it "omits the container identity" do
+            is_expected.to eq(described_class::Entry.new)
+            expect(described_class.to_headers).not_to include("Datadog-Container-ID", "Datadog-Entity-ID")
+          end
+        end
+      end
+
+      context "when a named v1 hierarchy is present" do
+        let(:named_hierarchy_path) { "/" }
+
+        before do
+          allow(File).to receive(:exist?).with("/sys/fs/cgroup/name=systemd/").and_return(false)
+        end
+
+        it "uses the v2 root inode for origin headers" do
+          is_expected.to have_attributes(platform: nil, task_uid: nil, container_id: nil, inode: 12345)
+          expect(described_class.to_headers).to include("Datadog-Entity-ID" => "in-12345")
+          expect(described_class.to_headers).not_to have_key("Datadog-Container-ID")
+        end
+
+        context "when only the named hierarchy inode is available" do
+          let(:cgroup_path) { "/user.slice/user-1000.slice" }
+          let(:inode_path_exists) { false }
+
+          before do
+            allow(File).to receive(:exist?).with("/sys/fs/cgroup/name=systemd/").and_return(true)
+            allow(File).to receive(:stat).with("/sys/fs/cgroup/name=systemd/").and_return(double(ino: 23456))
+          end
 
           it "omits the container identity" do
             is_expected.to eq(described_class::Entry.new)
@@ -349,12 +384,50 @@ RSpec.describe Datadog::Core::Environment::Container do
       end
     end
 
+    context "when v1 entries have no container ID" do
+      include_context "cgroup file"
+
+      let(:memory_controller_present) { false }
+
+      before do
+        cgroup_file.puts "1:cpuset:/user.slice"
+        cgroup_file.puts "2:memory:/user.slice" if memory_controller_present
+        cgroup_file.rewind
+
+        allow(described_class).to receive(:running_on_host?).and_return(false)
+        allow(File).to receive(:exist?).with("/sys/fs/cgroup/cgroup.controllers").and_return(false)
+        allow(File).to receive(:exist?).with("/sys/fs/cgroup/cpuset/user.slice").and_return(true)
+        allow(File).to receive(:stat).and_call_original
+        allow(File).to receive(:stat).with("/sys/fs/cgroup/cpuset/user.slice").and_return(double(ino: 22222))
+        allow(File).to receive(:exist?).with("/sys/fs/cgroup/memory/user.slice").and_return(true)
+        allow(File).to receive(:stat).with("/sys/fs/cgroup/memory/user.slice").and_return(double(ino: 33333))
+      end
+
+      it "omits the container identity without a memory controller" do
+        is_expected.to eq(described_class::Entry.new)
+        expect(described_class.to_headers).not_to include("Datadog-Container-ID", "Datadog-Entity-ID")
+      end
+
+      context "when a memory controller follows the cpuset controller" do
+        let(:memory_controller_present) { true }
+
+        it "uses the memory inode for origin headers" do
+          is_expected.to have_attributes(platform: "user", task_uid: nil, container_id: nil, inode: 33333)
+          expect(described_class.to_headers).to include("Datadog-Entity-ID" => "in-33333")
+          expect(described_class.to_headers).not_to have_key("Datadog-Container-ID")
+        end
+      end
+    end
+
     context "when hybrid cgroup entries have no container ID" do
       include_context "cgroup file"
+
+      let(:memory_controllers) { "memory" }
 
       before do
         cgroup_file.puts "0::/"
         cgroup_file.puts "1:cpuset:/"
+        cgroup_file.puts "2:#{memory_controllers}:/" if memory_controllers
         cgroup_file.rewind
 
         allow(described_class).to receive(:running_on_host?).and_return(false)
@@ -364,12 +437,36 @@ RSpec.describe Datadog::Core::Environment::Container do
         allow(File).to receive(:stat).and_call_original
         allow(File).to receive(:stat).with("/sys/fs/cgroup/").and_return(double(ino: 11111))
         allow(File).to receive(:stat).with("/sys/fs/cgroup/cpuset/").and_return(double(ino: 22222))
+
+        if memory_controllers
+          allow(File).to receive(:exist?).with("/sys/fs/cgroup/#{memory_controllers}/").and_return(true)
+          allow(File).to receive(:stat).with("/sys/fs/cgroup/#{memory_controllers}/").and_return(double(ino: 33333))
+        end
       end
 
-      it "uses the first v1 inode for origin headers" do
-        is_expected.to have_attributes(platform: nil, task_uid: nil, container_id: nil, inode: 22222)
-        expect(described_class.to_headers).to include("Datadog-Entity-ID" => "in-22222")
+      it "uses the memory inode instead of the tmpfs or cpuset inode" do
+        is_expected.to have_attributes(platform: nil, task_uid: nil, container_id: nil, inode: 33333)
+        expect(described_class.to_headers).to include("Datadog-Entity-ID" => "in-33333")
         expect(described_class.to_headers).not_to have_key("Datadog-Container-ID")
+      end
+
+      context "when memory is co-mounted with another controller" do
+        let(:memory_controllers) { "cpu,memory" }
+
+        it "uses the co-mounted memory inode for origin headers" do
+          is_expected.to have_attributes(platform: nil, task_uid: nil, container_id: nil, inode: 33333)
+          expect(described_class.to_headers).to include("Datadog-Entity-ID" => "in-33333")
+          expect(described_class.to_headers).not_to have_key("Datadog-Container-ID")
+        end
+      end
+
+      context "when there is no memory controller" do
+        let(:memory_controllers) { nil }
+
+        it "omits the container identity" do
+          is_expected.to eq(described_class::Entry.new)
+          expect(described_class.to_headers).not_to include("Datadog-Container-ID", "Datadog-Entity-ID")
+        end
       end
     end
 
@@ -380,16 +477,16 @@ RSpec.describe Datadog::Core::Environment::Container do
       let(:v2_path) { "/docker/#{"b" * 64}" }
 
       before do
-        cgroup_file.puts "1:cpuset:#{v1_path}"
+        cgroup_file.puts "1:memory:#{v1_path}"
         cgroup_file.puts "0::#{v2_path}"
         cgroup_file.rewind
 
         allow(described_class).to receive(:running_on_host?).and_return(false)
         allow(File).to receive(:exist?).with("/sys/fs/cgroup/cgroup.controllers").and_return(false)
-        allow(File).to receive(:exist?).with("/sys/fs/cgroup/cpuset#{v1_path}").and_return(true)
+        allow(File).to receive(:exist?).with("/sys/fs/cgroup/memory#{v1_path}").and_return(true)
         allow(File).to receive(:exist?).with("/sys/fs/cgroup#{v2_path}").and_return(true)
         allow(File).to receive(:stat).and_call_original
-        allow(File).to receive(:stat).with("/sys/fs/cgroup/cpuset#{v1_path}").and_return(double(ino: 11111))
+        allow(File).to receive(:stat).with("/sys/fs/cgroup/memory#{v1_path}").and_return(double(ino: 11111))
         allow(File).to receive(:stat).with("/sys/fs/cgroup#{v2_path}").and_return(double(ino: 22222))
       end
 
@@ -405,7 +502,7 @@ RSpec.describe Datadog::Core::Environment::Container do
         let(:v1_path) { "/user.slice/user-1000.slice" }
         let(:v2_path) { "/" }
 
-        it "keeps the v1 inode and platform as the fallback" do
+        it "keeps the memory inode and platform as the fallback" do
           is_expected.to have_attributes(platform: "user", task_uid: nil, container_id: nil, inode: 11111)
           expect(described_class.to_headers).to include("Datadog-Entity-ID" => "in-11111")
           expect(described_class.to_headers).not_to have_key("Datadog-Container-ID")
