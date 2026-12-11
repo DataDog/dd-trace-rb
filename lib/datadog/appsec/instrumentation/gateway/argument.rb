@@ -22,6 +22,21 @@ module Datadog
           end
         end
 
+        # Gateway argument for `identity.*` events: the user data a producer
+        # observed, and which framework observed it.
+        class IdentityEvent < Argument
+          attr_reader :framework, :user_id, :user_login, :session_id
+
+          def initialize(framework:, user_id: nil, user_login: nil, session_id: nil)
+            super()
+
+            @framework = framework
+            @user_id = user_id
+            @user_login = user_login
+            @session_id = session_id
+          end
+        end
+
         # This class is used to pass arbitrary data to the event system with an
         # option to tie it to a context.
         #
