@@ -1,0 +1,6 @@
+{
+  "type": "Fixed",
+  "product": "Open Feature",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6816",
+  "message": "Fix Feature Flags with `DD_FEATURE_FLAGS_CONFIGURATION_SOURCE=remote_config` starting Remote Configuration during `Datadog.configure`; polling now starts with the first request, so Rails processes no longer register extra clients at boot."
+}
