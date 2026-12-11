@@ -1,0 +1,10 @@
+_v: 1
+name: que
+display_name: Que
+description: Instruments execution of Que background jobs with consumer spans and job metadata.
+packages:
+- name: que
+category:
+- messaging.consumer
+systems: []
+creation_date: '2020-08-17'
