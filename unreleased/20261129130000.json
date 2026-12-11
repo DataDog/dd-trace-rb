@@ -1,0 +1,7 @@
+{
+  "type": "Changed",
+  "product": "Tracing",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6756",
+  "message": "Sidekiq `sidekiq.job.args` now reports the arguments of the job itself for ActiveJob wrapped jobs, instead of the serialized ActiveJob payload. ActionMailer deliveries also drop the mailer class, method and delivery details.",
+  "author": "@vignesh2027"
+}
