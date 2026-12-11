@@ -92,7 +92,8 @@ module Datadog
         @engine.warn_raw_data_logging
       end
 
-      def reconfigure!(configuration)
+      # Without notify, providers get no event: a handover seed repeats configuration they already have.
+      def reconfigure!(configuration, notify: true)
         event = @reconfiguration_mutex.synchronize do
           return if configuration_shutdown?
 
@@ -113,7 +114,7 @@ module Datadog
           end
         end
 
-        @on_configuration_change&.call(event) if event
+        @on_configuration_change&.call(event) if event && notify
       end
 
       # Retried until the OpenFeature SDK loads, since Remote Configuration can build this component first.

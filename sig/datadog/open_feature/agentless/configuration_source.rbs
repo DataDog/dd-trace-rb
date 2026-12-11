@@ -73,6 +73,8 @@ module Datadog
 
         def start: () -> bool
 
+        def resume: (String? etag) -> void
+
         def stop: (?bool force_stop, ?Integer | Float timeout) -> bool
 
         def perform: () -> void

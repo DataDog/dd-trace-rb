@@ -129,6 +129,11 @@ module Datadog
           true
         end
 
+        # Polls conditionally from configuration a replaced source already applied.
+        def resume(etag)
+          @etag = etag
+        end
+
         def stop(force_stop = true, timeout = Core::Workers::Polling::DEFAULT_SHUTDOWN_TIMEOUT)
           @lifecycle_mutex.synchronize do
             return false if @stopped

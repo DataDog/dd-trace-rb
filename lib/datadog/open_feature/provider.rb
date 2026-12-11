@@ -156,6 +156,20 @@ module Datadog
         # Shutdown publishes this flag through the component lock; taking our mutex here would invert lock order.
         wait_result = component.wait_for_configuration { @shutdown }
         cancel_initialization_if_shutdown!
+        # Datadog.configure replaces the component tree, so keep waiting on the replacement.
+        while wait_result == Component::CONFIGURATION_SHUTDOWN
+          replacement = OpenFeature.reactivate_provider(self)
+          break unless replacement && !replacement.equal?(component)
+
+          component = replacement
+          @initialization_mutex.synchronize do
+            raise INITIALIZATION_CANCELLED_MESSAGE if @shutdown
+
+            @waiting_component = component
+          end
+          wait_result = component.wait_for_configuration { @shutdown }
+          cancel_initialization_if_shutdown!
+        end
 
         case wait_result
         when Component::CONFIGURATION_READY

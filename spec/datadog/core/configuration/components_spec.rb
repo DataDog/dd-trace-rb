@@ -1497,6 +1497,7 @@ RSpec.describe Datadog::Core::Configuration::Components do
     context "given a replacement" do
       shared_context "replacement" do
         let(:replacement) { instance_double(described_class) }
+        let(:replacement_open_feature_activation) { nil }
         let(:tracer) { instance_double(Datadog::Tracing::Tracer) }
         let(:profiler) { Datadog::Profiling.supported? ? instance_double(Datadog::Profiling::Profiler) : nil }
         let(:remote) { instance_double(Datadog::Core::Remote::Component) }
@@ -1516,13 +1517,18 @@ RSpec.describe Datadog::Core::Configuration::Components do
           allow(replacement).to receive(:runtime_metrics).and_return(runtime_metrics_worker)
           allow(replacement).to receive(:health_metrics).and_return(health_metrics)
           allow(replacement).to receive(:telemetry).and_return(telemetry)
+          allow(replacement).to receive(:open_feature_activation).and_return(replacement_open_feature_activation)
         end
       end
 
       context "when no components are reused" do
         include_context "replacement"
 
+        let(:replacement_open_feature_activation) { instance_double(Datadog::OpenFeature::Activation) }
+
         it "shuts down all components" do
+          expect(components.send(:open_feature_activation)).to receive(:shutdown!)
+            .with(replacement_open_feature_activation)
           expect(components.tracer).to receive(:shutdown!)
           expect(components.profiler).to receive(:shutdown!) unless components.profiler.nil?
           expect(components.appsec).to receive(:shutdown!) unless components.appsec.nil?

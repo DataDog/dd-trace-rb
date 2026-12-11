@@ -26,6 +26,9 @@ module Datadog
         @configuration_source = nil
         @delivery_source = nil
         @remote_receivers = nil
+        @agentless_uri = nil
+        @applied_configuration = nil
+        @handover = nil
         @failure = nil
         @providers = {}.compare_by_identity
         @activated = false
@@ -58,11 +61,20 @@ module Datadog
       end
 
       def startup!
-        start!
-        OpenFeature.reattach(self)
+        begin
+          start!
+          OpenFeature.reattach(self)
+        ensure
+          report_unused_handover
+        end
       rescue => e
         # Feature Flags is optional and must never interrupt library startup.
         report_failure(e, "Feature Flags delivery failed to start")
+      end
+
+      # Called by the replaced activation, before #startup!, with the agentless configuration its providers have.
+      def resume_from(handover)
+        @mutex.synchronize { @handover = handover }
       end
 
       def start!
@@ -126,6 +138,8 @@ module Datadog
             previous_component = @component
             @component = nil
             @configuration_source = nil
+            @agentless_uri = nil
+            @applied_configuration = nil
             @delivery_source = nil
             @activated = false
             @delivery_started = false
@@ -138,7 +152,7 @@ module Datadog
         component&.shutdown!
       end
 
-      def shutdown!
+      def shutdown!(replacement = nil)
         configuration_source, component = @mutex.synchronize do
           return if @shutdown
 
@@ -150,7 +164,14 @@ module Datadog
         configuration_received = @mutex.synchronize do
           !@providers.empty? && !!component&.configuration_received?
         end
-        configuration_changed(Component::CONFIGURATION_LOST) if configuration_received
+        if configuration_received
+          handover = agentless_handover(configuration_source)
+          if replacement && handover
+            replacement.resume_from(handover)
+          else
+            configuration_changed(Component::CONFIGURATION_LOST)
+          end
+        end
         component&.shutdown!
       end
 
@@ -247,7 +268,10 @@ module Datadog
         configuration_source = Agentless::ConfigurationSource.build(
           @settings,
           endpoint: selected_endpoint || endpoint,
-          apply: ->(configuration) { component.reconfigure!(configuration) },
+          apply: ->(configuration) {
+            @mutex.synchronize { @applied_configuration = configuration }
+            component.reconfigure!(configuration)
+          },
           logger: @logger,
           flag_selection_reporter: @flag_selection_reporter,
         )
@@ -257,6 +281,8 @@ module Datadog
         end
 
         @configuration_source = configuration_source
+        @agentless_uri = (selected_endpoint || endpoint).uri.to_s
+        resume_agentless(component, configuration_source)
 
         @logger.debug do
           agentless = @settings.feature_flags.agentless
@@ -320,6 +346,53 @@ module Datadog
       # client SDKs also report as too_many_values.
       def dropped_reason(flag_selection)
         flag_selection.drop_reason || Configuration::FlagSelection::TOO_MANY_VALUES
+      end
+
+      def agentless_handover(configuration_source)
+        @mutex.synchronize do
+          configuration = @applied_configuration
+          next unless configuration && configuration_source && @agentless_uri
+
+          {
+            uri: @agentless_uri,
+            configuration: configuration,
+            etag: configuration_source.etag,
+            providers: @providers.keys,
+          } #: handover
+        end
+      end
+
+      # Runs before the first poll starts, so neither the older configuration nor CONFIGURATION_LOST can follow that
+      # poll's result.
+      def resume_agentless(component, configuration_source)
+        handover = @handover
+        return unless handover
+
+        @handover = nil
+        unless handover[:uri] == @agentless_uri
+          report_configuration_lost(handover)
+          return
+        end
+
+        @applied_configuration = handover[:configuration]
+        component.reconfigure!(handover[:configuration], notify: false)
+        configuration_source.resume(handover[:etag])
+        @logger.debug { "Feature Flags: resumed agentless configuration from the replaced component" }
+      end
+
+      def report_unused_handover
+        handover = @mutex.synchronize do
+          unused_handover = @handover
+          @handover = nil
+          unused_handover
+        end
+        report_configuration_lost(handover) if handover
+      end
+
+      # The replaced activation skipped CONFIGURATION_LOST for its providers, so a handover that is not resumed
+      # reports it to them.
+      def report_configuration_lost(handover)
+        handover[:providers].each { |provider| provider.send(:configuration_changed, Component::CONFIGURATION_LOST) }
       end
 
       def start_remote_configuration
