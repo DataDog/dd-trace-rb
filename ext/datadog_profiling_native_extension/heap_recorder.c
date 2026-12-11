@@ -61,10 +61,6 @@ typedef struct {
 static heap_record_t* heap_record_new(heap_recorder_t*, ddog_prof_Slice_Location);
 static void heap_record_free(heap_recorder_t*, heap_record_t*, bool should_unintern);
 
-#if MAX_FRAMES_LIMIT > UINT16_MAX
-  #error Frames len type not compatible with MAX_FRAMES_LIMIT
-#endif
-
 static int heap_record_cmp_st(st_data_t, st_data_t);
 static st_index_t heap_record_hash_st(st_data_t);
 static const struct st_hash_type st_hash_type_heap_record = { .compare = heap_record_cmp_st, .hash = heap_record_hash_st };
