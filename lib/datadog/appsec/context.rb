@@ -76,6 +76,7 @@ module Datadog
       def run_waf(evaluation_data, timeout = WAF::LibDDWAF::DDWAF_RUN_TIMEOUT)
         result = @waf_runner.run(evaluation_data, timeout)
 
+        Metrics::Telemetry.report_waf_error(result, ruleset_version: waf_runner_ruleset_version)
         @metrics.record_waf(result)
         result
       end

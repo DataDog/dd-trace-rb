@@ -57,6 +57,7 @@ DSM_ENABLED_LIBRARIES = [
   :kafka,
   :karafka,
   :shoryuken,
+  :sidekiq,
 ].freeze
 
 # The Rakefile is only for development, enable testing the profiler on macOS

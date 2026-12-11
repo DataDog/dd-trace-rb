@@ -164,7 +164,7 @@ RSpec.describe Datadog::AppSec::Metrics::Telemetry do
 
     context "when reporting a error run result" do
       let(:run_result) do
-        Datadog::AppSec::SecurityEngine::Result::Error.new(duration_ext_ns: 0, input_truncated: false)
+        Datadog::AppSec::SecurityEngine::Result::Error.new(error_code: -1, duration_ext_ns: 0, input_truncated: false)
       end
 
       it "does not set WAF metrics on the span" do
@@ -172,6 +172,32 @@ RSpec.describe Datadog::AppSec::Metrics::Telemetry do
 
         described_class.report_rasp("my-type", run_result)
       end
+    end
+  end
+
+  describe ".report_waf_error" do
+    it "reports waf.error with the WAF error code" do
+      expect(telemetry).to receive(:inc).with(
+        "specsec", "waf.error", 1,
+        tags: {waf_version: "1.42.99", event_rules_version: "1.2.3", waf_error: "-3"},
+      )
+
+      described_class.report_waf_error(
+        Datadog::AppSec::SecurityEngine::Result::Error.new(error_code: -3, duration_ext_ns: 0, input_truncated: false),
+        ruleset_version: "1.2.3",
+      )
+    end
+
+    it "does not report waf.error when result is ok" do
+      expect(telemetry).not_to receive(:inc)
+
+      described_class.report_waf_error(
+        Datadog::AppSec::SecurityEngine::Result::Ok.new(
+          events: [], actions: {}, attributes: {}, keep: false, timeout: false,
+          duration_ns: 0, duration_ext_ns: 0, input_truncated: false,
+        ),
+        ruleset_version: "1.2.3",
+      )
     end
   end
 end
