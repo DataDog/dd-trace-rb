@@ -265,7 +265,7 @@ RSpec.describe "OpenTelemetry Logs Integration", ruby: ">= 3.1" do
 
       let!(:correlation) do
         ::OpenTelemetry.tracer_provider.tracer("test").in_span("otel.logs.injection") do
-          provider.logger(name: "app").on_emit(timestamp: Time.now, severity_number: 9, body: body_text)
+          provider.logger(name: "app").on_emit(timestamp: Datadog::Core::Utils::Time.now, severity_number: 9, body: body_text)
           Datadog::Tracing.correlation
         end
       end
