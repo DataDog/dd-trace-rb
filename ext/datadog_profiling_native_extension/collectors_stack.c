@@ -41,7 +41,7 @@ static const char *get_or_compute_native_filename(void *function, st_table *nati
 static void initialize_static_ruby_actual_filename(VALUE profiling_module);
 static void add_truncated_frames_placeholder(ddog_prof_Location *locations);
 static void record_placeholder_stack_in_native_code(VALUE recorder_instance, sample_values values, sample_labels labels);
-static void maybe_trim_template_random_ids(ddog_CharSlice *frame_name, ddog_CharSlice filename, char *scratch_name);
+static ddog_CharSlice maybe_trim_template_random_ids(const ddog_CharSlice frame_name, ddog_CharSlice filename, char *scratch_name);
 
 // NULL if we weren't able to get the native filename for the Ruby VM.
 // On a static Ruby without libruby.so, `get_or_compute_native_filename` returns `ruby_native_filename` but
@@ -466,7 +466,7 @@ void sample_thread(
     }
 
     if (!name_is_cached) {
-      maybe_trim_template_random_ids(&frame_name, filename_slice, scratch_name);
+      frame_name = maybe_trim_template_random_ids(frame_name, filename_slice, scratch_name);
 
       // Keep this name for as long as the frame stays in the buffer
       if (cached_name != NULL && scratch_name != NULL && frame_name.len <= MAX_CACHED_FRAME_NAME) {
@@ -587,51 +587,52 @@ static const char *get_or_compute_native_filename(void *function, st_table *nati
 // The ids end `frame_name`, or sit right before DDTRACE_BLOCK_SUFFIX
 // ("Foo#_app_views_articles_index_html_erb__123_456 (block)"); in that case we move the suffix left over the ids.
 // That write needs a name we composed ourselves, which is what `scratch_name` tells us.
-static void maybe_trim_template_random_ids(
-  ddog_CharSlice *frame_name,
+static ddog_CharSlice maybe_trim_template_random_ids(
+  const ddog_CharSlice frame_name,
   ddog_CharSlice filename,
   char *scratch_name
 ) {
   // Check filename doesn't end with ".rb"; templates are usually along the lines of .html.erb/.html.haml/...
-  if (filename.len < 3 || memcmp(filename.ptr + filename.len - 3, ".rb", 3) == 0) return;
+  if (filename.len < 3 || memcmp(filename.ptr + filename.len - 3, ".rb", 3) == 0) return frame_name;
 
-  if (frame_name->len > 1024) return;
-  if (frame_name->len == 0) return;
+  if (frame_name.len > 1024) return frame_name;
+  if (frame_name.len == 0) return frame_name;
 
   static const char block_suffix[] = DDTRACE_BLOCK_SUFFIX;
   size_t block_suffix_len = sizeof(block_suffix) - 1;
 
-  size_t len = frame_name->len;
+  size_t len = frame_name.len;
   bool has_block_suffix =
     scratch_name != NULL &&
     len > block_suffix_len &&
-    memcmp(frame_name->ptr + len - block_suffix_len, block_suffix, block_suffix_len) == 0;
+    memcmp(frame_name.ptr + len - block_suffix_len, block_suffix, block_suffix_len) == 0;
   if (has_block_suffix) len -= block_suffix_len;
 
   int pos = ((int) len) - 1;
 
   // Let's match on something__number_number:
   // Find start of id suffix from the end...
-  if (frame_name->ptr[pos] < '0' || frame_name->ptr[pos] > '9') return;
+  if (frame_name.ptr[pos] < '0' || frame_name.ptr[pos] > '9') return frame_name;
 
   // ...now match a bunch of numbers and interspersed underscores
   for (int underscores = 0; pos >= 0 && underscores < 2; pos--) {
-    if (frame_name->ptr[pos] == '_') underscores++;
-    else if (frame_name->ptr[pos] < '0' || frame_name->ptr[pos] > '9') return;
+    if (frame_name.ptr[pos] == '_') underscores++;
+    else if (frame_name.ptr[pos] < '0' || frame_name.ptr[pos] > '9') return frame_name;
   }
 
   // Make sure there's something left before the underscores (hence the <= instead of <) + match the last underscore
-  if (pos <= 0 || frame_name->ptr[pos] != '_') return;
+  if (pos <= 0 || frame_name.ptr[pos] != '_') return frame_name;
 
   // Does it have the optional third underscore? If so, remove it as well
-  if (pos > 1 && frame_name->ptr[pos-1] == '_') pos--;
+  if (pos > 1 && frame_name.ptr[pos-1] == '_') pos--;
 
   // If we got here, we matched on our pattern. Let's slice the length of the string to exclude it.
+  const size_t prefix_len = (size_t) pos;
   if (has_block_suffix) {
-    memcpy(scratch_name + pos, block_suffix, block_suffix_len);
-    frame_name->len = pos + block_suffix_len;
+    memcpy(scratch_name + prefix_len, block_suffix, block_suffix_len);
+    return (ddog_CharSlice) {.ptr = scratch_name, .len = prefix_len + block_suffix_len};
   } else {
-    frame_name->len = pos;
+    return (ddog_CharSlice) {.ptr = frame_name.ptr, .len = prefix_len};
   }
 }
 
