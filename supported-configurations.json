@@ -2476,6 +2476,13 @@
         "default": null
       }
     ],
+    "DD_TRACE_STORE_MODEL_ENABLED": [
+      {
+        "version": "A",
+        "type": "boolean",
+        "default": "true"
+      }
+    ],
     "DD_TRACE_STRIPE_ANALYTICS_ENABLED": [
       {
         "version": "A",
