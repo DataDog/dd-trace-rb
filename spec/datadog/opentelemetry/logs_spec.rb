@@ -395,6 +395,18 @@ RSpec.describe "OpenTelemetry Logs Integration", ruby: ">= 3.1" do
         end
       end
 
+      context "with a dd tag that overrides a configured setting" do
+        let(:log_attributes) do
+          lambda do |correlation|
+            {"dd" => JSON.generate(correlation.to_h[:dd].merge(service: "billing"))}
+          end
+        end
+
+        it "keeps the tag" do
+          expect(exported_attribute_keys).to contain_exactly("dd")
+        end
+      end
+
       context "when the record has no trace context" do
         let(:emit_inside_span) { false }
         let(:log_attributes) do

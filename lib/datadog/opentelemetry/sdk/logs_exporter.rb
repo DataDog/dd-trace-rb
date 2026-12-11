@@ -89,14 +89,20 @@ module Datadog
         end
 
         # SemanticLogger serializes the injected `dd` named tag as a JSON object. Only an object made of
-        # the injected keys, for this record's span and trace, is a duplicate.
+        # the injected keys, for this record's span and trace and the configured settings, is a duplicate.
         def injected_tags?(value, span_id, trace_ids)
           return false unless value.is_a?(String)
 
           tags = JSON.parse(value)
           return false unless tags.is_a?(Hash) && (tags.keys - INJECTED_TAG_KEYS).empty?
 
-          tags["span_id"].to_s == span_id && trace_ids.include?(tags["trace_id"].to_s)
+          return false unless tags["span_id"].to_s == span_id && trace_ids.include?(tags["trace_id"].to_s)
+
+          settings = Datadog.configuration
+          INJECTED_SETTINGS_ATTRIBUTES.each_value.all? do |setting|
+            key = setting.to_s
+            !tags.key?(key) || tags[key].to_s == settings.public_send(setting).to_s
+          end
         rescue JSON::ParserError
           false
         end
