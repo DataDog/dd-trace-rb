@@ -1,0 +1,10 @@
+_v: 1
+name: grape
+display_name: Grape
+description: Instruments incoming Grape API endpoint requests, endpoint rendering, and endpoint filters.
+packages:
+- name: grape
+category:
+- http.server
+systems: []
+creation_date: '2017-04-14'
