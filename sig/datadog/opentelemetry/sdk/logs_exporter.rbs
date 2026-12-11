@@ -8,7 +8,10 @@ module Datadog
         METRIC_EXPORT_SUCCESSES: "otel.logs_export_successes"
         METRIC_EXPORT_FAILURES: "otel.logs_export_failures"
         METRIC_LOG_RECORDS: "otel.log_records"
-        INJECTED_CORRELATION_ATTRIBUTES: Array[String]
+        INJECTED_TAGS_ATTRIBUTE: "dd"
+        INJECTED_TRACE_ID_ATTRIBUTE: "dd.trace_id"
+        INJECTED_SPAN_ID_ATTRIBUTE: "dd.span_id"
+        INJECTED_SETTINGS_ATTRIBUTES: Hash[String, Symbol]
 
         def initialize: (endpoint: String, timeout: Float, headers: Hash[untyped, untyped]) -> void
 
@@ -17,6 +20,12 @@ module Datadog
         private
 
         def strip_injected_correlation: (Array[::OpenTelemetry::SDK::Logs::LogRecordData] log_records) -> Array[::OpenTelemetry::SDK::Logs::LogRecordData]
+
+        def duplicate_correlation_keys: (::OpenTelemetry::SDK::Logs::LogRecordData log_record, Hash[String, untyped] attributes) -> Array[String]
+
+        def record_span_id: (::OpenTelemetry::SDK::Logs::LogRecordData log_record) -> String?
+
+        def injected_tags?: (untyped value, String span_id) -> bool
       end
     end
   end

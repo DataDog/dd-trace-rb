@@ -283,10 +283,19 @@ RSpec.describe "OpenTelemetry Logs Integration", ruby: ">= 3.1" do
     end
 
     context "when a bridge copies injected correlation fields into the record attributes" do
-      let(:body_text) { "bridged log with correlation fields" }
+      let(:configuration) do
+        proc do |c|
+          c.env = "test"
+          c.service = "test-service"
+          c.version = "1.0.0"
+        end
+      end
+      let(:body_text) { "bridged log" }
+      let(:log_attributes) { {} }
+      let(:emit_inside_span) { true }
 
-      subject(:log_record) do
-        try_wait_until(seconds: 2) do
+      subject(:exported_attribute_keys) do
+        record = try_wait_until(seconds: 2) do
           response = Net::HTTP.get_response(URI("#{testagent_base_uri}/logs"))
           next unless response.is_a?(Net::HTTPSuccess)
 
@@ -297,33 +306,102 @@ RSpec.describe "OpenTelemetry Logs Integration", ruby: ">= 3.1" do
             .flat_map { |entry| Array(entry["resource_logs"]) }
             .flat_map { |log| Array(log["scope_logs"]) }
             .flat_map { |scope_log| Array(scope_log["log_records"]) }
-            .find { |record| record.dig("body", "string_value")&.include?(body_text) }
+            .find { |log_record| log_record.dig("body", "string_value")&.include?(body_text) }
         end
+        Array(record["attributes"]).map { |attribute| attribute["key"] }
+      end
+
+      def emit(attributes)
+        provider.logger(name: "app").on_emit(
+          timestamp: Datadog::Core::Utils::Time.now,
+          severity_number: 9,
+          body: body_text,
+          attributes: attributes,
+        )
       end
 
       before do
-        provider.logger(name: "app").on_emit(
-          timestamp: Time.now,
-          severity_number: 9,
-          body: body_text,
-          attributes: {
-            "dd" => '{"trace_id":"1","span_id":"2"}',
-            "dd.trace_id" => "1",
-            "dd.span_id" => "2",
-            "dd.env" => "test",
-            "dd.service" => "test-service",
-            "dd.version" => "1.0.0",
-            "dd.custom" => "kept",
-            "ddsource" => "ruby",
-            "user.id" => "42",
-          },
-        )
+        if emit_inside_span
+          ::OpenTelemetry.tracer_provider.tracer("test").in_span("bridge") do
+            correlation = Datadog::Tracing.correlation
+            emit(log_attributes.call(correlation))
+          end
+        else
+          emit(log_attributes.call(Datadog::Tracing.correlation))
+        end
         provider.force_flush
       end
 
-      it "drops the injected correlation fields from the exported record only" do
-        attribute_keys = Array(log_record["attributes"]).map { |attribute| attribute["key"] }
-        expect(attribute_keys).to contain_exactly("dd.custom", "ddsource", "user.id")
+      context "with values that repeat the record's trace context and the configured settings" do
+        let(:log_attributes) do
+          lambda do |correlation|
+            {
+              "dd" => JSON.generate(correlation.to_h[:dd]),
+              "dd.trace_id" => correlation.trace_id.to_s,
+              "dd.span_id" => correlation.span_id.to_s,
+              "dd.env" => "test",
+              "dd.service" => "test-service",
+              "dd.version" => "1.0.0",
+              "dd.custom" => "kept",
+              "ddsource" => "ruby",
+              "user.id" => "42",
+            }
+          end
+        end
+
+        it "drops the duplicates from the exported record" do
+          expect(exported_attribute_keys).to contain_exactly("dd.custom", "ddsource", "user.id")
+        end
+      end
+
+      context "with application values that differ from the injected ones" do
+        let(:log_attributes) do
+          lambda do |_correlation|
+            {
+              "dd" => '{"team":"backend"}',
+              "dd.trace_id" => "1",
+              "dd.span_id" => "2",
+              "dd.service" => "billing",
+            }
+          end
+        end
+
+        it "keeps them" do
+          expect(exported_attribute_keys).to contain_exactly("dd", "dd.trace_id", "dd.span_id", "dd.service")
+        end
+      end
+
+      context "when the record has no trace context" do
+        let(:emit_inside_span) { false }
+        let(:log_attributes) do
+          lambda do |_correlation|
+            {"dd.trace_id" => "1234", "dd.span_id" => "5678", "dd.env" => "test"}
+          end
+        end
+
+        it "keeps the injected trace IDs and drops the configured settings" do
+          expect(exported_attribute_keys).to contain_exactly("dd.trace_id", "dd.span_id")
+        end
+      end
+
+      context "when Datadog log injection is disabled" do
+        let(:configuration) do
+          proc do |c|
+            c.env = "test"
+            c.service = "test-service"
+            c.version = "1.0.0"
+            c.tracing.log_injection = false
+          end
+        end
+        let(:log_attributes) do
+          lambda do |correlation|
+            {"dd.span_id" => correlation.span_id.to_s, "dd.service" => "test-service"}
+          end
+        end
+
+        it "keeps every attribute" do
+          expect(exported_attribute_keys).to contain_exactly("dd.span_id", "dd.service")
+        end
       end
     end
   end
