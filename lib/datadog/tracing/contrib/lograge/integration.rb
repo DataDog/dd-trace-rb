@@ -29,7 +29,7 @@ module Datadog
             super && version >= MINIMUM_VERSION
           end
 
-          # enabled by rails integration and has a hard dependancy on rails
+          # enabled by rails integration and has a hard dependency on rails
           # so can safely say this shouldn't ever be part of auto instrumentation
           # https://github.com/roidrage/lograge/blob/1729eab7956bb95c5992e4adab251e4f93ff9280/lograge.gemspec#L18-L20
           def auto_instrument?
