@@ -45,6 +45,20 @@ module Datadog
             },
           )
         end
+
+        def self.report_rasp_error(type, result, ruleset_version:, phase: nil)
+          return unless result.is_a?(SecurityEngine::Result::Error)
+
+          tags = {
+            waf_version: WAF::VERSION::BASE_STRING,
+            event_rules_version: ruleset_version,
+            waf_error: result.error_code.to_s,
+            rule_type: type,
+          }
+          tags[:rule_variant] = phase if phase
+
+          AppSec.telemetry.inc(Ext::TELEMETRY_METRICS_NAMESPACE, "rasp.error", 1, tags: tags)
+        end
       end
     end
   end
