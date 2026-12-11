@@ -19,7 +19,11 @@ module Datadog
 
       @initialization_mutex: Thread::Mutex
 
+      @initialization_condition: Thread::ConditionVariable
+
       @initializing: bool
+
+      @ready_recovery_pending: bool
 
       @initialization_thread: Thread?
 
@@ -125,6 +129,14 @@ module Datadog
 
       def after_fork: (Component? component) -> void
 
+      def wait_for_initialization: (Float | Integer timeout_seconds) -> bool
+
+      def end_ready_recovery: () -> void
+
+      def end_initialization: () -> void
+
+      def remote_configuration_not_polling?: () -> bool
+
       def fail_initialization: (Component? component, String message) -> bot
 
       def prepare_initialization_failure: (Component? component) -> void
@@ -137,11 +149,15 @@ module Datadog
 
       def install_error_handler: () -> void
 
+      def reactivate_until: (Float deadline) -> (Component | :timeout)?
+
       def provider_error: (Hash[Symbol, untyped] details) -> void
 
       def provider_ready: (Hash[Symbol, untyped] details) -> void
 
       def configuration_changed: (Component::configuration_event event) -> void
+
+      def emit_claimed_ready: () -> void
 
       def emit_state_event: (String event_type) -> void
 
@@ -161,6 +177,23 @@ module Datadog
         Integer eval_time_ms
       ) -> ::OpenFeature::SDK::Provider::ResolutionDetails
 
+      def pending_exposures: (
+        ResolutionDetails result,
+        String flag_key,
+        ::OpenFeature::SDK::EvaluationContext? evaluation_context
+      ) -> Array[ExposureResolutionDetails::exposure]
+
+      def snapshot_exposure_result: (ResolutionDetails result) -> ResolutionDetails
+
+      def record_dependency_evaluations: (
+        ResolutionDetails result,
+        ::OpenFeature::SDK::EvaluationContext? evaluation_context,
+        Integer eval_time_ms,
+        ?span_enrichment: bool
+      ) -> void
+
+      def capture_dependency_telemetry: () { () -> void } -> void
+
       def fetch_engine_value: (
         EvaluationEngine engine,
         String flag_key,
@@ -172,7 +205,7 @@ module Datadog
       def sdk_success_details: (
         ResolutionDetails result,
         Hash[String, untyped] flag_meta
-      ) -> ::OpenFeature::SDK::Provider::ResolutionDetails
+      ) -> ExposureResolutionDetails
 
       def sdk_error_details: (
         ::OpenFeature::SDK::Provider::ResolutionDetails::value_t default_value,
@@ -184,13 +217,15 @@ module Datadog
 
       def build_flag_metadata: (
         ResolutionDetails result,
-        Integer eval_time_ms
+        Integer eval_time_ms,
+        ?span_enrichment: bool
       ) -> Hash[String, untyped]
 
       def enrich_span: (
         String flag_key,
         ResolutionDetails result,
-        ::OpenFeature::SDK::EvaluationContext? evaluation_context
+        ::OpenFeature::SDK::EvaluationContext? evaluation_context,
+        Hooks::SpanEnrichmentHook? hook
       ) -> void
 
       def exposure?: (ResolutionDetails result) -> bool

@@ -221,7 +221,7 @@ RSpec.describe "OpenFeature evaluation telemetry and exposures switches" do
     expect(customer_evaluations.map(&:exposure?)).to eq([false, true])
   end
 
-  it "drops exposure metadata the engine returns when exposures are disabled" do
+  it "retains span enrichment metadata while dropping disabled exposure decisions" do
     allow(engine).to receive(:fetch_value).and_wrap_original do |original, *args, **options|
       original.call(*args, **options).dup.tap do |result|
         result.flag_metadata = {
@@ -236,11 +236,57 @@ RSpec.describe "OpenFeature evaluation telemetry and exposures switches" do
 
     expect(details.flag_metadata.keys).not_to include(
       Datadog::OpenFeature::Ext::METADATA_DO_LOG,
-      Datadog::OpenFeature::Ext::METADATA_SPLIT_SERIAL_ID,
       Datadog::OpenFeature::Ext::METADATA_EXPOSURE_CACHE_HIT,
     )
     expect(customer_evaluations.map(&:exposure?)).to eq([false])
+    expect(details.flag_metadata[Datadog::OpenFeature::Ext::METADATA_SPLIT_SERIAL_ID]).to eq(100)
+    expect(customer_evaluations.map(&:split_serial_id)).to eq([100])
+  end
+
+  it "reuses one hook lookup for the root and its prerequisite observations" do
+    allow(engine).to receive(:fetch_value).and_wrap_original do |original, *args, **options|
+      original.call(*args, **options).dup.tap do |result|
+        result.dependency_evaluations = [["parent", result.dup, false]]
+      end
+    end
+    allow(span_hook).to receive(:capture).and_call_original
+    expect(component).to receive(:span_enrichment_hook).once.and_return(span_hook)
+
+    details = evaluate(client_for(Datadog::OpenFeature::Provider.new))
+
+    expect(details.flag_metadata[Datadog::OpenFeature::Ext::METADATA_SPLIT_SERIAL_ID]).to eq(100)
+    expect(telemetry_counts).to eq(evp: 2, metrics: 2, span_annotations: 2)
+    expect(span_hook).to have_received(:capture).once
+  end
+
+  it "strips engine exposure metadata when exposures are disabled without span enrichment" do
+    allow(component).to receive(:span_enrichment_hook).and_return(nil)
+    allow(engine).to receive(:fetch_value).and_wrap_original do |original, *args, **options|
+      original.call(*args, **options).dup.tap do |result|
+        result.flag_metadata = {Datadog::OpenFeature::Ext::METADATA_SPLIT_SERIAL_ID => 999}
+      end
+    end
+
+    details = evaluate(client_for(Datadog::OpenFeature::Provider.new(exposures_enabled: false)))
+
+    expect(details.flag_metadata).not_to have_key(Datadog::OpenFeature::Ext::METADATA_SPLIT_SERIAL_ID)
     expect(customer_evaluations.map(&:split_serial_id)).to eq([nil])
+  end
+
+  it "exposes a zero serial ID for a non-logged split on every evaluation" do
+    flag_configuration = JSON.parse(configuration)
+    allocation = flag_configuration.fetch("flags").fetch("flag").fetch("allocations").fetch(0)
+    allocation["doLog"] = false
+    allocation.fetch("splits").fetch(0)["serialId"] = 0
+    engine.reconfigure!(JSON.generate(flag_configuration))
+    allow(Datadog::Tracing).to receive(:active_trace).and_return(nil)
+    client = client_for(Datadog::OpenFeature::Provider.new)
+
+    details = [evaluate(client), evaluate(client)]
+
+    expect(details.map { |detail| detail.flag_metadata[Datadog::OpenFeature::Ext::METADATA_SPLIT_SERIAL_ID] }).to eq([0, 0])
+    expect(customer_evaluations.map(&:split_serial_id)).to eq([0, 0])
+    expect(customer_evaluations.map(&:exposure?)).to eq([false, false])
   end
 
   it "registers no telemetry or exposure hooks when both are disabled" do
@@ -253,6 +299,8 @@ RSpec.describe "OpenFeature evaluation telemetry and exposures switches" do
     expect(provider.hooks).to be_empty
     details = evaluate(client_for(provider))
     expect(details.variant).to eq("on")
+    expect(details.flag_metadata).not_to have_key(Datadog::OpenFeature::Ext::METADATA_SPLIT_SERIAL_ID)
+    expect(customer_evaluations.map(&:split_serial_id)).to eq([nil])
     expect(telemetry_counts).to eq(no_telemetry)
     expect(sent_exposures).to be_empty
   end

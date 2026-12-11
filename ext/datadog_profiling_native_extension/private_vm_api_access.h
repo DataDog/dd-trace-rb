@@ -62,7 +62,7 @@ int ddtrace_rb_profile_frames(VALUE thread, int start, int limit, frame_info *st
 
 size_t sizeof_rb_iseq_t(void);
 size_t sizeof_rb_callable_method_entry_t(void);
-VALUE ddtrace_iseq_base_label(const rb_iseq_t *iseq);
+VALUE ddtrace_alloc_free_rb_iseq_base_label(const rb_iseq_t *iseq);
 VALUE ddtrace_iseq_path(const rb_iseq_t *iseq);
 uint32_t safe_rb_iseq_line_no(const rb_iseq_t *iseq, size_t pos);
 
@@ -116,8 +116,11 @@ VALUE ddtrace_permanent_mod_name(VALUE mod);
 // Suffix ddtrace_location_label() adds to blocks, e.g. "Foo#bar (block)"
 #define DDTRACE_BLOCK_SUFFIX " (block)"
 
-ssize_t ddtrace_location_label(const rb_callable_method_entry_t *cme, const rb_iseq_t *iseq, char *buf, size_t buf_size);
-VALUE ddtrace_location_base_label(const rb_callable_method_entry_t *cme, const rb_iseq_t *iseq);
+// Ruby 4.1 may allocate to recover a block's original scope after GC.
+// Set allow_allocation to true when it's safe to allocate (e.g. in the miteruby serializer).
+// The existing profiler should use false.
+ssize_t ddtrace_location_label(const rb_callable_method_entry_t *cme, const rb_iseq_t *iseq, char *buf, size_t buf_size, bool allow_allocation);
+VALUE ddtrace_location_base_label(const rb_callable_method_entry_t *cme, const rb_iseq_t *iseq, bool allow_allocation);
 native_function_pointer ddtrace_cme_cfunc_func(const rb_callable_method_entry_t *cme);
 const char *ddtrace_cme_original_method_name(const rb_callable_method_entry_t *cme);
 

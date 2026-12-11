@@ -22,6 +22,7 @@ sample_state sample_state_for_frame(const rb_iseq_t *iseq, native_function_point
 #define MIN_FRAMES_LIMIT_AS_STRING "400"
 #define MAX_FRAMES_LIMIT            600
 #define MAX_FRAMES_LIMIT_AS_STRING "600"
+_Static_assert(MAX_FRAMES_LIMIT <= UINT16_MAX, "Maximum frame count must fit in uint16_t");
 
 // Longest qualified frame name we keep per frame in `sampling_buffer`. Longer names are still reported, they just get
 // composed again on every sample; this bounds the per-thread memory the cache costs (max_frames * this).

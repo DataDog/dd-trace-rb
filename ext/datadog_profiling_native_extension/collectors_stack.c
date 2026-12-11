@@ -35,7 +35,7 @@ static void set_file_info_for_cfunc(
 );
 static void add_truncated_frames_placeholder(ddog_prof_Location *locations);
 static void record_placeholder_stack_in_native_code(VALUE recorder_instance, sample_values values, sample_labels labels);
-static void maybe_trim_template_random_ids(ddog_CharSlice *frame_name, ddog_CharSlice filename, char *scratch_name);
+static ddog_CharSlice maybe_trim_template_random_ids(const ddog_CharSlice frame_name, ddog_CharSlice filename, char *scratch_name);
 static void initialize_sample_state_methods(void);
 
 static struct {
@@ -266,7 +266,8 @@ static VALUE native_sample_ensure(VALUE args) {
 
 // The method name on its own, without any class/module name
 static inline ddog_CharSlice unqualified_name(const rb_callable_method_entry_t *cme, const rb_iseq_t *iseq) {
-  VALUE name = ddtrace_location_base_label(cme, iseq);
+  // Pass in allow_allocation: false since we never want to allow allocations during sampling.
+  VALUE name = ddtrace_location_base_label(cme, iseq, false);
   return (name == Qfalse) ? DDOG_CHARSLICE_C("") : char_slice_from_ruby_string(name);
 }
 
@@ -432,7 +433,8 @@ void sample_thread(
     if (name_is_cached) {
       frame_name = (ddog_CharSlice) {.ptr = cached_name, .len = frame->cached_name_len};
     } else if (show_classes) {
-      ssize_t written = ddtrace_location_label(cme, iseq, qualified_name_buf, qualified_name_buf_size);
+      // Pass in allow_allocation: false since we never want to allow allocations during sampling.
+      ssize_t written = ddtrace_location_label(cme, iseq, qualified_name_buf, qualified_name_buf_size, false);
       if (written > 0) {
         frame_name = (ddog_CharSlice) {.ptr = qualified_name_buf, .len = (size_t) written};
         scratch_name = qualified_name_buf;
@@ -450,7 +452,7 @@ void sample_thread(
     }
 
     if (!name_is_cached) {
-      maybe_trim_template_random_ids(&frame_name, filename_slice, scratch_name);
+      frame_name = maybe_trim_template_random_ids(frame_name, filename_slice, scratch_name);
 
       // Keep this name for as long as the frame stays in the buffer
       if (cached_name != NULL && scratch_name != NULL && frame_name.len <= MAX_CACHED_FRAME_NAME) {
@@ -534,51 +536,53 @@ static void set_file_info_for_cfunc(
 // The ids end `frame_name`, or sit right before DDTRACE_BLOCK_SUFFIX
 // ("Foo#_app_views_articles_index_html_erb__123_456 (block)"); in that case we move the suffix left over the ids.
 // That write needs a name we composed ourselves, which is what `scratch_name` tells us.
-static void maybe_trim_template_random_ids(
-  ddog_CharSlice *frame_name,
+static ddog_CharSlice maybe_trim_template_random_ids(
+  const ddog_CharSlice frame_name,
   ddog_CharSlice filename,
   char *scratch_name
 ) {
   // Check filename doesn't end with ".rb"; templates are usually along the lines of .html.erb/.html.haml/...
-  if (filename.len < 3 || string_ends_with(filename.ptr, filename.len, ".rb")) return;
+  if (filename.len < 3 || string_ends_with(filename.ptr, filename.len, ".rb")) return frame_name;
 
-  if (frame_name->len > 1024) return;
-  if (frame_name->len == 0) return;
+  if (frame_name.len > 1024) return frame_name;
+  if (frame_name.len == 0) return frame_name;
 
   static const char block_suffix[] = DDTRACE_BLOCK_SUFFIX;
   size_t block_suffix_len = sizeof(block_suffix) - 1;
 
-  size_t len = frame_name->len;
+  size_t len = frame_name.len;
   bool has_block_suffix =
     scratch_name != NULL &&
     len > block_suffix_len &&
-    string_ends_with(frame_name->ptr, len, block_suffix);
+    string_ends_with(frame_name.ptr, len, block_suffix);
   if (has_block_suffix) len -= block_suffix_len;
 
   int pos = ((int) len) - 1;
 
   // Let's match on something__number_number:
   // Find start of id suffix from the end...
-  if (!ISDIGIT(frame_name->ptr[pos])) return;
+  if (!ISDIGIT(frame_name.ptr[pos])) return frame_name;
 
   // ...now match a bunch of numbers and interspersed underscores
   for (int underscores = 0; pos >= 0 && underscores < 2; pos--) {
-    char c = frame_name->ptr[pos];
+    char c = frame_name.ptr[pos];
     if (c == '_') underscores++;
-    else if (!ISDIGIT(c)) return;
+    else if (!ISDIGIT(c)) return frame_name;
   }
 
   // Make sure there's something left before the underscores (hence the <= instead of <) + match the last underscore
-  if (pos <= 0 || frame_name->ptr[pos] != '_') return;
+  if (pos <= 0 || frame_name.ptr[pos] != '_') return frame_name;
 
   // Does it have the optional third underscore? If so, remove it as well
-  if (pos > 1 && frame_name->ptr[pos-1] == '_') pos--;
+  if (pos > 1 && frame_name.ptr[pos-1] == '_') pos--;
 
   // If we got here, we matched on our pattern. Let's slice the length of the string to exclude it.
-  frame_name->len = (size_t) pos;
+  const size_t prefix_len = (size_t) pos;
   if (has_block_suffix) {
-    memcpy(scratch_name + frame_name->len, block_suffix, block_suffix_len);
-    frame_name->len += block_suffix_len;
+    memcpy(scratch_name + prefix_len, block_suffix, block_suffix_len);
+    return (ddog_CharSlice) {.ptr = scratch_name, .len = prefix_len + block_suffix_len};
+  } else {
+    return (ddog_CharSlice) {.ptr = frame_name.ptr, .len = prefix_len};
   }
 }
 

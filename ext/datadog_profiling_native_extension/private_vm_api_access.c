@@ -16,6 +16,7 @@
 // We can't do anything about warnings in VM headers, so we just use this technique to suppress them.
 // See https://nelkinda.com/blog/suppress-warnings-in-gcc-and-clang/#d11e364 for details.
 #pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wshadow"
 #pragma GCC diagnostic ignored "-Wunused-parameter"
 #pragma GCC diagnostic ignored "-Wattributes"
 #pragma GCC diagnostic ignored "-Wpragmas"
@@ -315,6 +316,18 @@ VALUE thread_name_for(VALUE thread) {
   return thread_struct_from_object(thread)->name;
 }
 
+#ifdef ROOT_FIBER_REQUIRES_SWITCH
+  static VALUE noop_fiber_body(
+    DDTRACE_UNUSED VALUE _yielded_arg,
+    DDTRACE_UNUSED VALUE _callback_arg,
+    DDTRACE_UNUSED int _argc,
+    DDTRACE_UNUSED const VALUE *_argv,
+    DDTRACE_UNUSED VALUE _blockarg
+  ) {
+    return Qnil;
+  }
+#endif
+
 // This test validates the layout of the rb_thread_t structure. Because the fields we check are near the end of
 // the structure, if somehow we can't read the values we set, this probably means we're getting the structure wrong
 // and we should stop immediately (this includes covering the use of `stat_insn_usage` on Ruby <= 3.2).
@@ -326,13 +339,21 @@ static VALUE self_test_thread_struct_in_thread(DDTRACE_UNUSED void *unused) {
   VALUE thread = rb_thread_current();
   rb_thread_t *thread_struct = thread_struct_from_object(thread);
 
-  // Without a root fiber, Ruby includes the VM stack in the thread's reported size. Calling rb_fiber_current()
-  // creates the root fiber, so Ruby accounts for the stack under that fiber instead, leaving it out of thread size.
+  // Check the size of the rb_thread_t struct first, when possible, to avoid out-of-bounds field reads if the runtime
+  // rb_thread_t is smaller than we expect. For a new thread with `th->root_fiber` set + no thread-local keys,
+  // we expect the reported size to be exactly the same as `rb_thread_t`.
+
+  // Ruby's thread_memsize() includes the VM stack if `th->root_fiber` is NULL, and we want to avoid that to compare the sizes.
+  // On Ruby < 4.1, rb_fiber_current() is enough as it sets `th->root_fiber` to the root Fiber.
+  // Since 4.1 (https://github.com/ruby/ruby/commit/eaa83e505f) only a fiber switch sets that field, so we resume a new fiber to set the field.
+  // TODO for 4.1.0: we can remove this whole new Fiber and resume thanks to https://github.com/ruby/ruby/pull/20847.
+  #ifdef ROOT_FIBER_REQUIRES_SWITCH
+    VALUE noop_fiber = rb_fiber_new(noop_fiber_body, Qnil);
+    rb_fiber_resume(noop_fiber, 0, NULL);
+    RB_GC_GUARD(noop_fiber);
+  #endif
   VALUE fiber = rb_fiber_current();
 
-  // Check size first, when possible, to avoid out-of-bounds field reads if Ruby's structure is smaller than we expect.
-  // For a new thread with a root fiber + no thread-local keys, we expect the reported size to be exactly the
-  // same as `rb_thread_t`
   if (RARRAY_LEN(rb_funcall(thread, rb_intern("keys"), 0)) == 0) {
     size_t actual_size = private_vm_api_global.thread_data_type->function.dsize(thread_struct);
     if (actual_size != sizeof(rb_thread_t)) {
@@ -411,9 +432,15 @@ void self_test_thread_struct(void) {
 // Modifications: None
 #define ISEQ_BODY(iseq) ((iseq)->body)
 
+#ifdef NO_ISEQ_HELPERS
+  #define ISEQ_LOCAL(iseq) (ISEQ_BODY(iseq)->local_iseq)
+  #define ISEQ_PARENT(iseq) (ISEQ_BODY(iseq)->parent_iseq)
+  #define iseq_body_iseq_size(body) ((body)->iseq_size)
+#endif
+
 // Ruby's rb_iseq_line_no does no input checking so we do it here just-in-case
 uint32_t safe_rb_iseq_line_no(const rb_iseq_t *iseq, size_t pos) {
-  if (RB_UNLIKELY(iseq == NULL || pos >= ISEQ_BODY(iseq)->iseq_size)) return 0;
+  if (RB_UNLIKELY(iseq == NULL || pos >= iseq_body_iseq_size(ISEQ_BODY(iseq)))) return 0;
 
   // Ruby is a bit weird with line numbers. As of Ruby 4.0, it stores line_no as an int,
   // and eval("__LINE__", binding, "example.rb", -123) gives you -123. But rb_iseq_line_no
@@ -440,12 +467,10 @@ calc_pos(const rb_iseq_t *iseq, const VALUE *pc, uint32_t *lineno, int *node_id)
   VM_ASSERT(iseq);
   VM_ASSERT(ISEQ_BODY(iseq));
   VM_ASSERT(ISEQ_BODY(iseq)->iseq_encoded);
-  VM_ASSERT(ISEQ_BODY(iseq)->iseq_size);
   if (pc == NULL) {
     rb_bug("calc_pos: pc should never be NULL because for ddtrace_rb_profile_frames iseq && !pc is skipped");
   } else {
     ptrdiff_t n = pc - ISEQ_BODY(iseq)->iseq_encoded;
-    VM_ASSERT(n <= ISEQ_BODY(iseq)->iseq_size);
     VM_ASSERT(n >= 0);
 
     // In PROF-11475 we spotted a crash when calling `rb_iseq_line_no` from this method.
@@ -454,10 +479,10 @@ calc_pos(const rb_iseq_t *iseq, const VALUE *pc, uint32_t *lineno, int *node_id)
     //
     // For those problematic Rubies, we observed that when we try to take a sample in the middle of processing the
     // VM `LEAVE` instruction, the value of `n` can violate the documented assumptions above and be
-    // `n > ISEQ_BODY(iseq)->iseq_size)`.
+    // `n > iseq_body_iseq_size(ISEQ_BODY(iseq))`.
     //
     // To work around this and any other potential issues, we validate here that the bytecode position is sane.
-    if (RB_UNLIKELY(n < 0 || n > ISEQ_BODY(iseq)->iseq_size)) {
+    if (RB_UNLIKELY(n < 0 || n > iseq_body_iseq_size(ISEQ_BODY(iseq)))) {
       return 0;
     }
 
@@ -507,7 +532,7 @@ static int profile_frame_bytecode_pos(const rb_iseq_t *iseq, const VALUE *pc) {
   }
 
   ptrdiff_t pos = pc - ISEQ_BODY(iseq)->iseq_encoded;
-  if (pos < 0 || (size_t) pos > ISEQ_BODY(iseq)->iseq_size) return -1;
+  if (pos < 0 || (size_t) pos > iseq_body_iseq_size(ISEQ_BODY(iseq))) return -1;
 
   if (LIKELY(pos)) {
     pos--;
@@ -1090,7 +1115,7 @@ VALUE ddtrace_alloc_free_rb_mod_name(VALUE mod) {
 // Reading the field is what rb_mod_name() does (MRI: classname()), minus the cross-library call, which shows up in
 // profiles as we do this for every frame. See has_permanent_classpath() below for why RCLASS_EXT_PRIME.
 #if defined(RCLASS_EXT_PRIME) // 4.0+
-  VALUE name = RCLASS_EXT_PRIME(mod)->classpath;
+  VALUE name = RCLASSEXT_CLASSPATH(RCLASS_EXT_PRIME(mod));
 #elif defined(HAVE_PERMANENT_CLASSPATH) // 3.3 - 3.4
   VALUE name = RCLASS_EXT(mod)->classpath;
 #elif defined(NO_ALLOC_FREE_MOD_NAME) // 2.6 and older
@@ -1179,7 +1204,7 @@ static ssize_t rb_gen_method_name(VALUE owner, VALUE method_name, char *buf, siz
   }
 }
 
-static ssize_t calculate_iseq_label(VALUE owner, const rb_iseq_t *iseq, char *buf, size_t buf_size) {
+static ssize_t calculate_iseq_label(VALUE owner, const rb_iseq_t *iseq, char *buf, size_t buf_size, bool allow_allocation) {
   #ifdef __clang__
     #pragma clang diagnostic push
     // Let -Wswitch flag new Ruby ISEQ types so we can choose how to label them.
@@ -1204,7 +1229,7 @@ static ssize_t calculate_iseq_label(VALUE owner, const rb_iseq_t *iseq, char *bu
     case ISEQ_TYPE_BLOCK: {
       // CRuby uses "block in Foo#bar" and ""block (N levels) in Foo#bar" in backtraces.
       // We use "Foo#bar (block)" because it's much faster and looks better in the UI.
-      const rb_iseq_t* method_iseq = ISEQ_BODY(iseq)->local_iseq;
+      const rb_iseq_t* method_iseq = ISEQ_LOCAL(iseq);
 
       static const char suffix[] = DDTRACE_BLOCK_SUFFIX;
       size_t suffix_len = sizeof(suffix) - 1;
@@ -1212,9 +1237,9 @@ static ssize_t calculate_iseq_label(VALUE owner, const rb_iseq_t *iseq, char *bu
       // Only use the result if there is enough space for both parts
       if (buf_size < suffix_len) return BUFFER_OUT_OF_SPACE;
       size_t name_capacity = buf_size - suffix_len;
-      ssize_t written = calculate_iseq_label(owner, method_iseq, buf, name_capacity);
+      ssize_t written = calculate_iseq_label(owner, method_iseq, buf, name_capacity, allow_allocation);
       if (written == ONLY_METHOD_NAME) {
-        VALUE method_name = rb_iseq_base_label(method_iseq);
+        VALUE method_name = ddtrace_location_base_label(NULL, iseq, allow_allocation);
         written = RSTRING_LEN(method_name);
         if ((size_t) written > name_capacity) return BUFFER_OUT_OF_SPACE;
         memcpy(buf, RSTRING_PTR(method_name), (size_t) written);
@@ -1229,8 +1254,8 @@ static ssize_t calculate_iseq_label(VALUE owner, const rb_iseq_t *iseq, char *bu
     case ISEQ_TYPE_RESCUE:
     case ISEQ_TYPE_ENSURE:
     case ISEQ_TYPE_EVAL:
-      iseq = ISEQ_BODY(iseq)->parent_iseq;
-      return calculate_iseq_label(owner, iseq, buf, buf_size);
+      iseq = ISEQ_PARENT(iseq);
+      return calculate_iseq_label(owner, iseq, buf, buf_size, allow_allocation);
   }
   #ifdef __clang__
     #pragma clang diagnostic pop
@@ -1241,7 +1266,7 @@ static ssize_t calculate_iseq_label(VALUE owner, const rb_iseq_t *iseq, char *bu
 }
 
 // MRI: location_label()
-ssize_t ddtrace_location_label(const rb_callable_method_entry_t *cme, const rb_iseq_t *iseq, char *buf, size_t buf_size) {
+ssize_t ddtrace_location_label(const rb_callable_method_entry_t *cme, const rb_iseq_t *iseq, char *buf, size_t buf_size, bool allow_allocation) {
   // The upstream `location_label` uses `location_cfunc_p` instead of testing `iseq == NULL`, which checks cme->def->type.
   // Between capturing the stack and naming its frames, a refinement can replace cme->def
   // with a VM_METHOD_TYPE_REFINED definition. The captured frame is still a C frame with
@@ -1259,22 +1284,29 @@ ssize_t ddtrace_location_label(const rb_callable_method_entry_t *cme, const rb_i
     return rb_gen_method_name(cme->owner, method_name, buf, buf_size);
   } else {
     VALUE owner = cme ? cme->owner : Qnil;
-    return calculate_iseq_label(owner, iseq, buf, buf_size);
+    return calculate_iseq_label(owner, iseq, buf, buf_size, allow_allocation);
   }
 }
 
 // Returns a String or Qfalse (like rb_id2str())
-VALUE ddtrace_location_base_label(const rb_callable_method_entry_t *cme, const rb_iseq_t *iseq) {
+VALUE ddtrace_location_base_label(const rb_callable_method_entry_t *cme, const rb_iseq_t *iseq, bool allow_allocation) {
   // We test `iseq == NULL` and not `location_cfunc_p` for the same reason as `ddtrace_location_label` above
   if (iseq == NULL) {
     return rb_id2str(cme->def->original_id);
   } else {
-    return rb_iseq_base_label(iseq);
+    return allow_allocation ? rb_iseq_base_label(iseq) : ddtrace_alloc_free_rb_iseq_base_label(iseq);
   }
 }
 
 // Always returns a String
-VALUE ddtrace_iseq_base_label(const rb_iseq_t *iseq) {
+VALUE ddtrace_alloc_free_rb_iseq_base_label(const rb_iseq_t *iseq) {
+  #ifndef NO_ISEQ_HELPERS
+    // If GC collected the block's local root, local_iseq points to rb_iseq_freed_root.
+    // Asking it for its own label ("<top (freed)>") avoids allocating a Ruby string to
+    // recover the block's original scope (https://github.com/ruby/ruby/pull/20748).
+    const rb_iseq_t *local_iseq = ISEQ_LOCAL(iseq);
+    if (local_iseq != NULL) iseq = local_iseq;
+  #endif
   return rb_iseq_base_label(iseq);
 }
 

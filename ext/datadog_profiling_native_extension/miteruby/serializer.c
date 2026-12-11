@@ -901,11 +901,11 @@ static miteruby_serializer_exit_reason_t prepare_serialize_with_gvl(
   for (size_t i = 0; i < interned_functions->count; i++) {
     miteruby_function_t function = interned_functions->entries[i];
     // Upcall into Ruby: Class names, method names, method metadata
-    ssize_t written = ddtrace_location_label(function.cme, function.iseq, qualified_name, sizeof(qualified_name));
+    ssize_t written = ddtrace_location_label(function.cme, function.iseq, qualified_name, sizeof(qualified_name), true);
     if (written > 0) {
       RETURN_IF_ERROR(emit_string_table_entry(stream, qualified_name, (size_t) written));
     } else {
-      VALUE name = ddtrace_location_base_label(function.cme, function.iseq);
+      VALUE name = ddtrace_location_base_label(function.cme, function.iseq, true);
       RETURN_IF_ERROR(name == Qfalse
         ? emit_string_table_entry(stream, "", 0)
         : emit_ruby_string_table_entry(stream, name));

@@ -9,6 +9,8 @@ gem 'benchmark-memory', '< 0.2' # V0.2 only works with 2.5+
 gem 'bigdecimal'
 gem 'climate_control', '~> 1.2.0'
 gem 'concurrent-ruby'
+# Ruby 4.1 previews bundle ERB 6.1.0, which is unpublished, so Bundler can't fetch it to generate its checksum.
+gem 'erb', '< 6.1'
 gem 'fiddle' # Required for Ruby 3.5+ where fiddle is no longer a default gem
 # Optional extensions
 # TODO: Move this to Appraisals?
@@ -21,6 +23,8 @@ gem 'zstd-ruby'
 #       Since most of our customers won't have BUNDLE_FORCE_RUBY_PLATFORM=true, it's not something we want to add
 #       to our CI, so we just shortcut and exclude specific versions that were affecting our CI.
 gem 'google-protobuf', ['~> 3.0', '!= 3.7.0', '!= 3.7.1']
+# Que, ActiveSupport, and presto-client still use options removed in JSON 3.
+gem 'json', '< 3'
 gem 'json-schema', '~> 6.2'
 gem 'memory_profiler', '~> 0.9'
 gem 'mutex_m'
@@ -34,6 +38,7 @@ gem 'rspec-collection_matchers', '~> 1.1'
 gem 'rspec-wait', '~> 0'
 gem 'rspec_junit_formatter', '>= 0.5.1'
 gem 'simplecov', '~> 0.22.0'
+gem 'tsort'
 gem 'warning', '~> 1' # NOTE: Used in spec_helper.rb
 gem 'webmock', '>= 3.10.0'
 gem 'webrick', '>= 1.8.2'

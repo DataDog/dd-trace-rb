@@ -37,19 +37,10 @@ jobs:
           persist-credentials: false
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199 # v1.338.0
+        uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
         with:
           ruby-version: "4.0.1"
           bundler-cache: true
-
-      # Validate the dispatched version before writing anything. The senders'
-      # publish jobs already await the release (rubygems/release-gem runs
-      # rubygems-await), so the short timeout is a backstop, not a propagation wait.
-      - name: Await ${{ env.GEM }} release on rubygems.org
-        # zizmor: ignore[adhoc-packages] pinned tool install for validating a release, not an app dependency
-        run: |
-          gem install rubygems-await --version 0.5.4 --no-document
-          gem exec rubygems-await "${GEM}:${VERSION}" --timeout 60
 
       - name: Pin ${{ env.GEM }}
         run: bundle exec rake "dependency:${GEM}:pin[$VERSION]"

@@ -301,6 +301,20 @@
         "default": null
       }
     ],
+    "DD_DOGSTATSD_SOCKET": [
+      {
+        "version": "A",
+        "type": "string",
+        "default": null
+      }
+    ],
+    "DD_DOGSTATSD_URL": [
+      {
+        "version": "A",
+        "type": "string",
+        "default": "http://localhost:8125"
+      }
+    ],
     "DD_DYNAMIC_INSTRUMENTATION_CAPTURE_TIMEOUT_MS": [
       {
         "version": "C",
@@ -807,6 +821,13 @@
         "version": "A",
         "type": "decimal",
         "default": "1.0"
+      }
+    ],
+    "DD_RUNTIME_METRICS_CLASS_COUNT_ENABLED": [
+      {
+        "version": "A",
+        "type": "boolean",
+        "default": "false"
       }
     ],
     "DD_RUNTIME_METRICS_ENABLED": [
