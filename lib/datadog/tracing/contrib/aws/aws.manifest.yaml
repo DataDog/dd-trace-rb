@@ -1,0 +1,25 @@
+_v: 1
+name: aws
+display_name: AWS SDK for Ruby
+description: Instruments AWS SDK for Ruby service calls and, when Data Streams Monitoring is enabled, SQS and SNS message
+  publishing and SQS receipt.
+packages:
+- name: aws-sdk
+- name: aws-sdk-core
+- name: aws-sdk-dynamodb
+- name: aws-sdk-eventbridge
+- name: aws-sdk-kinesis
+- name: aws-sdk-lambda
+- name: aws-sdk-s3
+- name: aws-sdk-sns
+- name: aws-sdk-sqs
+- name: aws-sdk-states
+category:
+- cloud_provider.client
+- messaging.consumer
+- messaging.producer
+systems:
+- aws
+- aws.sns
+- aws.sqs
+creation_date: '2017-08-24'
