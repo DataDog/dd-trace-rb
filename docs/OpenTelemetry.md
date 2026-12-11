@@ -108,8 +108,8 @@
 - `OTEL_EXPORTER_OTLP_LOGS_PROTOCOL` - Protocol: `http/protobuf` (default); `grpc` and `http/json` are not yet supported.
 - `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` - Custom endpoint (defaults to the Datadog agent otlp endpoint)
 
-> [!WARNING]
-> When OpenTelemetry logs export is enabled, Datadog log injection is disabled to avoid duplicate trace correlation fields.
+> [!NOTE]
+> Datadog log injection (`DD_LOGS_INJECTION`) stays enabled when OpenTelemetry logs export is enabled, so supported loggers (Rails, Lograge, SemanticLogger, ActiveJob) keep `dd.trace_id` and `dd.span_id` in their own output. Exported OpenTelemetry log records carry trace context in their own `trace_id` and `span_id` fields. If a bridge such as the SemanticLogger OpenTelemetry appender forwards an injected logger to OpenTelemetry, the `dd`, `dd.trace_id`, `dd.span_id`, `dd.env`, `dd.service` and `dd.version` attributes are removed from the exported record.
 
 ## Limitations
 
