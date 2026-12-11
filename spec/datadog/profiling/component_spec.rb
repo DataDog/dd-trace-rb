@@ -626,9 +626,10 @@ RSpec.describe Datadog::Profiling::Component do
         end
       end
 
-      it "initializes the exporter with a code provenance collector" do
+      it "initializes the exporter with a code provenance collector that has already recorded loaded gems" do
         expect(Datadog::Profiling::Exporter).to receive(:new) do |code_provenance_collector:, **_|
-          expect(code_provenance_collector).to be_a_kind_of(Datadog::Profiling::Collectors::CodeProvenance)
+          libraries = JSON.parse(code_provenance_collector.generate_json).fetch("v1")
+          expect(libraries).to include(a_hash_including("name" => "rspec-core"))
         end
 
         build_profiler_component

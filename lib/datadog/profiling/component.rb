@@ -123,7 +123,7 @@ module Datadog
       private_class_method def self.build_profiler_exporter(settings, worker, internal_metadata:)
         info_collector = Profiling::Collectors::Info.new(settings)
         code_provenance_collector =
-          (Profiling::Collectors::CodeProvenance.new if settings.profiling.advanced.code_provenance_enabled)
+          (Profiling::Collectors::CodeProvenance.new.refresh if settings.profiling.advanced.code_provenance_enabled)
 
         Profiling::Exporter.new(
           worker: worker,
