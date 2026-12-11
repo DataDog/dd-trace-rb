@@ -1,5 +1,6 @@
 #include "collectors_discrete_dynamic_sampler.h"
 
+#include <inttypes.h>
 #include <ruby.h>
 #include "helpers.h"
 #include "time_helpers.h"
@@ -260,9 +261,7 @@ void discrete_dynamic_sampler_readjust(discrete_dynamic_sampler *sampler, long n
   //       are so big they don't fit into the sampling_interval. In both cases lets just disable sampling until next readjustment
   //       by setting interval to 0.
   double sampling_interval = sampler->sampling_probability == 0 ? 0 : ceil(1.0 / sampler->sampling_probability);
-  // NOTE: We use UINT32_MAX instead of ULONG_MAX here to avoid clang warnings; in practice, we shouldn't ever hit
-  // such high sampling intervals.
-  sampler->sampling_interval = sampling_interval > UINT32_MAX ? 0 : (unsigned long) sampling_interval;
+  sampler->sampling_interval = sampling_interval <= UINT32_MAX ? (uint32_t) sampling_interval : 0;
 
   #ifdef DD_DEBUG
     double allocs_in_60s = sampler->events_per_ns * 1e9 * 60;
@@ -286,7 +285,7 @@ void discrete_dynamic_sampler_readjust(discrete_dynamic_sampler *sampler, long n
     fprintf(stderr, "events_per_sec=%f\n", sampler->events_per_ns * 1e9);
     fprintf(stderr, "sampling_time=%ld\n", sampler->sampling_time_ns);
     fprintf(stderr, "avg_sampling_overhead=%f\n", avg_sampling_overhead * 100);
-    fprintf(stderr, "sampling_interval=%zu\n", sampler->sampling_interval);
+    fprintf(stderr, "sampling_interval=%" PRIu32 "\n", sampler->sampling_interval);
     fprintf(stderr, "sampling_probability=%f\n", sampler->sampling_probability * 100);
     fprintf(stderr, "\n");
     fprintf(stderr, "expected allocs in 60s=%f\n", allocs_in_60s);
