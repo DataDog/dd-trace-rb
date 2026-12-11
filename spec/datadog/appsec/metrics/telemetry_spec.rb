@@ -215,8 +215,8 @@ RSpec.describe Datadog::AppSec::Metrics::Telemetry do
       )
 
       described_class.report_rasp_error(
+        "ssrf",
         Datadog::AppSec::SecurityEngine::Result::Error.new(error_code: -127, duration_ext_ns: 0, input_truncated: false),
-        type: "ssrf",
         ruleset_version: "1.2.3",
         phase: "request",
       )
@@ -226,11 +226,11 @@ RSpec.describe Datadog::AppSec::Metrics::Telemetry do
       expect(telemetry).not_to receive(:inc)
 
       described_class.report_rasp_error(
+        "ssrf",
         Datadog::AppSec::SecurityEngine::Result::Ok.new(
           events: [], actions: {}, attributes: {}, keep: false, timeout: false,
           duration_ns: 0, duration_ext_ns: 0, input_truncated: false,
         ),
-        type: "ssrf",
         ruleset_version: "1.2.3",
       )
     end

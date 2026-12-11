@@ -46,7 +46,7 @@ module Datadog
           )
         end
 
-        def self.report_rasp_error(result, type:, ruleset_version:, phase: nil)
+        def self.report_rasp_error(type, result, ruleset_version:, phase: nil)
           return unless result.is_a?(SecurityEngine::Result::Error)
 
           tags = {
