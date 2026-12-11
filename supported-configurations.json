@@ -474,6 +474,13 @@
         "default": "false"
       }
     ],
+    "DD_EXPERIMENTAL_NATIVE_TELEMETRY_WORKER": [
+      {
+        "version": "A",
+        "type": "boolean",
+        "default": "false"
+      }
+    ],
     "DD_EXPERIMENTAL_NATIVE_TRANSPORT_ENABLED": [
       {
         "version": "B",
