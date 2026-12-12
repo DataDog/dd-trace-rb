@@ -227,7 +227,8 @@ RSpec.describe Datadog::OpenFeature::Activation do
 
         expect(debug_messages).to include(
           'Feature Flags: registered Remote Configuration source (sdk_env="production"); ' \
-            "polling starts with the first request through Datadog's Rack middleware",
+            "polling starts on the first request through Datadog's Rack middleware " \
+            "or when a reconfiguration replaces a started worker",
         )
       end
 
@@ -236,7 +237,8 @@ RSpec.describe Datadog::OpenFeature::Activation do
 
         expect(debug_messages).to include(
           "Feature Flags: registered Remote Configuration source (sdk_env is unset); " \
-            "polling starts with the first request through Datadog's Rack middleware",
+            "polling starts on the first request through Datadog's Rack middleware " \
+            "or when a reconfiguration replaces a started worker",
         )
       end
 

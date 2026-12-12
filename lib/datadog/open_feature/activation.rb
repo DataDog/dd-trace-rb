@@ -12,7 +12,8 @@ module Datadog
     # Owns Feature Flags delivery: Remote Configuration registration and agentless polling.
     #
     # It never starts Remote Configuration polling: that worker is shared by every product, so the core starts it,
-    # on the first request through Rack or when a reconfiguration replaces a started one.
+    # on the first request through Datadog's Rack middleware or when a reconfiguration replaces a started worker.
+    # A process that serves no such request, such as a job worker, never polls Remote Configuration.
     class Activation
       attr_reader :component, :failure
 
@@ -122,7 +123,7 @@ module Datadog
           return unless @providers.empty?
           if @delivery_source == Configuration::Source::REMOTE_CONFIG && @delivery_started
             # Remote Configuration is process-scoped and may already hold configuration needed by the next provider.
-            @logger.debug { "Feature Flags: provider detached; process-scoped Remote Configuration remains active" }
+            @logger.debug { "Feature Flags: provider detached; process-scoped Remote Configuration stays registered" }
             [nil, nil]
           else
             previous_source = @configuration_source
@@ -348,8 +349,8 @@ module Datadog
         )
         @logger.debug do
           sdk_env = @settings.env ? "sdk_env=#{@settings.env.inspect}" : "sdk_env is unset"
-          "Feature Flags: registered Remote Configuration source (#{sdk_env}); " \
-            "polling starts with the first request through Datadog's Rack middleware"
+          "Feature Flags: registered Remote Configuration source (#{sdk_env}); polling starts on the first " \
+            "request through Datadog's Rack middleware or when a reconfiguration replaces a started worker"
         end
         true
       end
