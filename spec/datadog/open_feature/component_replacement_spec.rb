@@ -100,6 +100,44 @@ RSpec.describe "Feature Flags agentless delivery across Datadog.configure", webm
     end
   end
 
+  context "after the engine rejects a later payload" do
+    def flag_configuration(created_at, value)
+      flags = %({"id":"1","createdAt":"#{created_at}","format":"SERVER","environment":{"name":"test"},) +
+        %("flags":{"f":{"key":"f","enabled":true,"variationType":"STRING",) +
+        %("variations":{"a":{"key":"a","value":"#{value}"}},) +
+        %("allocations":[{"key":"al","rules":[],"splits":[{"variationKey":"a","shards":[]}],"doLog":false}]}}})
+      %({"data":{"type":"universal-flag-configuration","id":"1","attributes":#{flags}}})
+    end
+
+    def evaluate
+      configuration.provider.fetch_string_value(flag_key: "f", default_value: "default", evaluation_context: nil).value
+    end
+
+    before do
+      responses = Queue.new
+      responses << {status: 200, body: flag_configuration("2024-04-17T19:40:53.716Z", "accepted"), headers: {"ETag" => "v1"}}
+      responses << {status: 200, body: flag_configuration("not-a-date", "rejected"), headers: {"ETag" => "v2"}}
+      stub_request(:get, %r{\Ahttp://ffe\.test/config}).to_return do |request|
+        requests << request
+        responses.empty? ? {status: 304} : responses.pop
+      end
+      configure
+      configuration.set_provider_and_wait(Datadog::OpenFeature::Provider.new)
+      next_request
+      Datadog.send(:components).send(:open_feature_activation).instance_variable_get(:@configuration_source).send(:poll)
+      next_request
+      drain(events)
+    end
+
+    it "keeps serving the accepted configuration and revalidates its ETag" do
+      configure
+
+      expect(evaluate).to eq("accepted")
+      expect(drain(events)).to eq([])
+      expect(next_request.headers["If-None-Match"]).to eq("v1")
+    end
+  end
+
   it "reports READY to a provider still initializing when its component is replaced" do
     release = Queue.new
     stub_request(:get, %r{\Ahttp://ffe\.test/config}).to_return(
@@ -121,13 +159,13 @@ RSpec.describe "Feature Flags agentless delivery across Datadog.configure", webm
     next_request
     release << true
     release << true
-    replacement.join(5)
-    initialization.join(5)
-
+    expect(replacement.join(5)).not_to be_nil
+    expect(initialization.join(5)).not_to be_nil
     expect(initialization.value).not_to be_a(Exception)
     expect(drain(events)).to eq([:ready])
   ensure
     3.times { release << true }
+    replacement&.join(5)
     initialization&.join(5)
   end
 end

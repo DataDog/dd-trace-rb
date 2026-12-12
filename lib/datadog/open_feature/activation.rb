@@ -269,8 +269,9 @@ module Datadog
           @settings,
           endpoint: selected_endpoint || endpoint,
           apply: ->(configuration) {
-            @mutex.synchronize { @applied_configuration = configuration }
             component.reconfigure!(configuration)
+            # Recorded only once accepted: a rejected payload leaves the ETag on the previous configuration.
+            @mutex.synchronize { @applied_configuration = configuration }
           },
           logger: @logger,
           flag_selection_reporter: @flag_selection_reporter,
@@ -374,8 +375,13 @@ module Datadog
           return
         end
 
+        begin
+          component.reconfigure!(handover[:configuration], notify: false)
+        rescue EvaluationEngine::ReconfigurationError
+          report_configuration_lost(handover)
+          return
+        end
         @applied_configuration = handover[:configuration]
-        component.reconfigure!(handover[:configuration], notify: false)
         configuration_source.resume(handover[:etag])
         @logger.debug { "Feature Flags: resumed agentless configuration from the replaced component" }
       end
