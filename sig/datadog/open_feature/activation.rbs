@@ -1,6 +1,8 @@
 module Datadog
   module OpenFeature
     class Activation
+      type handover = {uri: String, configuration: String, etag: String?, providers: Array[Provider]}
+
       @settings: Core::Configuration::Settings
 
       @agent_settings: Core::Configuration::AgentSettings
@@ -24,6 +26,12 @@ module Datadog
       @delivery_source: String?
 
       @remote_receivers: Array[Core::Remote::Dispatcher::Receiver]?
+
+      @agentless_uri: String?
+
+      @applied_configuration: String?
+
+      @handover: handover?
 
       @failure: String?
 
@@ -53,6 +61,8 @@ module Datadog
 
       def startup!: () -> void
 
+      def resume_from: (handover handover) -> void
+
       def start!: () -> Component?
 
       def activated?: () -> bool
@@ -63,7 +73,7 @@ module Datadog
 
       def deactivate: (Provider provider) -> void
 
-      def shutdown!: () -> void
+      def shutdown!: (?Activation? replacement) -> void
 
       private
 
@@ -84,6 +94,14 @@ module Datadog
       def report_flag_selection_not_sent: (Configuration::FlagSelection flag_selection) -> void
 
       def dropped_reason: (Configuration::FlagSelection flag_selection) -> String
+
+      def agentless_handover: (Agentless::ConfigurationSource? configuration_source) -> handover?
+
+      def resume_agentless: (Component component, Agentless::ConfigurationSource configuration_source) -> void
+
+      def report_unused_handover: () -> void
+
+      def report_configuration_lost: (handover handover) -> void
 
       def start_remote_configuration: () -> bool
 

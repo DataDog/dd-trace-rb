@@ -366,7 +366,7 @@ module Datadog
           symbol_database&.shutdown!
 
           begin
-            @open_feature_activation.shutdown!
+            @open_feature_activation.shutdown!(replacement&.send(:open_feature_activation))
           rescue => e
             # Feature Flags is optional and must never interrupt library shutdown.
             description = "Feature Flags delivery failed to shut down"

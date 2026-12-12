@@ -8,6 +8,8 @@ module Datadog
 
     def self.activate_provider: (Provider provider) -> [Component?, String?]
 
+    def self.reactivate_provider: (Provider provider) -> Component?
+
     def self.deactivate_provider: (Provider provider) -> void
 
     def self.reattach: (Activation activation) -> void

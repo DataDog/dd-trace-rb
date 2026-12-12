@@ -1,0 +1,171 @@
+# frozen_string_literal: true
+
+require "spec_helper"
+require "timeout"
+require "datadog/open_feature"
+require "datadog/open_feature/provider"
+
+# Rails calls Datadog.configure in an initializer and again after initialization, with a provider set in between.
+RSpec.describe "Feature Flags agentless delivery across Datadog.configure", webmock: true do
+  let(:flags) do
+    '{"id":"1","createdAt":"2024-04-17T19:40:53.716Z","format":"SERVER",' \
+      '"environment":{"name":"test"},"flags":{}}'
+  end
+  let(:agentless_body) { %({"data":{"type":"universal-flag-configuration","id":"1","attributes":#{flags}}}) }
+  let(:configuration) { ::OpenFeature::SDK::Configuration.new }
+  let(:events) { Queue.new }
+  let(:requests) { Queue.new }
+  let(:base_url) { "http://ffe.test/config" }
+
+  def configure(base_url: self.base_url)
+    Datadog.configure do |c|
+      c.feature_flags.configuration_source = "agentless"
+      c.feature_flags.initialization_timeout_ms = 10_000
+      c.feature_flags.agentless.base_url = base_url
+      c.feature_flags.agentless.poll_interval_seconds = 600
+      c.open_feature.evaluation_counts_enabled = false
+      c.remote.enabled = false
+      c.telemetry.enabled = false
+      c.env = "test"
+    end
+  end
+
+  def drain(queue)
+    items = []
+    items << queue.pop until queue.empty?
+    items
+  end
+
+  def stub_configuration(url = %r{\Ahttp://ffe\d?\.test/config})
+    stub_request(:get, url).to_return do |request|
+      requests << request
+      if request.headers["If-None-Match"] == "v1"
+        {status: 304}
+      else
+        {status: 200, body: agentless_body, headers: {"ETag" => "v1"}}
+      end
+    end
+  end
+
+  def next_request
+    Timeout.timeout(5) { requests.pop }
+  end
+
+  before do
+    configuration.add_handler(::OpenFeature::SDK::ProviderEvent::PROVIDER_READY, ->(_) { events << :ready })
+    configuration.add_handler(::OpenFeature::SDK::ProviderEvent::PROVIDER_ERROR, ->(_) { events << :error })
+    configuration.add_handler(::OpenFeature::SDK::ProviderEvent::PROVIDER_STALE, ->(_) { events << :stale })
+  end
+
+  after do
+    configuration.send(:reset)
+    Datadog.shutdown!
+    Datadog.configuration.reset!
+    Datadog::OpenFeature.instance_variable_set(:@adopted_providers, nil)
+  end
+
+  context "with a READY provider" do
+    before do
+      stub_configuration
+      configure
+      configuration.set_provider_and_wait(Datadog::OpenFeature::Provider.new)
+      next_request
+      drain(events)
+    end
+
+    it "keeps the provider READY without a state event" do
+      configure
+
+      expect(drain(events)).to eq([])
+      expect(Datadog.send(:components).open_feature.configuration_received?).to be(true)
+    end
+
+    it "revalidates with the replaced source's ETag" do
+      configure
+
+      expect(next_request.headers["If-None-Match"]).to eq("v1")
+    end
+
+    it "reports configuration lost when the replacement requests other configuration" do
+      configure(base_url: "http://ffe2.test/config")
+
+      expect(next_request.headers).not_to include("If-None-Match")
+      expect(Timeout.timeout(5) { [events.pop, events.pop] }).to eq([:stale, :ready])
+    end
+
+    it "reports configuration lost on Datadog.shutdown!" do
+      Datadog.shutdown!
+
+      expect(drain(events)).to eq([:stale])
+    end
+  end
+
+  context "after the engine rejects a later payload" do
+    def flag_configuration(created_at, value)
+      flags = %({"id":"1","createdAt":"#{created_at}","format":"SERVER","environment":{"name":"test"},) +
+        %("flags":{"f":{"key":"f","enabled":true,"variationType":"STRING",) +
+        %("variations":{"a":{"key":"a","value":"#{value}"}},) +
+        %("allocations":[{"key":"al","rules":[],"splits":[{"variationKey":"a","shards":[]}],"doLog":false}]}}})
+      %({"data":{"type":"universal-flag-configuration","id":"1","attributes":#{flags}}})
+    end
+
+    def evaluate
+      configuration.provider.fetch_string_value(flag_key: "f", default_value: "default", evaluation_context: nil).value
+    end
+
+    before do
+      responses = Queue.new
+      responses << {status: 200, body: flag_configuration("2024-04-17T19:40:53.716Z", "accepted"), headers: {"ETag" => "v1"}}
+      responses << {status: 200, body: flag_configuration("not-a-date", "rejected"), headers: {"ETag" => "v2"}}
+      stub_request(:get, %r{\Ahttp://ffe\.test/config}).to_return do |request|
+        requests << request
+        responses.empty? ? {status: 304} : responses.pop
+      end
+      configure
+      configuration.set_provider_and_wait(Datadog::OpenFeature::Provider.new)
+      next_request
+      Datadog.send(:components).send(:open_feature_activation).instance_variable_get(:@configuration_source).send(:poll)
+      next_request
+      drain(events)
+    end
+
+    it "keeps serving the accepted configuration and revalidates its ETag" do
+      configure
+
+      expect(evaluate).to eq("accepted")
+      expect(drain(events)).to eq([])
+      expect(next_request.headers["If-None-Match"]).to eq("v1")
+    end
+  end
+
+  it "reports READY to a provider still initializing when its component is replaced" do
+    release = Queue.new
+    stub_request(:get, %r{\Ahttp://ffe\.test/config}).to_return(
+      lambda do |request|
+        requests << request
+        release.pop
+        {status: 200, body: agentless_body, headers: {"ETag" => "v1"}}
+      end,
+    )
+    configure
+    initialization = Thread.new do
+      configuration.set_provider_and_wait(Datadog::OpenFeature::Provider.new)
+    rescue => e
+      e
+    end
+    next_request
+
+    replacement = Thread.new { configure }
+    next_request
+    release << true
+    release << true
+    expect(replacement.join(5)).not_to be_nil
+    expect(initialization.join(5)).not_to be_nil
+    expect(initialization.value).not_to be_a(Exception)
+    expect(drain(events)).to eq([:ready])
+  ensure
+    3.times { release << true }
+    replacement&.join(5)
+    initialization&.join(5)
+  end
+end

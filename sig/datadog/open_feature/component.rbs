@@ -82,7 +82,7 @@ module Datadog
 
       def shutdown!: () -> void
 
-      def reconfigure!: (String? configuration) -> void
+      def reconfigure!: (String? configuration, ?notify: bool) -> void
 
       def exposure_logging_hook: () -> Hooks::ExposureLoggingHook?
 
