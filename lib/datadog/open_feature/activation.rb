@@ -9,7 +9,11 @@ require_relative "remote"
 
 module Datadog
   module OpenFeature
-    # Owns eager Remote Configuration and lazy agentless delivery activation.
+    # Owns Feature Flags delivery: Remote Configuration registration and agentless polling.
+    #
+    # It never starts Remote Configuration polling: that worker is shared by every product, so the core starts it,
+    # on the first request through Datadog's Rack middleware or when a reconfiguration replaces a started worker.
+    # A process that serves no such request, such as a job worker, never polls Remote Configuration.
     class Activation
       attr_reader :component, :failure
 
@@ -96,7 +100,7 @@ module Datadog
           if @shutdown || !@delivery_started
             [nil, nil]
           elsif @delivery_source == Configuration::Source::REMOTE_CONFIG
-            [@remote, nil]
+            [nil, nil]
           else
             [@configuration_source, (@claimed_flag_selection if @flag_selection_dropped)]
           end
@@ -119,7 +123,7 @@ module Datadog
           return unless @providers.empty?
           if @delivery_source == Configuration::Source::REMOTE_CONFIG && @delivery_started
             # Remote Configuration is process-scoped and may already hold configuration needed by the next provider.
-            @logger.debug { "Feature Flags: provider detached; process-scoped Remote Configuration remains active" }
+            @logger.debug { "Feature Flags: provider detached; process-scoped Remote Configuration stays registered" }
             [nil, nil]
           else
             previous_source = @configuration_source
@@ -221,7 +225,7 @@ module Datadog
         when Configuration::Source::AGENTLESS
           start_agentless(flag_selection)
         when Configuration::Source::REMOTE_CONFIG
-          start_remote_configuration
+          register_remote_configuration
         else
           @failure = "Feature Flags configuration source is unavailable"
           false
@@ -322,7 +326,7 @@ module Datadog
         flag_selection.drop_reason || Configuration::FlagSelection::TOO_MANY_VALUES
       end
 
-      def start_remote_configuration
+      def register_remote_configuration
         remote = @remote
         unless remote
           @failure = "Feature Flags Remote Configuration is unavailable"
@@ -343,10 +347,10 @@ module Datadog
           products: Remote.products,
           receivers: receivers,
         )
-        remote.start
         @logger.debug do
           sdk_env = @settings.env ? "sdk_env=#{@settings.env.inspect}" : "sdk_env is unset"
-          "Feature Flags: started Remote Configuration source (#{sdk_env}) using Datadog Agent"
+          "Feature Flags: registered Remote Configuration source (#{sdk_env}); polling starts on the first " \
+            "request through Datadog's Rack middleware or when a reconfiguration replaces a started worker"
         end
         true
       end

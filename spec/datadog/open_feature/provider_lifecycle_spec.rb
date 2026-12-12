@@ -178,14 +178,14 @@ RSpec.describe Datadog::OpenFeature::Provider, "configuration delivery lifecycle
   end
 
   it "recovers after another provider retries a failed activation and preserves the original exception" do
-    error = IOError.new("Remote Configuration startup failed")
-    allow(remote).to receive(:start).and_raise(error)
+    error = IOError.new("Remote Configuration registration failed")
+    allow(remote).to receive(:register).and_raise(error)
 
     expect { configuration.set_provider_and_wait(provider) }
       .to raise_error(::OpenFeature::SDK::ProviderInitializationError) { |failure| expect(failure.original_error).to be(error) }
     expect(configuration.send(:provider_state, provider)).to eq(::OpenFeature::SDK::ProviderState::ERROR)
 
-    allow(remote).to receive(:start).and_return(nil)
+    allow(remote).to receive(:register).and_return(nil)
     second_provider = described_class.new
     recovered_component = activation.activate(second_provider)
     recovered_component.reconfigure!(flags)
@@ -208,20 +208,19 @@ RSpec.describe Datadog::OpenFeature::Provider, "configuration delivery lifecycle
 
     after { remote.shutdown! }
 
-    it "restarts polling in a child without requiring a request" do
+    it "leaves polling to the core in the parent and in a child" do
       activation.start!
+      expect(remote).not_to be_started
+
+      remote.start
       original_client_id = remote.client.id
-      expect(remote).to be_started
 
       expect_in_fork do
         remote.after_fork
-        expect(remote).not_to be_started
-
         activation.after_fork
 
-        expect(remote).to be_started
+        expect(remote).not_to be_started
         expect(remote.client.id).not_to eq(original_client_id)
-        remote.shutdown!
       end
 
       expect(remote).to be_started

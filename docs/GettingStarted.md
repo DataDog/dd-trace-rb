@@ -2928,6 +2928,8 @@ Configure Feature Flags with environment variables or inside a `Datadog.configur
 
 `DD_EXPERIMENTAL_FLAGGING_PROVIDER_ENABLED` and `c.open_feature.enabled` are deprecated. When neither stable setting is explicitly configured, the legacy value `true` selects `remote_config` and `false` disables Feature Flags.
 
+With `remote_config`, flags arrive only after Remote Configuration polling starts, which happens on the first request through Datadog's Rack middleware. Before that request, `OpenFeature::SDK.set_provider_and_wait` waits for `c.feature_flags.initialization_timeout_ms` and then raises. Use `OpenFeature::SDK.set_provider` there instead. Processes that serve no request, such as job workers and Rake tasks, never receive flags from `remote_config`; use `agentless` for them.
+
 Configuration polling sends the API key only to the managed Datadog endpoint. A custom agentless configuration URL is treated as opaque, and its query string is preserved without automatically adding `dd_env`.
 
 Feature Flags respects `DD_TRACE_DEBUG` and outputs debugging diagnostics when it is enabled.

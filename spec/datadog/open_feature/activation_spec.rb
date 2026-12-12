@@ -189,34 +189,26 @@ RSpec.describe Datadog::OpenFeature::Activation do
     context "with Remote Configuration selected" do
       before { settings.feature_flags.configuration_source = "remote_config" }
 
-      [:register, :start].each do |operation|
-        it "cleans up a failed Remote Configuration #{operation} and reuses receivers on retry" do
-          registrations = []
-          allow(remote).to receive(:register) { |**options| registrations << options.fetch(:receivers) }
-          if operation == :register
-            allow(remote).to receive(:register) do |**options|
-              registrations << options.fetch(:receivers)
-              raise "startup failed" if registrations.length == 1
-            end
-          else
-            allow(remote).to receive(:start).and_raise("startup failed")
-          end
-          expect(remote).not_to receive(:shutdown!)
-
-          expect { activation.start! }.to raise_error("startup failed")
-
-          expect(activation).not_to be_activated
-          expect(activation.component).to be_nil
-          expect(component).to have_received(:shutdown!).once
-
-          allow(remote).to receive(:start).and_return(nil)
-          expect(activation.activate(provider)).to be(component)
-          expect(registrations.length).to eq(2)
-          expect(registrations.last.first).to be(registrations.first.first)
+      it "cleans up a failed Remote Configuration registration and reuses receivers on retry" do
+        registrations = []
+        allow(remote).to receive(:register) do |**options|
+          registrations << options.fetch(:receivers)
+          raise "startup failed" if registrations.length == 1
         end
+        expect(remote).not_to receive(:shutdown!)
+
+        expect { activation.start! }.to raise_error("startup failed")
+
+        expect(activation).not_to be_activated
+        expect(activation.component).to be_nil
+        expect(component).to have_received(:shutdown!).once
+
+        expect(activation.activate(provider)).to be(component)
+        expect(registrations.length).to eq(2)
+        expect(registrations.last.first).to be(registrations.first.first)
       end
 
-      it "registers and starts Remote Configuration eagerly" do
+      it "registers Remote Configuration without starting it" do
         expect(activation.start!).to be(component)
 
         expect(remote).to have_received(:register).with(
@@ -224,17 +216,19 @@ RSpec.describe Datadog::OpenFeature::Activation do
           products: ["FFE_FLAGS"],
           receivers: [instance_of(Datadog::Core::Remote::Dispatcher::Receiver)],
         ).once
-        expect(remote).to have_received(:start).once
+        expect(remote).not_to have_received(:start)
         expect(configuration_source).not_to have_received(:start)
       end
 
-      it "logs the SDK environment when Remote Configuration starts" do
+      it "logs the SDK environment when Remote Configuration is registered" do
         settings.env = "production"
 
         activation.start!
 
         expect(debug_messages).to include(
-          'Feature Flags: started Remote Configuration source (sdk_env="production") using Datadog Agent',
+          'Feature Flags: registered Remote Configuration source (sdk_env="production"); ' \
+            "polling starts on the first request through Datadog's Rack middleware " \
+            "or when a reconfiguration replaces a started worker",
         )
       end
 
@@ -242,20 +236,22 @@ RSpec.describe Datadog::OpenFeature::Activation do
         activation.start!
 
         expect(debug_messages).to include(
-          "Feature Flags: started Remote Configuration source (sdk_env is unset) using Datadog Agent",
+          "Feature Flags: registered Remote Configuration source (sdk_env is unset); " \
+            "polling starts on the first request through Datadog's Rack middleware " \
+            "or when a reconfiguration replaces a started worker",
         )
       end
 
-      it "reuses eager delivery when the provider is adopted" do
+      it "reuses Remote Configuration delivery when the provider is adopted" do
         activation.start!
 
         expect(activation.activate(provider)).to be(component)
         expect(Datadog::OpenFeature::Component).to have_received(:build).once
         expect(remote).to have_received(:register).once
-        expect(remote).to have_received(:start).once
+        expect(remote).not_to have_received(:start)
       end
 
-      it "preserves eager delivery when the provider is replaced" do
+      it "preserves Remote Configuration delivery when the provider is replaced" do
         replacement_provider = instance_double(Datadog::OpenFeature::Provider, flag_selection: nil)
         activation.start!
         activation.activate(provider)
@@ -266,7 +262,7 @@ RSpec.describe Datadog::OpenFeature::Activation do
         expect(activation.activate(replacement_provider)).to be(component)
         expect(Datadog::OpenFeature::Component).to have_received(:build).once
         expect(remote).to have_received(:register).once
-        expect(remote).to have_received(:start).once
+        expect(remote).not_to have_received(:start)
       end
 
       context "when Remote Configuration is unavailable" do
@@ -369,9 +365,9 @@ RSpec.describe Datadog::OpenFeature::Activation do
       allow(Datadog::OpenFeature).to receive(:reattach).with(activation)
     end
 
-    it "reattaches providers after starting eager delivery" do
+    it "reattaches providers after registering Remote Configuration" do
       settings.feature_flags.configuration_source = "remote_config"
-      expect(remote).to receive(:start).ordered
+      expect(remote).to receive(:register).ordered
       expect(Datadog::OpenFeature).to receive(:reattach).with(activation).ordered
 
       activation.startup!
@@ -384,12 +380,12 @@ RSpec.describe Datadog::OpenFeature::Activation do
       expect(configuration_source).not_to have_received(:start)
     end
 
-    context "when eager delivery raises" do
+    context "when Remote Configuration registration raises" do
       let(:error) { RuntimeError.new("startup failed") }
 
       before do
         settings.feature_flags.configuration_source = "remote_config"
-        allow(remote).to receive(:start).and_raise(error)
+        allow(remote).to receive(:register).and_raise(error)
       end
 
       it "reports the failure without interrupting library startup" do
@@ -429,6 +425,15 @@ RSpec.describe Datadog::OpenFeature::Activation do
       activation.after_fork
 
       expect(configuration_source).to have_received(:start).twice
+    end
+
+    it "leaves Remote Configuration polling to the core" do
+      settings.feature_flags.configuration_source = "remote_config"
+      activation.start!
+
+      activation.after_fork
+
+      expect(remote).not_to have_received(:start)
     end
 
     it "does not start delivery before activation" do
