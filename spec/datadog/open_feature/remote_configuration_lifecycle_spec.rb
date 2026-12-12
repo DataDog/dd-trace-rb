@@ -41,6 +41,19 @@ RSpec.describe "Feature Flags Remote Configuration lifecycle" do
       expect(remote.instance_variable_get(:@capabilities).products).to include("FFE_FLAGS")
     end
 
+    it "times out set_provider_and_wait before the first request and names the cause" do
+      Datadog.configure { |c| c.feature_flags.initialization_timeout_ms = 200 }
+      configure("remote_config")
+      errors = []
+      allow(Datadog.logger).to receive(:error) { |message| errors << message }
+
+      expect { configuration.set_provider_and_wait(Datadog::OpenFeature::Provider.new) }
+        .to raise_error(::OpenFeature::SDK::ProviderInitializationError)
+
+      expect(remote).not_to be_started
+      expect(errors).to include(a_string_including("Remote Configuration polling starts with the first request"))
+    end
+
     it "starts one worker, on the first request after a Rails-style reconfiguration" do
       started_workers = []
       allow_any_instance_of(Datadog::Core::Remote::Worker).to receive(:start).and_wrap_original do |method|
