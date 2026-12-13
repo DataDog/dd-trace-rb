@@ -36,6 +36,7 @@ RSpec.describe "gem release process" do
            |(.*/)?AGENTS\.md
            |AGENTS_TODO\.md
            |(.*/)?CLAUDE\.md
+           |(.*/)?[^/]+\.manifest\.yaml
            |(ruby|jruby)-\d+.\d+.gemfile
            |Rakefile
            |Matrixfile
