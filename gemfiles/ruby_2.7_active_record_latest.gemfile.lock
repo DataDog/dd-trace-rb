@@ -52,7 +52,7 @@ GEM
     diff-lcs (1.6.2)
     docile (1.4.1)
     dogstatsd-ruby (5.7.1)
-    drb (2.2.3)
+    drb (2.3.0)
     ffi (1.17.2-aarch64-linux-gnu)
     ffi (1.17.2-arm64-darwin)
     ffi (1.17.2-x86_64-darwin)
@@ -84,7 +84,7 @@ GEM
     memory_profiler (0.9.14)
     method_source (1.1.0)
     minitest (5.26.1)
-    msgpack (1.8.5)
+    msgpack (1.8.7)
     mutex_m (0.3.0)
     mysql2 (0.5.7)
       bigdecimal
