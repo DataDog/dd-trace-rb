@@ -153,7 +153,7 @@ module Datadog
                 identity_event, ::Datadog::AppSec::Instrumentation::Gateway::IdentityEvent.new(framework: "sdk"),
               )
             else
-              ::Datadog::AppSec::Instrumentation.gateway.push("identity.custom_sdk_event", event)
+              ::Datadog::AppSec::Instrumentation.gateway.push("identity.sdk_custom_event", event)
             end
           end
 
