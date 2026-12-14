@@ -1,6 +1,5 @@
 # frozen_string_literal: true
 
-require_relative "../../../../core"
 require_relative "../../../../core/transport/response"
 require_relative "../../../utils/at_fork_monkey_patch"
 require "uri"
