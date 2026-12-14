@@ -429,6 +429,33 @@ RSpec.describe Datadog::Core::Transport::HTTP::Adapters::Native, :native_http do
       expect(adapter.call(env)).to be_ok
     end
 
+    it "lets the child close an adapter that had a request waiting for the fork" do
+      expect(adapter.call(env)).to be_ok
+
+      # Runs after the hook of the adapter, which has paused the requests by then.
+      waiting = nil
+      park_a_request = Datadog::Core::Utils::AtForkMonkeyPatch.at_fork(:before) do
+        waiting ||= Thread.new { adapter.call(env) }
+        Thread.pass until waiting.status == "sleep"
+      end
+
+      begin
+        child = fork { exit!(adapter.close.nil? ? 0 : 1) }
+        status = begin
+          Timeout.timeout(20) { Process.wait2(child).last }
+        rescue Timeout::Error
+          Process.kill("KILL", child)
+          Process.wait(child)
+          raise
+        end
+        expect(status.exitstatus).to eq(0)
+
+        expect(waiting.value).to be_ok
+      ensure
+        Datadog::Core::Utils::AtForkMonkeyPatch.remove_at_fork(:before, park_a_request)
+      end
+    end
+
     it "keeps working after several forks, with several clients" do
       adapters = [adapter, described_class.new(base_url: agent.base_url, timeout: timeout)]
       adapters.each { |each| expect(each.call(env)).to be_ok }

@@ -445,6 +445,23 @@ RSpec.describe Datadog::Core::Transport::HTTP::Adapters::Native do
       hooks[:child].call
     end
 
+    it "does not count a request waiting for the fork as active on the adapter" do
+      described_class.register_fork_hooks
+      adapter
+
+      hooks[:before].call
+      request = Thread.new do
+        Thread.current.report_on_exception = false
+        adapter.call(env)
+      end
+      Thread.pass until request.status == "sleep"
+
+      expect(Timeout.timeout(1) { adapter.close }).to be_nil
+
+      hooks[:parent].call
+      expect { request.value }.to raise_error(described_class::Error, /closed/)
+    end
+
     it "logs and carries on when the native runtime cannot be prepared" do
       described_class.register_fork_hooks
       allow(client_class).to receive(:_native_before_fork).and_raise("boom")

@@ -201,8 +201,10 @@ module Datadog
 
             # The native call is the only thing tracked: it must stay that way, see {InFlight}.
             def send_request(request)
-              @in_flight.track do
-                FORK_GUARD.track { @client._native_send(request) }
+              # The fork guard goes first: a thread waiting for a fork must not be counted on the adapter, or a child
+              # would inherit a count for a thread it does not have, and `close` would wait for it forever.
+              FORK_GUARD.track do
+                @in_flight.track { @client._native_send(request) }
               end
             rescue InFlight::Closed
               raise Error.new(:closed, "the native HTTP adapter is closed")
