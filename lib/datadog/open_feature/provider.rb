@@ -500,7 +500,14 @@ module Datadog
 
         result = fetch_engine_value(engine, flag_key, default_value, expected_type, evaluation_context)
 
-        span_hook = span_enrichment_hook if @evaluation_telemetry_enabled && !result.error?
+        if @evaluation_telemetry_enabled && !result.error?
+          begin
+            span_hook = span_enrichment_hook
+          # Hook discovery must not replace a successful flag assignment.
+          rescue => e
+            Datadog.logger.debug { "OpenFeature: span enrichment dispatch failed: #{e.class}: #{e.message}" }
+          end
+        end
 
         # Build metadata before branching so provider-returned details carry eval-entry time.
         flag_meta = build_flag_metadata(result, eval_time_ms, span_enrichment: !span_hook.nil?)

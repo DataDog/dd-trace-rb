@@ -1504,6 +1504,24 @@ RSpec.describe Datadog::OpenFeature::Provider do
       expect(metadata).to eq("existing" => "kept")
     end
 
+    [12345, 0, nil].each do |selected_serial_id|
+      context "when the hook lookup fails with serial ID #{selected_serial_id.inspect}" do
+        let(:serial_id) { selected_serial_id }
+
+        it "preserves the successful flag assignment" do
+          expect(provider).to receive(:span_enrichment_hook).once.and_raise(StandardError, "lookup failed")
+
+          expect(evaluation_details.value).to eq("enabled")
+          expect(evaluation_details.variant).to eq("enabled")
+          expect(evaluation_details.reason).to eq("STATIC")
+          expect(evaluation_details.error_code).to be_nil
+          expect(evaluation_details.flag_metadata).to include("existing" => "kept")
+          expect(evaluation_details.flag_metadata).not_to have_key("__dd_split_serial_id")
+          expect(metadata).to eq("existing" => "kept")
+        end
+      end
+    end
+
     context "when evaluation telemetry is disabled" do
       let(:provider) { described_class.new(evaluation_telemetry_enabled: false) }
 
