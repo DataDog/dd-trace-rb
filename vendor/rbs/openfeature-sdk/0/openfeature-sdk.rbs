@@ -102,6 +102,8 @@ module OpenFeature
         def evaluation_context: () -> EvaluationContext?
 
         def provider_metadata: () -> Provider::ProviderMetadata?
+
+        def hook_data_for: (untyped hook) -> Hash[untyped, untyped]
       end
     end
   end
