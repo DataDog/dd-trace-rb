@@ -598,6 +598,35 @@ RSpec.describe Datadog::OpenFeature::Provider do
       expect(component).to have_received(:wait_for_configuration)
     end
 
+    context "when Datadog.configure replaces the component during initialization" do
+      let(:replacement) do
+        instance_double(
+          Datadog::OpenFeature::Component,
+          configuration_received?: false,
+          wake_configuration_waiters: nil,
+        )
+      end
+
+      it "waits on the replacement until the original deadline" do
+        started_at = []
+        allow(component).to receive(:wait_for_configuration) do |time|
+          started_at << time
+          Datadog::OpenFeature::Component::CONFIGURATION_SHUTDOWN
+        end
+        allow(replacement).to receive(:wait_for_configuration) do |time|
+          started_at << time
+          Datadog::OpenFeature::Component::CONFIGURATION_READY
+        end
+        allow(Datadog::OpenFeature).to receive(:reactivate_provider).with(provider).and_return(replacement)
+
+        expect { provider.init }.not_to raise_error
+
+        expect(started_at.length).to eq(2)
+        expect(started_at.uniq.length).to eq(1)
+        expect(started_at.first).to be_a(Float)
+      end
+    end
+
     describe "openfeature-sdk hook support" do
       before { described_class::HOOKS_UNSUPPORTED_WARNING.send(:reset_ran_once_state_for_tests) }
       after { described_class::HOOKS_UNSUPPORTED_WARNING.send(:reset_ran_once_state_for_tests) }

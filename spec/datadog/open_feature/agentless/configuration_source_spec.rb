@@ -33,7 +33,7 @@ RSpec.describe Datadog::OpenFeature::Agentless::ConfigurationSource do
   let(:transport) { instance_double(Datadog::OpenFeature::Agentless::Transport) }
   let(:logger) { instance_double(Datadog::Core::Logger, warn: nil, error: nil, debug: nil, debug?: true) }
   let(:flag_selection_reporter) { instance_double(Datadog::OpenFeature::FlagSelectionReporter, report_ignored: nil) }
-  let(:apply) { ->(_configuration) {} }
+  let(:apply) { ->(_configuration, _etag) {} }
   let(:random) { -> { 0.5 } }
   let(:retry_wait) { ->(_delay) { false } }
   let(:attributes) do
@@ -331,9 +331,9 @@ RSpec.describe Datadog::OpenFeature::Agentless::ConfigurationSource do
   end
 
   describe "#poll" do
-    it "applies a 200 response and advances the ETag" do
+    it "applies a 200 response with its ETag and advances the ETag" do
       expect(transport).to receive(:get).with(nil).and_return(response(status: 200, etag: " next ", body: body))
-      expect(apply).to receive(:call).with(JSON.generate(attributes))
+      expect(apply).to receive(:call).with(JSON.generate(attributes), "next")
 
       expect { source.poll }.to change(source, :etag).from(nil).to("next")
     end

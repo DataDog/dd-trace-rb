@@ -27,7 +27,9 @@ module Datadog
         @delivery_source = nil
         @remote_receivers = nil
         @agentless_uri = nil
+        @agentless_api_key = nil
         @applied_configuration = nil
+        @applied_etag = nil
         @handover = nil
         @failure = nil
         @providers = {}.compare_by_identity
@@ -65,7 +67,14 @@ module Datadog
           start!
           OpenFeature.reattach(self)
         ensure
-          report_unused_handover
+          # Agentless delivery keeps the handover until its poller starts, so a poller that fails to start still
+          # reports CONFIGURATION_LOST.
+          unused_handover = @mutex.synchronize do
+            handover = @handover
+            @handover = nil
+            handover unless @delivery_started && @delivery_source == Configuration::Source::AGENTLESS
+          end
+          report_configuration_lost(unused_handover) if unused_handover
         end
       rescue => e
         # Feature Flags is optional and must never interrupt library startup.
@@ -78,12 +87,23 @@ module Datadog
       end
 
       def start!
-        @mutex.synchronize do
+        resolution, lost_handover = @mutex.synchronize do
           return if @shutdown || @activated
           return unless open_feature_available?
 
           resolution = Configuration::Source.resolve(@settings, logger: @logger)
           return unless resolution.enabled? && resolution.source == Configuration::Source::REMOTE_CONFIG
+
+          lost_handover = @handover
+          @handover = nil
+          [resolution, lost_handover]
+        end
+        # Remote Configuration delivers from its own thread once started, so CONFIGURATION_LOST must reach the
+        # providers before it can deliver READY.
+        report_configuration_lost(lost_handover) if lost_handover
+
+        @mutex.synchronize do
+          return if @shutdown || @activated
 
           activate_delivery(resolution, nil)
         end
@@ -139,7 +159,9 @@ module Datadog
             @component = nil
             @configuration_source = nil
             @agentless_uri = nil
+            @agentless_api_key = nil
             @applied_configuration = nil
+            @applied_etag = nil
             @delivery_source = nil
             @activated = false
             @delivery_started = false
@@ -165,7 +187,7 @@ module Datadog
           !@providers.empty? && !!component&.configuration_received?
         end
         if configuration_received
-          handover = agentless_handover(configuration_source)
+          handover = agentless_handover
           if replacement && handover
             replacement.resume_from(handover)
           else
@@ -268,10 +290,15 @@ module Datadog
         configuration_source = Agentless::ConfigurationSource.build(
           @settings,
           endpoint: selected_endpoint || endpoint,
-          apply: ->(configuration) {
-            component.reconfigure!(configuration)
-            # Recorded only once accepted: a rejected payload leaves the ETag on the previous configuration.
-            @mutex.synchronize { @applied_configuration = configuration }
+          apply: ->(configuration, etag) {
+            event = component.reconfigure!(configuration, notify: false)
+            # The handover reuses only a payload the engine installed, with its own ETag. They are saved before
+            # providers are notified, because a slow event handler can outlast a Datadog.configure shutdown.
+            @mutex.synchronize do
+              @applied_configuration = configuration
+              @applied_etag = etag
+            end
+            configuration_changed(event) if event
           },
           logger: @logger,
           flag_selection_reporter: @flag_selection_reporter,
@@ -283,6 +310,7 @@ module Datadog
 
         @configuration_source = configuration_source
         @agentless_uri = (selected_endpoint || endpoint).uri.to_s
+        @agentless_api_key = configuration_source.api_key
         resume_agentless(component, configuration_source)
 
         @logger.debug do
@@ -349,15 +377,15 @@ module Datadog
         flag_selection.drop_reason || Configuration::FlagSelection::TOO_MANY_VALUES
       end
 
-      def agentless_handover(configuration_source)
+      def agentless_handover
         @mutex.synchronize do
-          configuration = @applied_configuration
-          next unless configuration && configuration_source && @agentless_uri
+          next unless @applied_configuration && @agentless_uri
 
           {
             uri: @agentless_uri,
-            configuration: configuration,
-            etag: configuration_source.etag,
+            api_key: @agentless_api_key,
+            configuration: @applied_configuration,
+            etag: @applied_etag,
             providers: @providers.keys,
           } #: handover
         end
@@ -369,8 +397,9 @@ module Datadog
         handover = @handover
         return unless handover
 
-        @handover = nil
-        unless handover[:uri] == @agentless_uri
+        # The same URL with another API key can return another organization's flags.
+        unless handover[:uri] == @agentless_uri && handover[:api_key] == @agentless_api_key
+          @handover = nil
           report_configuration_lost(handover)
           return
         end
@@ -378,21 +407,14 @@ module Datadog
         begin
           component.reconfigure!(handover[:configuration], notify: false)
         rescue EvaluationEngine::ReconfigurationError
+          @handover = nil
           report_configuration_lost(handover)
           return
         end
         @applied_configuration = handover[:configuration]
-        configuration_source.resume(handover[:etag])
+        @applied_etag = handover[:etag]
+        configuration_source.etag = handover[:etag]
         @logger.debug { "Feature Flags: resumed agentless configuration from the replaced component" }
-      end
-
-      def report_unused_handover
-        handover = @mutex.synchronize do
-          unused_handover = @handover
-          @handover = nil
-          unused_handover
-        end
-        report_configuration_lost(handover) if handover
       end
 
       # The replaced activation skipped CONFIGURATION_LOST for its providers, so a handover that is not resumed

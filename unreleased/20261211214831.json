@@ -2,5 +2,5 @@
   "type": "Fixed",
   "product": "Open Feature",
   "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6817",
-  "message": "Fix the Feature Flags provider emitting `PROVIDER_STALE`, or failing to initialize, when `Datadog.configure` runs again, as Rails does during boot; the provider keeps its agentless configuration and does not fetch it again."
+  "message": "Fix feature flags falling back to default values, or the OpenFeature provider failing to start, when `Datadog.configure` is called more than once, as Rails does during boot. Flags now keep their values while Datadog reconfigures."
 }

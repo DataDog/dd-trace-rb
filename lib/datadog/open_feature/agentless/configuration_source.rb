@@ -23,7 +23,9 @@ module Datadog
 
         include Core::Workers::Polling
 
-        attr_reader :etag
+        attr_reader :api_key
+        # Set when a replacement source starts from the configuration its predecessor applied.
+        attr_accessor :etag
 
         def self.build(settings, endpoint:, apply:, flag_selection_reporter:, logger: Datadog.logger)
           api_key = settings.api_key.to_s.strip
@@ -99,6 +101,7 @@ module Datadog
             service: service,
             timeout_seconds: request_timeout_seconds,
           )
+          @api_key = endpoint.managed? ? api_key : nil
           @apply = apply
           @logger = logger
           @flag_selection_reporter = flag_selection_reporter
@@ -127,11 +130,6 @@ module Datadog
           end
 
           true
-        end
-
-        # Polls conditionally from configuration a replaced source already applied.
-        def resume(etag)
-          @etag = etag
         end
 
         def stop(force_stop = true, timeout = Core::Workers::Polling::DEFAULT_SHUTDOWN_TIMEOUT)
@@ -314,9 +312,10 @@ module Datadog
             return
           end
 
-          @apply.call(configuration)
           etag = response.etag.to_s.strip
-          @etag = etag.empty? ? nil : etag
+          etag = nil if etag.empty?
+          @apply.call(configuration, etag)
+          @etag = etag
           @flag_selection_reporter.report_ignored(response.flag_selection_ignored)
         rescue EvaluationEngine::ReconfigurationError => error
           warn_once(:application) do

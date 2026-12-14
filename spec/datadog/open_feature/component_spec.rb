@@ -536,6 +536,12 @@ RSpec.describe Datadog::OpenFeature::Component do
         expect(component.wait_for_configuration).to eq(:timeout)
       end
 
+      it "counts the timeout from the given start time" do
+        allow(Datadog::Core::Utils::Time).to receive(:get_time).and_return(100.0)
+
+        expect(component.wait_for_configuration(0.0)).to eq(:timeout)
+      end
+
       it "times out while configuration is still being applied" do
         reconfiguration_started = SizedQueue.new(1)
         finish_reconfiguration = SizedQueue.new(1)

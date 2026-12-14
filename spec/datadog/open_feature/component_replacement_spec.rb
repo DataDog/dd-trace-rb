@@ -17,11 +17,15 @@ RSpec.describe "Feature Flags agentless delivery across Datadog.configure", webm
   let(:requests) { Queue.new }
   let(:base_url) { "http://ffe.test/config" }
 
-  def configure(base_url: self.base_url)
+  def configure(base_url: self.base_url, api_key: nil)
     Datadog.configure do |c|
       c.feature_flags.configuration_source = "agentless"
       c.feature_flags.initialization_timeout_ms = 10_000
       c.feature_flags.agentless.base_url = base_url
+      if api_key
+        c.site = "ffe.test"
+        c.api_key = api_key
+      end
       c.feature_flags.agentless.poll_interval_seconds = 600
       c.open_feature.evaluation_counts_enabled = false
       c.remote.enabled = false
@@ -97,6 +101,25 @@ RSpec.describe "Feature Flags agentless delivery across Datadog.configure", webm
       Datadog.shutdown!
 
       expect(drain(events)).to eq([:stale])
+    end
+  end
+
+  context "with a READY provider on the managed endpoint" do
+    before do
+      stub_configuration(%r{\Ahttps://ufc-server\.ff-cdn\.ffe\.test/})
+      configure(base_url: nil, api_key: "first-key")
+      configuration.set_provider_and_wait(Datadog::OpenFeature::Provider.new)
+      next_request
+      drain(events)
+    end
+
+    it "reports configuration lost when the API key changes" do
+      configure(base_url: nil, api_key: "second-key")
+
+      request = next_request
+      expect(request.headers["Dd-Api-Key"]).to eq("second-key")
+      expect(request.headers).not_to include("If-None-Match")
+      expect(Timeout.timeout(5) { [events.pop, events.pop] }).to eq([:stale, :ready])
     end
   end
 

@@ -1,7 +1,7 @@
 module Datadog
   module OpenFeature
     class Activation
-      type handover = {uri: String, configuration: String, etag: String?, providers: Array[Provider]}
+      type handover = {uri: String, api_key: String?, configuration: String, etag: String?, providers: Array[Provider]}
 
       @settings: Core::Configuration::Settings
 
@@ -29,7 +29,11 @@ module Datadog
 
       @agentless_uri: String?
 
+      @agentless_api_key: String?
+
       @applied_configuration: String?
+
+      @applied_etag: String?
 
       @handover: handover?
 
@@ -95,11 +99,9 @@ module Datadog
 
       def dropped_reason: (Configuration::FlagSelection flag_selection) -> String
 
-      def agentless_handover: (Agentless::ConfigurationSource? configuration_source) -> handover?
+      def agentless_handover: () -> handover?
 
       def resume_agentless: (Component component, Agentless::ConfigurationSource configuration_source) -> void
-
-      def report_unused_handover: () -> void
 
       def report_configuration_lost: (handover handover) -> void
 

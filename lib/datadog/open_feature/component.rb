@@ -92,7 +92,8 @@ module Datadog
         @engine.warn_raw_data_logging
       end
 
-      # Without notify, providers get no event: a handover seed repeats configuration they already have.
+      # Without notify, providers get no event and the caller gets it back: a handover seed repeats configuration
+      # providers already have, and agentless delivery saves the payload before it notifies them.
       def reconfigure!(configuration, notify: true)
         event = @reconfiguration_mutex.synchronize do
           return if configuration_shutdown?
@@ -114,7 +115,10 @@ module Datadog
           end
         end
 
-        @on_configuration_change&.call(event) if event && notify
+        return event unless notify
+
+        @on_configuration_change&.call(event) if event
+        nil
       end
 
       # Retried until the OpenFeature SDK loads, since Remote Configuration can build this component first.
@@ -135,10 +139,12 @@ module Datadog
         @debug_logging_hook ||= create_debug_logging_hook
       end
 
-      def wait_for_configuration(&cancelled)
-        timeout_ms = @settings.feature_flags.initialization_timeout_ms
-        @logger.debug { "Feature Flags: waiting up to #{timeout_ms}ms for configuration" }
-        deadline = Core::Utils::Time.get_time + timeout_ms / 1000.0
+      def wait_for_configuration(started_at = Core::Utils::Time.get_time, &cancelled)
+        deadline = started_at + @settings.feature_flags.initialization_timeout_ms / 1000.0
+        @logger.debug do
+          remaining_ms = [((deadline - Core::Utils::Time.get_time) * 1000).round, 0].max
+          "Feature Flags: waiting up to #{remaining_ms}ms for configuration"
+        end
 
         @configuration_mutex.synchronize do
           loop do

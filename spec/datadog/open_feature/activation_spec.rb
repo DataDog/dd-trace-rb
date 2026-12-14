@@ -39,7 +39,7 @@ RSpec.describe Datadog::OpenFeature::Activation do
     )
   end
   let(:configuration_source) do
-    instance_double(Datadog::OpenFeature::Agentless::ConfigurationSource, start: true, stop: true)
+    instance_double(Datadog::OpenFeature::Agentless::ConfigurationSource, start: true, stop: true, api_key: "secret")
   end
 
   before do
@@ -141,9 +141,37 @@ RSpec.describe Datadog::OpenFeature::Activation do
       end
       activation.activate(provider)
 
-      apply.call("ufc-payload")
+      apply.call("ufc-payload", "v1")
 
-      expect(component).to have_received(:reconfigure!).with("ufc-payload")
+      expect(component).to have_received(:reconfigure!).with("ufc-payload", notify: false)
+    end
+
+    it "saves an accepted payload and its ETag before notifying providers" do
+      apply = nil
+      allow(Datadog::OpenFeature::Agentless::ConfigurationSource).to receive(:build) do |_settings, **options|
+        apply = options.fetch(:apply)
+        configuration_source
+      end
+      allow(component).to receive(:reconfigure!).and_return(:changed)
+      handovers = []
+      allow(provider).to receive(:configuration_changed).with(:changed) do
+        handovers << activation.send(:agentless_handover)
+      end
+      activation.activate(provider)
+
+      apply.call("ufc-payload", "v2")
+
+      expect(handovers).to eq(
+        [
+          {
+            uri: "https://example.test/config",
+            api_key: "secret",
+            configuration: "ufc-payload",
+            etag: "v2",
+            providers: [provider],
+          },
+        ],
+      )
     end
 
     it "starts agentless delivery with debug logging enabled" do
@@ -404,6 +432,52 @@ RSpec.describe Datadog::OpenFeature::Activation do
       end
     end
 
+    context "with a handover from the replaced activation" do
+      let(:handover) do
+        {uri: "https://example.test/config", api_key: "secret", configuration: "ufc", etag: "v1", providers: [provider]}
+      end
+
+      before do
+        allow(provider).to receive(:configuration_changed)
+        allow(configuration_source).to receive(:etag=)
+        allow(Datadog::OpenFeature).to receive(:reattach).with(activation) { activation.activate(provider) }
+      end
+
+      it "resumes agentless delivery from the handed-over configuration without a state event" do
+        activation.resume_from(handover)
+        activation.startup!
+
+        expect(component).to have_received(:reconfigure!).with("ufc", notify: false)
+        expect(configuration_source).to have_received(:etag=).with("v1")
+        expect(provider).not_to have_received(:configuration_changed)
+      end
+
+      it "reports configuration lost when the API key changed" do
+        activation.resume_from(handover.merge(api_key: "previous"))
+        activation.startup!
+
+        expect(component).not_to have_received(:reconfigure!)
+        expect(provider).to have_received(:configuration_changed).with(:lost).once
+      end
+
+      it "reports configuration lost when the agentless poller does not start" do
+        allow(configuration_source).to receive(:start).and_return(false)
+        activation.resume_from(handover)
+        activation.startup!
+
+        expect(provider).to have_received(:configuration_changed).with(:lost).once
+      end
+
+      it "reports configuration lost before Remote Configuration starts" do
+        settings.feature_flags.configuration_source = "remote_config"
+        expect(provider).to receive(:configuration_changed).with(:lost).ordered
+        expect(remote).to receive(:start).ordered
+        activation.resume_from(handover)
+
+        activation.startup!
+      end
+    end
+
     context "when provider reattachment raises" do
       let(:error) { RuntimeError.new("reattachment failed") }
 
@@ -566,7 +640,7 @@ RSpec.describe Datadog::OpenFeature::Activation do
 
     it "allows a later provider to activate fresh delivery" do
       replacement_component = instance_double(Datadog::OpenFeature::Component, shutdown!: nil)
-      replacement_source = instance_double(Datadog::OpenFeature::Agentless::ConfigurationSource, start: true)
+      replacement_source = instance_double(Datadog::OpenFeature::Agentless::ConfigurationSource, start: true, api_key: nil)
       allow(Datadog::OpenFeature::Component).to receive(:build).and_return(component, replacement_component)
       allow(Datadog::OpenFeature::Agentless::ConfigurationSource)
         .to receive(:build).and_return(configuration_source, replacement_source)

@@ -153,8 +153,10 @@ module Datadog
 
           @waiting_component = component
         end
+        # A replacement component keeps this deadline, so Datadog.configure does not extend initialization.
+        initialization_started_at = Core::Utils::Time.get_time
         # Shutdown publishes this flag through the component lock; taking our mutex here would invert lock order.
-        wait_result = component.wait_for_configuration { @shutdown }
+        wait_result = component.wait_for_configuration(initialization_started_at) { @shutdown }
         cancel_initialization_if_shutdown!
         # Datadog.configure replaces the component tree, so keep waiting on the replacement.
         while wait_result == Component::CONFIGURATION_SHUTDOWN
@@ -167,7 +169,7 @@ module Datadog
 
             @waiting_component = component
           end
-          wait_result = component.wait_for_configuration { @shutdown }
+          wait_result = component.wait_for_configuration(initialization_started_at) { @shutdown }
           cancel_initialization_if_shutdown!
         end
 
