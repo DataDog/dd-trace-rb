@@ -31,13 +31,14 @@ module Datadog
 
               if result
                 record_successful_signin(context, resource)
-                Instrumentation.gateway.push("appsec.events.user_lifecycle", Ext::EVENT_LOGIN_SUCCESS)
 
                 return result
               end
 
               record_failed_signin(context, resource)
-              Instrumentation.gateway.push("appsec.events.user_lifecycle", Ext::EVENT_LOGIN_FAILURE)
+              Instrumentation.gateway.push(
+                "identity.login_failure", Instrumentation::Gateway::IdentityEvent.new(framework: "devise"),
+              )
 
               result
             end
@@ -60,11 +61,9 @@ module Datadog
               context.span[Ext::TAG_DD_USR_LOGIN] = login
               context.span[Ext::TAG_DD_LOGIN_SUCCESS_MODE] = Configuration.auto_user_instrumentation_mode
 
-              # NOTE: We don't have a way to make one-shot receivers for events,
-              #       and because of that we will trigger an additional event even
-              #       if it was already done via the SDK
-              AppSec::Instrumentation.gateway.push(
-                "identity.set_user", AppSec::Instrumentation::Gateway::User.new(id, login),
+              Instrumentation.gateway.push(
+                "identity.login_success",
+                Instrumentation::Gateway::IdentityEvent.new(framework: "devise", user_id: id, user_login: login),
               )
             end
 
