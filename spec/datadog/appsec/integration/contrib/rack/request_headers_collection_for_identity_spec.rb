@@ -8,7 +8,7 @@ require "datadog/tracing"
 require "datadog/appsec"
 require "datadog/kit/appsec/events"
 
-RSpec.describe "Rack-request headers collection for identity.set_user" do
+RSpec.describe "Rack-request headers collection for identity events" do
   include Rack::Test::Methods
 
   before do
@@ -79,7 +79,7 @@ RSpec.describe "Rack-request headers collection for identity.set_user" do
 
   subject(:response) { last_response }
 
-  context "when identity.set_user event was pushed" do
+  context "when identity event was pushed" do
     before do
       headers = {
         "HTTP_UNKNOWNHEADER" => "something",
@@ -98,7 +98,7 @@ RSpec.describe "Rack-request headers collection for identity.set_user" do
     end
   end
 
-  context "when identity.set_user event was not pushed" do
+  context "when identity event was not pushed" do
     before do
       headers = {
         "HTTP_UNKNOWNHEADER" => "something",
