@@ -6,26 +6,6 @@ module Datadog
           def initialize: (*untyped) -> void
         end
 
-        class IdentityEvent < Argument
-          @framework: String
-
-          @user_id: String?
-
-          @user_login: String?
-
-          @session_id: String?
-
-          attr_reader framework: String
-
-          attr_reader user_id: String?
-
-          attr_reader user_login: String?
-
-          attr_reader session_id: String?
-
-          def initialize: (framework: String, ?user_id: String?, ?user_login: String?, ?session_id: String?) -> void
-        end
-
         class DataContainer < Argument
           @data: untyped
 

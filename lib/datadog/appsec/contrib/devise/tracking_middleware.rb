@@ -46,9 +46,7 @@ module Datadog
 
                 Instrumentation.gateway.push(
                   "identity.authenticated_request",
-                  Instrumentation::Gateway::IdentityEvent.new(
-                    framework: "devise", user_id: user_id, session_id: user_session_id,
-                  ),
+                  {framework: "devise", user_id: user_id, session_id: user_session_id},
                 )
               end
 

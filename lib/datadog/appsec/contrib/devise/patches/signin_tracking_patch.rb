@@ -36,9 +36,7 @@ module Datadog
               end
 
               record_failed_signin(context, resource)
-              Instrumentation.gateway.push(
-                "identity.login_failure", Instrumentation::Gateway::IdentityEvent.new(framework: "devise"),
-              )
+              Instrumentation.gateway.push("identity.login_failure", {framework: "devise"})
 
               result
             end
@@ -62,8 +60,7 @@ module Datadog
               context.span[Ext::TAG_DD_LOGIN_SUCCESS_MODE] = Configuration.auto_user_instrumentation_mode
 
               Instrumentation.gateway.push(
-                "identity.login_success",
-                Instrumentation::Gateway::IdentityEvent.new(framework: "devise", user_id: id, user_login: login),
+                "identity.login_success", {framework: "devise", user_id: id, user_login: login},
               )
             end
 

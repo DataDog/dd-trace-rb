@@ -249,7 +249,7 @@ RSpec.describe Datadog::Kit::Identity do
         it "instruments the user information to appsec" do
           expect_any_instance_of(Datadog::AppSec::Instrumentation::Gateway).to receive(:push).with(
             "identity.sdk_set_user",
-            have_attributes(framework: "sdk", user_id: "42", user_login: nil, session_id: nil),
+            {framework: "sdk", user_id: "42", user_login: nil, session_id: nil},
           )
 
           described_class.set_user(trace_op, id: "42")

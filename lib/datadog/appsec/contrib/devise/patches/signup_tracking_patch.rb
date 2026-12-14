@@ -54,10 +54,7 @@ module Datadog
                 context.span[id_tag] ||= id
               end
 
-              Instrumentation.gateway.push(
-                "identity.signup",
-                Instrumentation::Gateway::IdentityEvent.new(framework: "devise", user_id: id, user_login: login),
-              )
+              Instrumentation.gateway.push("identity.signup", {framework: "devise", user_id: id, user_login: login})
             end
           end
         end

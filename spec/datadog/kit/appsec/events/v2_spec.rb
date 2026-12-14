@@ -203,7 +203,7 @@ RSpec.describe Datadog::Kit::AppSec::Events::V2 do
           expect(gateway).to receive(:push)
             .with(
               "identity.sdk_set_user",
-              have_attributes(framework: "sdk", user_id: nil, user_login: "john.snow", session_id: nil),
+              {framework: "sdk", user_login: "john.snow"},
             )
             .and_call_original
 
