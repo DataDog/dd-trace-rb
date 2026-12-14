@@ -149,9 +149,7 @@ module Datadog
             end
 
             if (identity_event = IDENTITY_EVENT_MAPPING[event])
-              ::Datadog::AppSec::Instrumentation.gateway.push(
-                identity_event, ::Datadog::AppSec::Instrumentation::Gateway::IdentityEvent.new(framework: "sdk"),
-              )
+              ::Datadog::AppSec::Instrumentation.gateway.push(identity_event, {framework: "sdk"})
             else
               ::Datadog::AppSec::Instrumentation.gateway.push("identity.sdk_custom_event", event)
             end

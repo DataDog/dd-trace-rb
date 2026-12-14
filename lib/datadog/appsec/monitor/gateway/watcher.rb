@@ -51,9 +51,9 @@ module Datadog
                   context.state[:has_identity_event] = true
 
                   evaluation_data = {}
-                  evaluation_data["usr.id"] = event.user_id if event.user_id
-                  evaluation_data["usr.login"] = event.user_login if event.user_login
-                  evaluation_data["usr.session_id"] = event.session_id if event.session_id
+                  evaluation_data["usr.id"] = event[:user_id] if event[:user_id]
+                  evaluation_data["usr.login"] = event[:user_login] if event[:user_login]
+                  evaluation_data["usr.session_id"] = event[:session_id] if event[:session_id]
 
                   address = BUSINESS_LOGIC_ADDRESSES[event_name]
                   evaluation_data[address] = ARBITRARY_VALUE if address

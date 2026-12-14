@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require_relative "../appsec/instrumentation/gateway/argument"
-
 module Datadog
   module Kit
     # Tracking identity via traces
@@ -70,10 +68,10 @@ module Datadog
             if Datadog::AppSec.active_context
               active_span.set_tag("_dd.appsec.user.collection_mode", "sdk")
 
-              event = ::Datadog::AppSec::Instrumentation::Gateway::IdentityEvent.new(
-                framework: "sdk", user_id: id, user_login: others[:login], session_id: session_id,
+              ::Datadog::AppSec::Instrumentation.gateway.push(
+                "identity.sdk_set_user",
+                {framework: "sdk", user_id: id, user_login: others[:login], session_id: session_id},
               )
-              ::Datadog::AppSec::Instrumentation.gateway.push("identity.sdk_set_user", event)
             end
           end
         end

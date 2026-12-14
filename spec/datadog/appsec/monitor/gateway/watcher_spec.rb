@@ -36,10 +36,7 @@ RSpec.describe Datadog::AppSec::Monitor::Gateway::Watcher do
     before { described_class.watch_identity_events(gateway) }
 
     it "evaluates user data and the business logic address in a single WAF call on login success" do
-      event = Datadog::AppSec::Instrumentation::Gateway::IdentityEvent.new(
-        framework: "devise", user_id: "42", user_login: "alice",
-      )
-      gateway.push("identity.login_success", event)
+      gateway.push("identity.login_success", {framework: "devise", user_id: "42", user_login: "alice"})
 
       expect(context).to have_received(:run_waf).once.with(
         {
@@ -52,8 +49,7 @@ RSpec.describe Datadog::AppSec::Monitor::Gateway::Watcher do
     end
 
     it "evaluates the business logic address alone on login failure without user data" do
-      event = Datadog::AppSec::Instrumentation::Gateway::IdentityEvent.new(framework: "devise")
-      gateway.push("identity.login_failure", event)
+      gateway.push("identity.login_failure", {framework: "devise"})
 
       expect(context).to have_received(:run_waf).once.with(
         {"server.business_logic.users.login.failure" => "invalid"}, anything,
@@ -61,26 +57,19 @@ RSpec.describe Datadog::AppSec::Monitor::Gateway::Watcher do
     end
 
     it "evaluates only user data on signup" do
-      event = Datadog::AppSec::Instrumentation::Gateway::IdentityEvent.new(
-        framework: "devise", user_id: "42", user_login: "alice",
-      )
-      gateway.push("identity.signup", event)
+      gateway.push("identity.signup", {framework: "devise", user_id: "42", user_login: "alice"})
 
       expect(context).to have_received(:run_waf).once.with({"usr.id" => "42", "usr.login" => "alice"}, anything)
     end
 
     it "evaluates only user data on authenticated request" do
-      event = Datadog::AppSec::Instrumentation::Gateway::IdentityEvent.new(
-        framework: "devise", user_id: "42", session_id: "abc",
-      )
-      gateway.push("identity.authenticated_request", event)
+      gateway.push("identity.authenticated_request", {framework: "devise", user_id: "42", session_id: "abc"})
 
       expect(context).to have_received(:run_waf).once.with({"usr.id" => "42", "usr.session_id" => "abc"}, anything)
     end
 
     it "does not run WAF on authenticated request without user data" do
-      event = Datadog::AppSec::Instrumentation::Gateway::IdentityEvent.new(framework: "devise")
-      gateway.push("identity.authenticated_request", event)
+      gateway.push("identity.authenticated_request", {framework: "devise"})
 
       expect(context).not_to have_received(:run_waf)
     end
@@ -99,9 +88,7 @@ RSpec.describe Datadog::AppSec::Monitor::Gateway::Watcher do
 
       let(:security_event) { instance_double(Datadog::AppSec::SecurityEvent) }
 
-      let(:event) do
-        Datadog::AppSec::Instrumentation::Gateway::IdentityEvent.new(framework: "devise", user_id: "42")
-      end
+      let(:event) { {framework: "devise", user_id: "42"} }
 
       before do
         allow(Datadog::AppSec::SecurityEvent).to receive(:new).and_return(security_event)
@@ -135,8 +122,7 @@ RSpec.describe Datadog::AppSec::Monitor::Gateway::Watcher do
       before { allow(Datadog::AppSec).to receive(:active_context).and_return(nil) }
 
       it "does not run WAF" do
-        event = Datadog::AppSec::Instrumentation::Gateway::IdentityEvent.new(framework: "devise", user_id: "42")
-        gateway.push("identity.login_success", event)
+        gateway.push("identity.login_success", {framework: "devise", user_id: "42"})
 
         expect(context).not_to have_received(:run_waf)
       end
