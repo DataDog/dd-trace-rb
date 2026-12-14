@@ -416,6 +416,19 @@ RSpec.describe Datadog::Core::Transport::HTTP::Adapters::Native, :native_http do
       expect(adapter.call(env)).to be_ok
     end
 
+    it "keeps working in every child when several threads fork at the same time" do
+      expect(adapter.call(env)).to be_ok
+
+      children = Array.new(4) do
+        Thread.new { fork { exit!(adapter.call(env).ok? ? 0 : 1) } }
+      end.map(&:value)
+
+      statuses = children.map { |child| Timeout.timeout(30) { Process.wait2(child).last.exitstatus } }
+      expect(statuses).to all(eq(0))
+
+      expect(adapter.call(env)).to be_ok
+    end
+
     it "keeps working after several forks, with several clients" do
       adapters = [adapter, described_class.new(base_url: agent.base_url, timeout: timeout)]
       adapters.each { |each| expect(each.call(env)).to be_ok }

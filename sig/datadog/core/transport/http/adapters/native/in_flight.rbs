@@ -1,0 +1,36 @@
+module Datadog
+  module Core
+    module Transport
+      module HTTP
+        module Adapters
+          class Native
+            class InFlight
+              class Closed < StandardError
+              end
+
+              @mutex: Thread::Mutex
+
+              @condition: Thread::ConditionVariable
+
+              @active: Integer
+
+              @pauses: Integer
+
+              @closed: bool
+
+              def initialize: () -> void
+
+              def track: [T] () { () -> T } -> T
+
+              def pause: () -> nil
+
+              def resume: () -> nil
+
+              def close: () -> bool
+            end
+          end
+        end
+      end
+    end
+  end
+end

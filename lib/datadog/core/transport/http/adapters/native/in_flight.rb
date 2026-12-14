@@ -53,7 +53,7 @@ module Datadog
               end
 
               # Waits until nothing is in flight, and keeps new calls waiting until a matching {#resume}.
-              # Pauses stack: concurrent forks each pause and resume the guard.
+              # Pauses stack, though the fork hooks never overlap them.
               def pause
                 @mutex.synchronize do
                   @pauses += 1

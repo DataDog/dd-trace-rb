@@ -1,6 +1,7 @@
 require "spec_helper"
 
 require "stringio"
+require "timeout"
 require "uri"
 require "datadog/core/configuration/agent_settings"
 require "datadog/core/configuration/ext"
@@ -382,6 +383,66 @@ RSpec.describe Datadog::Core::Transport::HTTP::Adapters::Native do
       [request, forking].each(&:join)
       expect(paused).to be(true)
       hooks[:parent].call
+    end
+
+    it "prepares one fork at a time, until its parent hook" do
+      described_class.register_fork_hooks
+      prepared = Queue.new
+      allow(client_class).to receive(:_native_before_fork) { prepared << true }
+
+      first = Thread.new do
+        hooks[:before].call
+        Thread.stop
+        hooks[:parent].call
+      end
+      Thread.pass until first.status == "sleep"
+
+      second = Thread.new do
+        hooks[:before].call
+        hooks[:parent].call
+      end
+      Thread.pass until second.status == "sleep" || !second.status
+      expect(second.status).to eq("sleep")
+      expect(prepared.size).to eq(1)
+
+      first.run
+      [first, second].each(&:join)
+      expect(prepared.size).to eq(2)
+    end
+
+    it "lets the next fork start after the child hook" do
+      described_class.register_fork_hooks
+
+      hooks[:before].call
+      hooks[:child].call
+
+      expect(client_class).to receive(:_native_before_fork)
+      hooks[:before].call
+      hooks[:parent].call
+    end
+
+    it "releases the fork after a failed preparation" do
+      described_class.register_fork_hooks
+      allow(client_class).to receive(:_native_before_fork).and_raise("boom")
+      allow(Datadog.logger).to receive(:warn)
+
+      hooks[:before].call
+      hooks[:parent].call
+
+      next_fork = Thread.new do
+        hooks[:before].call
+        hooks[:parent].call
+      end
+      expect(Timeout.timeout(1) { next_fork.join }).to be_truthy
+    end
+
+    it "does not touch the runtime when the after hooks run without a fork in progress" do
+      described_class.register_fork_hooks
+
+      expect(client_class).not_to receive(:_native_after_fork_in_parent)
+      expect(client_class).not_to receive(:_native_after_fork_in_child)
+      hooks[:parent].call
+      hooks[:child].call
     end
 
     it "logs and carries on when the native runtime cannot be prepared" do

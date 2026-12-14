@@ -8,6 +8,8 @@ module Datadog
 
             FORK_GUARD: InFlight
 
+            FORK_LOCK: Thread::Mutex
+
             REGISTER_FORK_HOOKS_MUTEX: Thread::Mutex
 
             self.@fork_hooks_registered: bool?
@@ -84,31 +86,6 @@ module Datadog
               private
 
               def headers_by_name: (Array[[String, String]] headers) -> Hash[String, String]
-            end
-
-            class InFlight
-              class Closed < StandardError
-              end
-
-              @mutex: Thread::Mutex
-
-              @condition: Thread::ConditionVariable
-
-              @active: Integer
-
-              @pauses: Integer
-
-              @closed: bool
-
-              def initialize: () -> void
-
-              def track: [T] () { () -> T } -> T
-
-              def pause: () -> nil
-
-              def resume: () -> nil
-
-              def close: () -> bool
             end
 
             # Defined by the `libdatadog_api` C extension (ext/libdatadog_api/http_client.c).

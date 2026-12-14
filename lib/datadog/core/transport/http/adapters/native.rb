@@ -52,6 +52,11 @@ module Datadog
             FORK_GUARD = InFlight.new
             private_constant :FORK_GUARD
 
+            # Held from the before-fork hook until the parent or child hook: the shared runtime serves one fork at
+            # a time, and a pause copied into a child would never be resumed.
+            FORK_LOCK = Mutex.new
+            private_constant :FORK_LOCK
+
             REGISTER_FORK_HOOKS_MUTEX = Mutex.new
             private_constant :REGISTER_FORK_HOOKS_MUTEX
 
@@ -70,7 +75,8 @@ module Datadog
 
             # Registers, once per process, the hooks that keep a `fork` safe for the runtime shared by all the
             # native clients: before the fork the runtime is paused, once no send is in flight (and new sends wait),
-            # and afterwards it is restarted, in the parent and in the child.
+            # and afterwards it is restarted, in the parent and in the child. A thread that forks while another
+            # fork is under way waits in its before-fork hook.
             #
             # They are never removed, and do nothing while no client was created.
             def self.register_fork_hooks
@@ -82,6 +88,7 @@ module Datadog
 
               Core::Utils::AtForkMonkeyPatch.at_fork_blocks(
                 before: proc do
+                  FORK_LOCK.lock
                   FORK_GUARD.pause
                   Client._native_before_fork
                 rescue => e
@@ -89,18 +96,20 @@ module Datadog
                   Datadog.logger.warn { "Native HTTP client before-fork preparation failed: #{e.class}: #{e.message}" }
                 end,
                 parent: proc do
-                  Client._native_after_fork_in_parent
+                  Client._native_after_fork_in_parent if FORK_LOCK.owned?
                 rescue => e
                   Datadog.logger.warn { "Native HTTP client after-fork reset failed in the parent: #{e.class}: #{e.message}" }
                 ensure
                   FORK_GUARD.resume
+                  FORK_LOCK.unlock if FORK_LOCK.owned?
                 end,
                 child: proc do
-                  Client._native_after_fork_in_child
+                  Client._native_after_fork_in_child if FORK_LOCK.owned?
                 rescue => e
                   Datadog.logger.warn { "Native HTTP client after-fork reset failed in the child: #{e.class}: #{e.message}" }
                 ensure
                   FORK_GUARD.resume
+                  FORK_LOCK.unlock if FORK_LOCK.owned?
                 end,
               )
 
