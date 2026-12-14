@@ -11,11 +11,19 @@ module Datadog
 
           WATCHED_LOGIN_EVENTS: Array[String]
 
+          IDENTITY_EVENTS: Array[String]
+
+          BUSINESS_LOGIC_ADDRESSES: Hash[String, String]
+
           def self.watch: () -> void
 
           def self.watch_user_id: (?Instrumentation::Gateway gateway) -> void
 
           def self.watch_user_login: (?Instrumentation::Gateway gateway) -> void
+
+          def self.watch_identity_events: (?Instrumentation::Gateway gateway) -> void
+
+          def self.watch_custom_sdk_event: (?Instrumentation::Gateway gateway) -> void
         end
       end
     end
