@@ -1,7 +1,7 @@
 _v: 1
 name: redis
 display_name: Redis
-description: Instruments Redis command and pipelined-command execution through the redis and redis-client clients.
+description: Instruments Redis and RedisClient commands and pipelines to create client database spans.
 packages:
 - name: redis
 - name: redis-client
