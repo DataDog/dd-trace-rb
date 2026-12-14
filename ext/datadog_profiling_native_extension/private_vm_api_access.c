@@ -423,6 +423,11 @@ void self_test_thread_struct(void) {
 // Modifications: None
 #define ISEQ_BODY(iseq) ((iseq)->body)
 
+#ifdef NO_ISEQ_LOCAL
+  #define ISEQ_LOCAL(iseq) (ISEQ_BODY(iseq)->local_iseq)
+  #define ISEQ_PARENT(iseq) (ISEQ_BODY(iseq)->parent_iseq)
+#endif
+
 // Taken from upstream vm_backtrace.c at commit 5f10bd634fb6ae8f74a4ea730176233b0ca96954 (March 2022, Ruby 3.2 trunk)
 // Copyright (C) 1993-2012 Yukihiro Matsumoto
 // to support our custom rb_profile_frames (see below)
@@ -1163,7 +1168,7 @@ static ssize_t calculate_iseq_label(VALUE owner, const rb_iseq_t *iseq, char *bu
     case ISEQ_TYPE_BLOCK: {
       // CRuby uses "block in Foo#bar" and ""block (N levels) in Foo#bar" in backtraces.
       // We use "Foo#bar (block)" because it's much faster and looks better in the UI.
-      const rb_iseq_t* method_iseq = ISEQ_BODY(iseq)->local_iseq;
+      const rb_iseq_t* method_iseq = ISEQ_LOCAL(iseq);
 
       static const char suffix[] = DDTRACE_BLOCK_SUFFIX;
       size_t suffix_len = sizeof(suffix) - 1;
@@ -1189,7 +1194,7 @@ static ssize_t calculate_iseq_label(VALUE owner, const rb_iseq_t *iseq, char *bu
     case ISEQ_TYPE_RESCUE:
     case ISEQ_TYPE_ENSURE:
     case ISEQ_TYPE_EVAL:
-      iseq = ISEQ_BODY(iseq)->parent_iseq;
+      iseq = ISEQ_PARENT(iseq);
       return calculate_iseq_label(owner, iseq, buf, buf_size);
 
     default:
