@@ -1174,7 +1174,7 @@ static ssize_t calculate_iseq_label(VALUE owner, const rb_iseq_t *iseq, char *bu
         memcpy(buf + written, suffix, suffix_len);
         return written + suffix_len;
       } else if (written == ONLY_METHOD_NAME) {
-        VALUE method_name = rb_iseq_base_label(method_iseq);
+        VALUE method_name = rb_iseq_base_label(iseq);
         size_t method_name_len = RSTRING_LEN(method_name);
         if ((method_name_len + suffix_len) <= buf_size) {
           memcpy(buf, RSTRING_PTR(method_name), method_name_len);

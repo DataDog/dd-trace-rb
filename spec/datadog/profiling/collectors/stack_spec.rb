@@ -955,6 +955,22 @@ RSpec.describe Datadog::Profiling::Collectors::Stack do
     end
   end
 
+  it "preserves the class body label of a surviving block after GC" do
+    stub_const("LabelScope", Class.new)
+    # A short-lived thread keeps stale references on the compiler's stack from pinning the class body.
+    callback = Thread.new do
+      RubyVM::InstructionSequence.compile(<<~RUBY).eval
+        class LabelScope
+          proc { |&sample| sample.call }
+        end
+      RUBY
+    end.value
+    4.times { GC.start(full_mark: true, immediate_sweep: true) }
+
+    stack = callback.call { sample_and_decode(Thread.current) }
+    expect(stack).to include(have_attributes(label: "<class:LabelScope> (block)"))
+  end
+
   context "when sampling a thread calling a method on a class nested under an anonymous module" do
     let(:show_classes) { true }
     let(:named_under_anonymous) do
