@@ -12,6 +12,11 @@ module Datadog
         LOGIN_FAILURE_EVENT = "users.login.failure"
         SIGNUP_EVENT = "users.signup"
         USER_LOGIN_KEYS = ["usr.login", :"usr.login"].freeze
+        IDENTITY_EVENT_MAPPING = {
+          LOGIN_SUCCESS_EVENT => "identity.login_success",
+          LOGIN_FAILURE_EVENT => "identity.login_failure",
+          SIGNUP_EVENT => "identity.signup",
+        }.freeze
 
         class << self
           # Attach login success event information to the trace
@@ -143,7 +148,13 @@ module Datadog
               end
             end
 
-            ::Datadog::AppSec::Instrumentation.gateway.push("appsec.events.user_lifecycle", event)
+            if (identity_event = IDENTITY_EVENT_MAPPING[event])
+              ::Datadog::AppSec::Instrumentation.gateway.push(
+                identity_event, ::Datadog::AppSec::Instrumentation::Gateway::IdentityEvent.new(framework: "sdk"),
+              )
+            else
+              ::Datadog::AppSec::Instrumentation.gateway.push("identity.custom_sdk_event", event)
+            end
           end
 
           private

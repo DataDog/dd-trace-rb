@@ -202,8 +202,8 @@ RSpec.describe Datadog::Kit::AppSec::Events::V2 do
         it "sends login to AppSec for evaluation" do
           expect(gateway).to receive(:push)
             .with(
-              "identity.set_user",
-              have_attributes(id: nil, login: "john.snow", session_id: nil),
+              "identity.sdk_set_user",
+              have_attributes(framework: "sdk", user_id: nil, user_login: "john.snow", session_id: nil),
             )
             .and_call_original
 
