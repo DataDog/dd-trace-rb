@@ -2,6 +2,11 @@ require "datadog/profiling/spec_helper"
 
 require "datadog/profiling/collectors/cpu_and_wall_time_worker"
 
+# Without a top-level local, Ruby 4.1 can collect this file's ISeq and change the label
+# in allocation and heap samples from "<top (required)>" to "<top (freed)>".
+# Some specs below rely on "<top (required)>", so keeping the ISeq alive simplifies their expectations.
+_dummy = nil
+
 RSpec.describe Datadog::Profiling::Collectors::CpuAndWallTimeWorker do
   before { skip_if_profiling_not_supported }
 

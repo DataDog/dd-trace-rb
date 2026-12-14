@@ -1179,7 +1179,7 @@ static ssize_t calculate_iseq_label(VALUE owner, const rb_iseq_t *iseq, char *bu
         memcpy(buf + written, suffix, suffix_len);
         return written + suffix_len;
       } else if (written == ONLY_METHOD_NAME) {
-        VALUE method_name = rb_iseq_base_label(iseq);
+        VALUE method_name = ddtrace_iseq_base_label_noalloc(iseq);
         size_t method_name_len = RSTRING_LEN(method_name);
         if ((method_name_len + suffix_len) <= buf_size) {
           memcpy(buf, RSTRING_PTR(method_name), method_name_len);
@@ -1232,12 +1232,19 @@ VALUE ddtrace_location_base_label(const rb_callable_method_entry_t *cme, const r
   if (iseq == NULL) {
     return rb_id2str(cme->def->original_id);
   } else {
-    return rb_iseq_base_label(iseq);
+    return ddtrace_iseq_base_label_noalloc(iseq);
   }
 }
 
 // Always returns a String
-VALUE ddtrace_iseq_base_label(const rb_iseq_t *iseq) {
+VALUE ddtrace_iseq_base_label_noalloc(const rb_iseq_t *iseq) {
+  #ifndef NO_ISEQ_LOCAL
+    // If GC collected the block's local root, local_iseq points to rb_iseq_freed_root.
+    // Asking it for its own label ("<top (freed)>") avoids allocating a Ruby string to
+    // recover the block's original scope (https://github.com/ruby/ruby/pull/20748).
+    const rb_iseq_t *local_iseq = ISEQ_LOCAL(iseq);
+    if (local_iseq != NULL) iseq = local_iseq;
+  #endif
   return rb_iseq_base_label(iseq);
 }
 

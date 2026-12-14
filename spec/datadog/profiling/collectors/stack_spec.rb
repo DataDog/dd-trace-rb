@@ -19,7 +19,18 @@ RSpec.describe Datadog::Profiling::Collectors::Stack do
   let(:raw_reference_stack) { stacks.fetch(:reference).freeze }
   let(:reference_stack) { convert_reference_stack(raw_reference_stack, module_names: false).freeze }
   let(:reference_stack_with_module_names) { convert_reference_stack(raw_reference_stack, module_names: true).freeze }
-  let(:gathered_stack) { stacks.fetch(:gathered).freeze }
+  let(:gathered_stack) do
+    # Ruby 4.1's backtrace API can allocate to recover a block's original scope after GC.
+    # The profiler must avoid allocating, so it reports "<top (freed)>". To compare the stacks,
+    # we restore "<top (required)>" here because the only scopes collected in these examples
+    # are the top levels of required files. Class and module bodies can also be collected,
+    # which is why the LabelScope spec checks the raw sample directly.
+    stacks.fetch(:gathered).map do |frame|
+      next frame unless frame.label.start_with?("<top (freed)>")
+
+      ProfileHelpers::Frame.new(frame.label.sub("<top (freed)>", "<top (required)>"), frame.path, frame.lineno).freeze
+    end.freeze
+  end
   let(:native_filenames_enabled) { false }
   let(:show_classes) { true }
 
@@ -955,20 +966,42 @@ RSpec.describe Datadog::Profiling::Collectors::Stack do
     end
   end
 
-  it "preserves the class body label of a surviving block after GC" do
-    stub_const("LabelScope", Class.new)
-    # A short-lived thread keeps stale references on the compiler's stack from pinning the class body.
-    callback = Thread.new do
-      RubyVM::InstructionSequence.compile(<<~RUBY).eval
-        class LabelScope
-          proc { |&sample| sample.call }
-        end
-      RUBY
-    end.value
-    4.times { GC.start(full_mark: true, immediate_sweep: true) }
+  context "when sampling a block that outlives its class body" do
+    let(:can_collect_class_body) do
+      # TODO: Once Ruby 4.1.0 stable is released, remove the RUBY_DESCRIPTION check for preview1 and preview2.
+      RubyVersion.is?(">= 4.1") && !RUBY_DESCRIPTION.match?(/4\.1\.0preview[12]\b/) && !RubyVM.keep_script_lines
+    end
 
-    stack = callback.call { sample_and_decode(Thread.current) }
-    expect(stack).to include(have_attributes(label: "<class:LabelScope> (block)"))
+    subject(:sampled_stack) do
+      stub_const("LabelScope", Class.new)
+      # A short-lived thread keeps stale references on the compiler's stack from pinning the class body.
+      callback = Thread.new do
+        RubyVM::InstructionSequence.compile(<<~RUBY).eval
+          class LabelScope
+            proc { |&sample| sample.call }
+          end
+        RUBY
+      end.value
+      4.times { GC.start(full_mark: true, immediate_sweep: true) }
+
+      callback.call { sample_and_decode(Thread.current) }
+    end
+
+    context "when Ruby can collect the class body ISeq" do
+      before { skip "Ruby retains the class body ISeq" unless can_collect_class_body }
+
+      it "uses the freed root label" do
+        is_expected.to include(have_attributes(path: "<compiled>", label: "<top (freed)> (block)"))
+      end
+    end
+
+    context "when Ruby retains the class body ISeq" do
+      before { skip "Ruby can collect the class body ISeq" if can_collect_class_body }
+
+      it "preserves the class body label" do
+        is_expected.to include(have_attributes(path: "<compiled>", label: "<class:LabelScope> (block)"))
+      end
+    end
   end
 
   context "when sampling a thread calling a method on a class nested under an anonymous module" do
