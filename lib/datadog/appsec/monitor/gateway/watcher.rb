@@ -20,6 +20,7 @@ module Datadog
             identity.login_failure
             identity.signup
             identity.authenticated_request
+            identity.sdk_set_user
           ].freeze
 
           BUSINESS_LOGIC_ADDRESSES = {
