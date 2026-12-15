@@ -306,8 +306,7 @@ module Datadog
         configuration_changed(Component::CONFIGURATION_READY) if component&.configuration_received?
       end
 
-      # Waits until initialization ends: the SDK has marked this provider ready, or initialization failed or
-      # was cancelled. Returns false if it is still initializing after timeout_seconds.
+      # Initialization ends after the SDK marks the provider ready, or when it fails or is cancelled.
       def wait_for_initialization(timeout_seconds)
         deadline = Core::Utils::Time.get_time + timeout_seconds
         @initialization_mutex.synchronize do

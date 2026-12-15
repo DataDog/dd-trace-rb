@@ -364,9 +364,8 @@ module Datadog
         providers.each { |provider| provider.send(:configuration_changed, event) }
         return unless remote_delivery && event == Component::CONFIGURATION_READY
 
-        # Remote Configuration releases the first request when this receiver returns, but the SDK marks a
-        # provider ready on its initializing thread. Wait for that, within the time the request already waits
-        # for the first configuration, so the request does not evaluate defaults from a NOT_READY provider.
+        # Remote Configuration releases the first request when this returns, but the SDK marks providers
+        # ready on another thread. Without this wait, the request can evaluate defaults.
         deadline = Core::Utils::Time.get_time + @settings.remote.boot_timeout_seconds
         providers.each do |provider|
           remaining = deadline - Core::Utils::Time.get_time

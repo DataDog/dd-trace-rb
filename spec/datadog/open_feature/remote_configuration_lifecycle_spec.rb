@@ -61,7 +61,7 @@ RSpec.describe "Feature Flags Remote Configuration lifecycle" do
 
     it "keeps the first configuration from returning until the SDK marks the provider ready" do
       configure("remote_config")
-      # The SDK marks the provider ready on the initializing thread. Delay that, so the race is deterministic.
+      # Delays the SDK's READY step so the race always happens.
       allow(configuration).to receive(:dispatch_provider_event).and_wrap_original do |method, provider, event, *rest|
         sleep 0.1 if event == ::OpenFeature::SDK::ProviderEvent::PROVIDER_READY
         method.call(provider, event, *rest)
@@ -71,7 +71,7 @@ RSpec.describe "Feature Flags Remote Configuration lifecycle" do
       activation = Datadog.send(:components, allow_initialization: false).send(:open_feature_activation)
       try_wait_until { activation.providers.include?(provider) }
 
-      # The Remote Configuration receiver applies the flags; the first request resumes when it returns.
+      # Returns when Remote Configuration would release the first request.
       activation.component.reconfigure!(flags)
 
       expect(configuration.send(:provider_state, provider)).to eq(::OpenFeature::SDK::ProviderState::READY)
