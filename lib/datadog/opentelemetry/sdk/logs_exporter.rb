@@ -58,7 +58,7 @@ module Datadog
         def duplicate_correlation_keys(log_record, attributes)
           settings = Datadog.configuration
           keys = INJECTED_SETTINGS_ATTRIBUTES.select do |key, setting|
-            attributes.key?(key) && attributes[key] == settings.public_send(setting).to_s
+            attributes[key] == settings.public_send(setting).to_s
           end.keys
 
           # Without trace context on the record, the injected IDs are its only link to the trace.
