@@ -46,7 +46,6 @@ module Datadog
       def initialize(rate, max_tokens = nil)
         super()
 
-        # Capacity must reach the one-token admission cost; a rate below 1 otherwise never admits.
         max_tokens = [rate, 1].max if max_tokens.nil?
         initialize_bucket(rate, max_tokens)
 
