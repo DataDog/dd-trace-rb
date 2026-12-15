@@ -52,6 +52,11 @@ module Datadog
 
             stripped = log_record.dup
             stripped.attributes = attributes.reject { |key, _| duplicates.include?(key) }
+            # Before opentelemetry-logs-sdk 0.7, the exporter reports `total_recorded_attributes` minus the
+            # attributes it sends as dropped by the SDK limits; keep removed duplicates out of that count.
+            if stripped.respond_to?(:total_recorded_attributes=)
+              stripped.total_recorded_attributes = log_record.total_recorded_attributes.to_i - duplicates.size
+            end
             stripped
           end
         end

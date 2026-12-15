@@ -109,7 +109,9 @@
 - `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` - Custom endpoint (defaults to the Datadog agent otlp endpoint)
 
 > [!NOTE]
-> Datadog log injection (`DD_LOGS_INJECTION`) stays enabled when OpenTelemetry logs export is enabled, so supported loggers (Rails, Lograge, SemanticLogger, ActiveJob) keep `dd.trace_id` and `dd.span_id` in their own output. Exported OpenTelemetry log records carry trace context in their own `trace_id` and `span_id` fields. If a bridge such as the SemanticLogger OpenTelemetry appender forwards an injected logger to OpenTelemetry, the `dd`, `dd.trace_id`, `dd.span_id`, `dd.env`, `dd.service` and `dd.version` attributes are removed from the exported record.
+> Datadog log injection (`DD_LOGS_INJECTION`) stays enabled when OpenTelemetry logs export is enabled, so supported loggers (Rails, Lograge, SemanticLogger, ActiveJob) keep `dd.trace_id` and `dd.span_id` in their own output. Exported OpenTelemetry log records carry trace context in their own `trace_id` and `span_id` fields.
+>
+> If a bridge forwards an injected logger to OpenTelemetry with the injected fields as log attributes, such as the SemanticLogger 5 OpenTelemetry appender, the exported record drops only the attributes that repeat its own context: `dd.trace_id` and `dd.span_id` when they match the record's trace and span, `dd.env`, `dd.service` and `dd.version` when they match the configured values, and a `dd` attribute holding only those fields. Other attributes are kept, including the injected IDs when the record has no trace context of its own. The log body is never changed, so fields that a bridge puts in the body, such as the SemanticLogger 4 appender's named tags, are exported as they are.
 
 ## Limitations
 

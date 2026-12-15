@@ -352,6 +352,16 @@ RSpec.describe "OpenTelemetry Logs Integration", ruby: ">= 3.1" do
         it "drops the duplicates from the exported record" do
           expect(exported_attribute_keys).to contain_exactly("dd.custom", "ddsource", "user.id")
         end
+
+        it "does not report the dropped duplicates as attributes dropped by limits" do
+          exported_attribute_keys
+          record = JSON.parse(Net::HTTP.get_response(URI("#{testagent_base_uri}/logs")).body)
+            .flat_map { |entry| Array(entry["resource_logs"]) }
+            .flat_map { |log| Array(log["scope_logs"]) }
+            .flat_map { |scope_log| Array(scope_log["log_records"]) }
+            .find { |log_record| log_record.dig("body", "string_value")&.include?(body_text) }
+          expect(record.fetch("dropped_attributes_count", 0)).to eq(0)
+        end
       end
 
       context "with application values that differ from the injected ones" do

@@ -72,6 +72,7 @@ module OpenTelemetry
         attr_accessor attributes: ::Hash[::String, untyped]?
         attr_accessor span_id: ::String?
         attr_accessor trace_id: ::String?
+        attr_accessor total_recorded_attributes: ::Integer
       end
 
       module Export
