@@ -57,6 +57,8 @@ module Datadog
 
       def activated?: () -> bool
 
+      def delivery_source: () -> String?
+
       def providers: () -> Array[Provider]
 
       def after_fork: () -> void

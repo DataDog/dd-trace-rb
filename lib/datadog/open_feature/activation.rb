@@ -89,6 +89,10 @@ module Datadog
         @mutex.synchronize { @providers.keys }
       end
 
+      def delivery_source
+        @mutex.synchronize { @delivery_source }
+      end
+
       def after_fork
         FlagSelectionReporter.reset_once_guards
         inherited_providers, component = @mutex.synchronize do
@@ -97,9 +101,7 @@ module Datadog
         inherited_providers.each { |provider| provider.send(:after_fork, component) }
 
         configuration_source, dropped_flag_selection = @mutex.synchronize do
-          if @shutdown || !@delivery_started
-            [nil, nil]
-          elsif @delivery_source == Configuration::Source::REMOTE_CONFIG
+          if @shutdown || !@delivery_started || @delivery_source == Configuration::Source::REMOTE_CONFIG
             [nil, nil]
           else
             [@configuration_source, (@claimed_flag_selection if @flag_selection_dropped)]

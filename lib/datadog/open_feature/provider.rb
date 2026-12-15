@@ -165,8 +165,9 @@ module Datadog
           message = "Feature Flags provider initialization timed out while waiting for configuration"
           if remote_configuration_not_polling?
             message += ": Remote Configuration polling starts with the first request through Datadog's Rack " \
-              "middleware, so use set_provider instead of set_provider_and_wait before that request, " \
-              "or the agentless configuration source in processes that serve no request"
+              "middleware. With set_provider, the provider becomes ready when the flags arrive; raise " \
+              "initialization_timeout_ms if the first request comes later, or use the agentless configuration " \
+              "source in processes that serve no request"
           end
           Datadog.logger.error(message)
           fail_initialization(component, message)
@@ -306,7 +307,7 @@ module Datadog
         components = Datadog.send(:components, allow_initialization: false)
         return false unless components
 
-        Configuration::Source.resolve(Datadog.configuration).source == Configuration::Source::REMOTE_CONFIG &&
+        components.send(:open_feature_activation)&.delivery_source == Configuration::Source::REMOTE_CONFIG &&
           !components.remote&.started?
       end
 
