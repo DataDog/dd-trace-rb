@@ -374,6 +374,12 @@ RSpec.describe Datadog::Core::Metrics::Client do
       it_behaves_like "a UDP client", "dogstatsd-host", 9125
     end
 
+    context "when DD_DOGSTATSD_URL is a udp:// URL with port 65535" do
+      let(:dogstatsd_url) { "udp://dogstatsd-host:65535" }
+
+      it_behaves_like "a UDP client", "dogstatsd-host", 65_535
+    end
+
     context "when DD_DOGSTATSD_URL is a udp:// URL without a port" do
       let(:dogstatsd_url) { "udp://dogstatsd-host" }
 
@@ -386,6 +392,12 @@ RSpec.describe Datadog::Core::Metrics::Client do
       "a udp:// URL without a host" => "udp://",
       "a udp:// URL with a non-numeric port" => "udp://dogstatsd-host:port",
       "a URL with an unsupported scheme and credentials" => "http://user:secret@dogstatsd-host:8125",
+      "a udp:// URL with port 0" => "udp://dogstatsd-host:0",
+      "a udp:// URL with a port above 65535" => "udp://dogstatsd-host:70000",
+      "a udp:// URL with a path" => "udp://dogstatsd-host:8125/metrics",
+      "a udp:// URL with a query" => "udp://dogstatsd-host:8125?key=value",
+      "a udp:// URL with a fragment" => "udp://dogstatsd-host:8125#fragment",
+      "a udp:// URL with user information" => "udp://user:secret@dogstatsd-host:8125",
     }.each do |url_description, url|
       context "when DD_DOGSTATSD_URL is #{url_description}" do
         let(:dogstatsd_url) { url }

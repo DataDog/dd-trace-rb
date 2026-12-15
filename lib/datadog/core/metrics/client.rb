@@ -174,7 +174,8 @@ module Datadog
 
         DOGSTATSD_UDP_URL_PREFIX = "udp://"
         DOGSTATSD_UNIX_URL_PREFIX = "unix://"
-        private_constant :DOGSTATSD_UDP_URL_PREFIX, :DOGSTATSD_UNIX_URL_PREFIX
+        DOGSTATSD_UDP_PORTS = (1..65_535).freeze
+        private_constant :DOGSTATSD_UDP_URL_PREFIX, :DOGSTATSD_UNIX_URL_PREFIX, :DOGSTATSD_UDP_PORTS
 
         # Builds a statsd client for the endpoint named by DD_DOGSTATSD_URL or
         # DD_DOGSTATSD_SOCKET, when neither DD_AGENT_HOST nor DD_METRIC_AGENT_PORT is set.
@@ -221,13 +222,20 @@ module Datadog
           nil
         end
 
-        # Parses a udp:// URL that names a host.
+        # Parses a udp://HOST[:PORT] URL.
         #
         # @param udp_url [String] a URL that starts with udp://
-        # @return [URI::Generic, nil] nil when udp_url is malformed or has no host
+        # @return [URI::Generic, nil] nil when udp_url is malformed, has no host, has a port
+        #   outside 1-65535, or has user information, a path, a query or a fragment
         def parse_udp_uri(udp_url)
           udp_uri = URI.parse(udp_url)
-          udp_uri unless udp_uri.hostname.to_s.empty?
+          return if udp_uri.hostname.to_s.empty?
+          return if udp_uri.userinfo || !udp_uri.path.to_s.empty? || udp_uri.query || udp_uri.fragment
+
+          udp_port = udp_uri.port
+          return if udp_port && !DOGSTATSD_UDP_PORTS.cover?(udp_port)
+
+          udp_uri
         rescue URI::InvalidURIError
           nil
         end

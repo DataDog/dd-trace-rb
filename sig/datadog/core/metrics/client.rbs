@@ -64,6 +64,8 @@ module Datadog
 
         DOGSTATSD_UNIX_URL_PREFIX: "unix://"
 
+        DOGSTATSD_UDP_PORTS: Range[Integer]
+
         def dogstatsd_env_client: (Hash[Symbol, bool] options) -> Datadog::Statsd?
 
         def dogstatsd_url_client: (String dogstatsd_url, Hash[Symbol, bool] options) -> Datadog::Statsd?
