@@ -51,6 +51,14 @@ RSpec.describe "Feature Flags agentless delivery across Datadog.configure", webm
     end
   end
 
+  def flag_configuration(created_at, value)
+    flags = %({"id":"1","createdAt":"#{created_at}","format":"SERVER","environment":{"name":"test"},) +
+      %("flags":{"f":{"key":"f","enabled":true,"variationType":"STRING",) +
+      %("variations":{"a":{"key":"a","value":"#{value}"}},) +
+      %("allocations":[{"key":"al","rules":[],"splits":[{"variationKey":"a","shards":[]}],"doLog":false}]}}})
+    %({"data":{"type":"universal-flag-configuration","id":"1","attributes":#{flags}}})
+  end
+
   def next_request
     Timeout.timeout(5) { requests.pop }
   end
@@ -124,14 +132,6 @@ RSpec.describe "Feature Flags agentless delivery across Datadog.configure", webm
   end
 
   context "after the engine rejects a later payload" do
-    def flag_configuration(created_at, value)
-      flags = %({"id":"1","createdAt":"#{created_at}","format":"SERVER","environment":{"name":"test"},) +
-        %("flags":{"f":{"key":"f","enabled":true,"variationType":"STRING",) +
-        %("variations":{"a":{"key":"a","value":"#{value}"}},) +
-        %("allocations":[{"key":"al","rules":[],"splits":[{"variationKey":"a","shards":[]}],"doLog":false}]}}})
-      %({"data":{"type":"universal-flag-configuration","id":"1","attributes":#{flags}}})
-    end
-
     def evaluate
       configuration.provider.fetch_string_value(flag_key: "f", default_value: "default", evaluation_context: nil).value
     end
@@ -158,6 +158,42 @@ RSpec.describe "Feature Flags agentless delivery across Datadog.configure", webm
       expect(evaluate).to eq("accepted")
       expect(drain(events)).to eq([])
       expect(next_request.headers["If-None-Match"]).to eq("v1")
+    end
+  end
+
+  context "when a configuration-changed handler calls Datadog.configure" do
+    before do
+      responses = Queue.new
+      responses << {status: 200, body: flag_configuration("2024-04-17T19:40:53.716Z", "first"), headers: {"ETag" => "v1"}}
+      responses << {status: 200, body: flag_configuration("2024-04-18T19:40:53.716Z", "second"), headers: {"ETag" => "v2"}}
+      stub_request(:get, %r{\Ahttp://ffe\.test/config}).to_return do |request|
+        requests << request
+        responses.empty? ? {status: 304} : responses.pop
+      end
+      configure
+      configuration.set_provider_and_wait(Datadog::OpenFeature::Provider.new, domain: "first")
+      configuration.set_provider_and_wait(Datadog::OpenFeature::Provider.new, domain: "second")
+      next_request
+      drain(events)
+    end
+
+    it "notifies every provider of the change" do
+      changed_events = 0
+      reconfigured = false
+      configuration.add_handler(
+        ::OpenFeature::SDK::ProviderEvent::PROVIDER_CONFIGURATION_CHANGED,
+        ->(_) {
+          changed_events += 1
+          next if reconfigured
+
+          reconfigured = true
+          configure
+        },
+      )
+
+      Datadog.send(:components).send(:open_feature_activation).instance_variable_get(:@configuration_source).send(:poll)
+
+      expect(changed_events).to eq(2)
     end
   end
 

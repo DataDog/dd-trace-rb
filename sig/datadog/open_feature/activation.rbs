@@ -47,6 +47,8 @@ module Datadog
 
       @shutdown: bool
 
+      @configuration_lost: bool
+
       @mutex: Thread::Mutex
 
       attr_reader component: Component?

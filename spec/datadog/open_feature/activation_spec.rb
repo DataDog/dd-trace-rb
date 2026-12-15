@@ -194,6 +194,26 @@ RSpec.describe Datadog::OpenFeature::Activation do
       expect(second_provider_events).to eq([:lost])
     end
 
+    it "keeps notifying providers when a handler hands the configuration over" do
+      apply = nil
+      allow(Datadog::OpenFeature::Agentless::ConfigurationSource).to receive(:build) do |_settings, **options|
+        apply = options.fetch(:apply)
+        configuration_source
+      end
+      allow(component).to receive(:reconfigure!).and_return(:changed)
+      allow(component).to receive(:configuration_received?).and_return(true)
+      replacement = instance_double(described_class, resume_from: nil)
+      allow(provider).to receive(:configuration_changed).with(:changed) { activation.shutdown!(replacement) }
+      allow(second_provider).to receive(:configuration_changed)
+      activation.activate(provider)
+      activation.activate(second_provider)
+
+      apply.call("ufc-payload", "v2")
+
+      expect(replacement).to have_received(:resume_from).with(hash_including(configuration: "ufc-payload"))
+      expect(second_provider).to have_received(:configuration_changed).once.with(:changed)
+    end
+
     it "starts agentless delivery with debug logging enabled" do
       expect(activation.activate(provider)).to be(component)
       expect(configuration_source).to have_received(:start).once

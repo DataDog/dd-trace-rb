@@ -36,6 +36,7 @@ module Datadog
         @activated = false
         @delivery_started = false
         @shutdown = false
+        @configuration_lost = false
         @mutex = Mutex.new
       end
 
@@ -191,6 +192,7 @@ module Datadog
           if replacement && handover
             replacement.resume_from(handover)
           else
+            @mutex.synchronize { @configuration_lost = true }
             configuration_changed(Component::CONFIGURATION_LOST)
           end
         end
@@ -434,11 +436,11 @@ module Datadog
       end
 
       # A handler can call Datadog.shutdown!, which reports CONFIGURATION_LOST to every provider, so later providers
-      # must not then get the earlier event. CONFIGURATION_LOST itself is reported after shutdown, sometimes while
-      # @mutex is held.
+      # must not then get the earlier event. After a handover they keep the configuration, so they still get it.
+      # CONFIGURATION_LOST itself is reported after shutdown, sometimes while @mutex is held.
       def notify_providers(providers, event)
         providers.each do |provider|
-          break if event != Component::CONFIGURATION_LOST && @mutex.synchronize { @shutdown }
+          break if event != Component::CONFIGURATION_LOST && @mutex.synchronize { @configuration_lost }
 
           provider.send(:configuration_changed, event)
         end
