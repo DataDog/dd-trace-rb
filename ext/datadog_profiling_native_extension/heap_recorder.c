@@ -61,10 +61,6 @@ typedef struct {
 static heap_record_t* heap_record_new(heap_recorder_t*, ddog_prof_Slice_Location);
 static void heap_record_free(heap_recorder_t*, heap_record_t*, bool should_unintern);
 
-#if MAX_FRAMES_LIMIT > UINT16_MAX
-  #error Frames len type not compatible with MAX_FRAMES_LIMIT
-#endif
-
 static int heap_record_cmp_st(st_data_t, st_data_t);
 static st_index_t heap_record_hash_st(st_data_t);
 static const struct st_hash_type st_hash_type_heap_record = { .compare = heap_record_cmp_st, .hash = heap_record_hash_st };
@@ -1049,11 +1045,11 @@ static VALUE object_record_inspect(heap_recorder_t *recorder, object_record *rec
 // Heap Record API
 // ==============
 static heap_record_t* heap_record_new(heap_recorder_t *recorder, ddog_prof_Slice_Location locations) {
-  uint16_t frames_len = locations.len;
-  if (frames_len > MAX_FRAMES_LIMIT) {
+  if (locations.len > MAX_FRAMES_LIMIT) {
     // This is not expected as MAX_FRAMES_LIMIT is shared with the stacktrace construction mechanism
-    raise_error(rb_eRuntimeError, "Found stack with more than %d frames (%d)", MAX_FRAMES_LIMIT, frames_len);
+    raise_error(rb_eRuntimeError, "Found stack with more than %d frames (%zu)", MAX_FRAMES_LIMIT, (size_t) locations.len);
   }
+  uint16_t frames_len = (uint16_t) locations.len;
   heap_record_t *stack = calloc(1, sizeof(heap_record_t) + frames_len * sizeof(heap_frame)); // See "note on calloc vs ruby_xcalloc use" above
   stack->num_tracked_objects = 0;
   stack->frames_len = frames_len;
