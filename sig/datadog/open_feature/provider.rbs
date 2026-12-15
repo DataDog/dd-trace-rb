@@ -23,6 +23,8 @@ module Datadog
 
       @initializing: bool
 
+      @ready_recovery_pending: bool
+
       @initialization_thread: Thread?
 
       @awaiting_ready_after_fork: bool
@@ -128,6 +130,8 @@ module Datadog
       def after_fork: (Component? component) -> void
 
       def wait_for_initialization: (Float | Integer timeout_seconds) -> bool
+
+      def end_ready_recovery: () -> void
 
       def end_initialization: () -> void
 

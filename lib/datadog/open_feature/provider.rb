@@ -113,6 +113,7 @@ module Datadog
         @initialization_mutex = Mutex.new
         @initialization_condition = ConditionVariable.new
         @initializing = false
+        @ready_recovery_pending = false
         @initialization_thread = nil
         @awaiting_ready_after_fork = false
         @initialization_failed = false
@@ -138,6 +139,7 @@ module Datadog
           @initialization_failed = false
           @provider_error_observed = false
           @ready_pending = false
+          @ready_recovery_pending = false
           @ready_dispatch_claimed = false
           @stale_emitted = false
           @stale_pending = false
@@ -198,6 +200,7 @@ module Datadog
 
           @shutdown = true
           @initializing = false
+          @ready_recovery_pending = false
           @initialization_condition.broadcast
           @initialization_thread = nil
           error_handler = @error_handler
@@ -291,6 +294,7 @@ module Datadog
           return if @shutdown || !@initializing || @initialization_thread&.alive?
 
           @initializing = false
+          @ready_recovery_pending = false
           @initialization_condition.broadcast
           @initialization_thread = nil
           @waiting_component = nil
@@ -307,10 +311,11 @@ module Datadog
       end
 
       # Initialization ends after the SDK marks the provider ready, or when it fails or is cancelled.
+      # A timed-out provider that received flags still owes the SDK the READY that recovers it.
       def wait_for_initialization(timeout_seconds)
         deadline = Core::Utils::Time.get_time + timeout_seconds
         @initialization_mutex.synchronize do
-          while @initializing
+          while @initializing || @ready_recovery_pending
             remaining = deadline - Core::Utils::Time.get_time
             return false unless remaining.positive?
 
@@ -318,6 +323,13 @@ module Datadog
           end
         end
         true
+      end
+
+      def end_ready_recovery
+        @initialization_mutex.synchronize do
+          @ready_recovery_pending = false
+          @initialization_condition.broadcast
+        end
       end
 
       def end_initialization
@@ -356,6 +368,7 @@ module Datadog
           else
             @initialization_failed = true
             @ready_pending ||= !!component&.configuration_received?
+            @ready_recovery_pending = @ready_pending
             [false, handler]
           end
         end
@@ -436,7 +449,10 @@ module Datadog
             end
           end
         end
-        emit_state_event(::OpenFeature::SDK::ProviderEvent::PROVIDER_READY) if emit_ready
+        return unless emit_ready
+
+        emit_state_event(::OpenFeature::SDK::ProviderEvent::PROVIDER_READY)
+        end_ready_recovery
       end
 
       def provider_ready(_details)
@@ -478,6 +494,7 @@ module Datadog
             elsif @initialization_failed && !@provider_error_observed
               @stale_emitted = false
               @ready_pending = true
+              @ready_recovery_pending = true
               nil
             elsif @stale_emitted
               @stale_emitted = false
@@ -495,6 +512,8 @@ module Datadog
             ::OpenFeature::SDK::ProviderEvent::PROVIDER_CONFIGURATION_CHANGED
           elsif event == Component::CONFIGURATION_LOST
             @ready_pending = false
+            @ready_recovery_pending = false
+            @initialization_condition.broadcast
             if @initializing
               @stale_pending = true
               nil
