@@ -111,6 +111,7 @@ module Datadog
         @flag_selection = Configuration::FlagSelection.canonicalize(flag_selection)
         @metadata = ::OpenFeature::SDK::Provider::ProviderMetadata.new(name: NAME).freeze
         @initialization_mutex = Mutex.new
+        @initialization_condition = ConditionVariable.new
         @initializing = false
         @initialization_thread = nil
         @awaiting_ready_after_fork = false
@@ -159,7 +160,7 @@ module Datadog
 
         case wait_result
         when Component::CONFIGURATION_READY
-          @initialization_mutex.synchronize { @initializing = false } unless ready_handler_installed
+          end_initialization unless ready_handler_installed
           Datadog.logger.debug { "Feature Flags: provider initialized successfully" }
         when Component::CONFIGURATION_TIMEOUT
           message = "Feature Flags provider initialization timed out while waiting for configuration"
@@ -197,6 +198,7 @@ module Datadog
 
           @shutdown = true
           @initializing = false
+          @initialization_condition.broadcast
           @initialization_thread = nil
           error_handler = @error_handler
           initialization_ready_handler = @initialization_ready_handler
@@ -289,6 +291,7 @@ module Datadog
           return if @shutdown || !@initializing || @initialization_thread&.alive?
 
           @initializing = false
+          @initialization_condition.broadcast
           @initialization_thread = nil
           @waiting_component = nil
           @awaiting_ready_after_fork = true
@@ -301,6 +304,28 @@ module Datadog
           @configuration&.remove_handler(::OpenFeature::SDK::ProviderEvent::PROVIDER_READY, handler)
         end
         configuration_changed(Component::CONFIGURATION_READY) if component&.configuration_received?
+      end
+
+      # Waits until initialization ends: the SDK has marked this provider ready, or initialization failed or
+      # was cancelled. Returns false if it is still initializing after timeout_seconds.
+      def wait_for_initialization(timeout_seconds)
+        deadline = Core::Utils::Time.get_time + timeout_seconds
+        @initialization_mutex.synchronize do
+          while @initializing
+            remaining = deadline - Core::Utils::Time.get_time
+            return false unless remaining.positive?
+
+            @initialization_condition.wait(@initialization_mutex, remaining)
+          end
+        end
+        true
+      end
+
+      def end_initialization
+        @initialization_mutex.synchronize do
+          @initializing = false
+          @initialization_condition.broadcast
+        end
       end
 
       def remote_configuration_not_polling?
@@ -325,6 +350,7 @@ module Datadog
           @initialization_ready_handler = nil
           @stale_pending = false
           @initializing = false
+          @initialization_condition.broadcast
           @initialization_thread = nil
           if @shutdown
             [true, handler]
@@ -347,7 +373,10 @@ module Datadog
 
       def cancel_initialization_if_shutdown!
         cancelled = @initialization_mutex.synchronize do
-          @initializing = false if @shutdown
+          if @shutdown
+            @initializing = false
+            @initialization_condition.broadcast
+          end
           @shutdown
         end
         raise INITIALIZATION_CANCELLED_MESSAGE if cancelled
@@ -420,6 +449,7 @@ module Datadog
           handler = @initialization_ready_handler
           @initialization_ready_handler = nil
           @initializing = false
+          @initialization_condition.broadcast
           @initialization_thread = nil
           if @stale_pending && !@shutdown
             @stale_pending = false

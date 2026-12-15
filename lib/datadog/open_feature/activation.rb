@@ -358,8 +358,20 @@ module Datadog
       end
 
       def configuration_changed(event)
-        providers = @mutex.synchronize { @providers.keys }
+        providers, remote_delivery = @mutex.synchronize do
+          [@providers.keys, @delivery_source == Configuration::Source::REMOTE_CONFIG]
+        end
         providers.each { |provider| provider.send(:configuration_changed, event) }
+        return unless remote_delivery && event == Component::CONFIGURATION_READY
+
+        # Remote Configuration releases the first request when this receiver returns, but the SDK marks a
+        # provider ready on its initializing thread. Wait for that, within the time the request already waits
+        # for the first configuration, so the request does not evaluate defaults from a NOT_READY provider.
+        deadline = Core::Utils::Time.get_time + @settings.remote.boot_timeout_seconds
+        providers.each do |provider|
+          remaining = deadline - Core::Utils::Time.get_time
+          break unless remaining.positive? && provider.send(:wait_for_initialization, remaining)
+        end
       end
     end
   end

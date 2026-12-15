@@ -22,6 +22,11 @@ RSpec.describe "Feature Flags Remote Configuration lifecycle" do
     Datadog.send(:components, allow_initialization: false).remote
   end
 
+  let(:flags) do
+    '{"id":"1","createdAt":"2024-04-17T19:40:53.716Z","format":"SERVER",' \
+      '"environment":{"name":"test"},"flags":{}}'
+  end
+
   before do
     allow_any_instance_of(Datadog::Core::Remote::Negotiation).to receive(:endpoint?).and_return(false)
   end
@@ -52,6 +57,24 @@ RSpec.describe "Feature Flags Remote Configuration lifecycle" do
 
       expect(remote).not_to be_started
       expect(errors).to include(a_string_including("Remote Configuration polling starts with the first request"))
+    end
+
+    it "keeps the first configuration from returning until the SDK marks the provider ready" do
+      configure("remote_config")
+      # The SDK marks the provider ready on the initializing thread. Delay that, so the race is deterministic.
+      allow(configuration).to receive(:dispatch_provider_event).and_wrap_original do |method, provider, event, *rest|
+        sleep 0.1 if event == ::OpenFeature::SDK::ProviderEvent::PROVIDER_READY
+        method.call(provider, event, *rest)
+      end
+      provider = Datadog::OpenFeature::Provider.new
+      configuration.set_provider(provider)
+      activation = Datadog.send(:components, allow_initialization: false).send(:open_feature_activation)
+      try_wait_until { activation.providers.include?(provider) }
+
+      # The Remote Configuration receiver applies the flags; the first request resumes when it returns.
+      activation.component.reconfigure!(flags)
+
+      expect(configuration.send(:provider_state, provider)).to eq(::OpenFeature::SDK::ProviderState::READY)
     end
 
     it "starts one worker, on the first request after a Rails-style reconfiguration" do
@@ -88,10 +111,6 @@ RSpec.describe "Feature Flags Remote Configuration lifecycle" do
   end
 
   context "with the default configuration source", webmock: true do
-    let(:flags) do
-      '{"id":"1","createdAt":"2024-04-17T19:40:53.716Z","format":"SERVER",' \
-        '"environment":{"name":"test"},"flags":{}}'
-    end
     let!(:configuration_requests) do
       stub_request(:get, %r{\Ahttp://ffe\.test/config}).to_return(
         status: 200,
