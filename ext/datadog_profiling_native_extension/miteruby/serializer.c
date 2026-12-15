@@ -49,6 +49,9 @@ typedef struct {
   bool has_previous_sample;
   cpu_time_t cpu_time_at_previous_sample;
   long pending_gc_cpu;
+  // CPU from before a GVL period, which the next stack sample reports: SUSPENDED always lands on a blocking call,
+  // so reporting it on the period's stack would move CPU onto sleep, IO and other blocking calls.
+  long pending_running_cpu;
   monotonic_time_t monotonic_time_at_previous_sample;
 } serializer_thread_context;
 
@@ -470,6 +473,8 @@ static miteruby_sample_values values_since_previous_sample(
       0 : cpu_time - context->cpu_time_at_previous_sample;
     values.cpu_time -= long_min_of(context->pending_gc_cpu, long_max_of(0, values.cpu_time));
     context->pending_gc_cpu = 0;
+    values.cpu_time += context->pending_running_cpu;
+    context->pending_running_cpu = 0;
     context->cpu_time_at_previous_sample = cpu_time;
   }
   context->monotonic_time_at_previous_sample = monotonic_time;
@@ -694,7 +699,7 @@ static uint32_t blocked_state_for(const miteruby_serializer_persistent_state_t *
 }
 
 // Splits the period into: running since the previous sample until SUSPENDED, without the GVL until READY, then
-// waiting for the GVL. All use the period's stack.
+// waiting for the GVL. All use the period's stack. The running part's CPU goes to pending_running_cpu instead.
 static miteruby_serializer_exit_reason_t emit_gvl_period(
   pb_ostream_t *stream, const uint64_t *location_ids, size_t location_count, serializer_thread_context *context,
   const miteruby_event_deduped_gvl_period_t *event, uint32_t blocked_state, monotonic_to_system_epoch_state *time_converter
@@ -706,6 +711,9 @@ static miteruby_serializer_exit_reason_t emit_gvl_period(
 
   if (context->has_previous_sample && suspended_at > context->monotonic_time_at_previous_sample) {
     miteruby_sample_values running = values_since_previous_sample(context, period->suspended_cpu_time, period->suspended_at);
+    long running_cpu = long_max_of(0, running.cpu_time);
+    context->pending_running_cpu += long_min_of(running_cpu, LONG_MAX - context->pending_running_cpu);
+    running.cpu_time = 0;
     RETURN_IF_ERROR(emit_stack_sample(
       stream, location_ids, location_count, running, context, PPROF_STRING_HAD_CPU, monotonic_to_system_epoch_ns(time_converter, suspended_at)
     ));
