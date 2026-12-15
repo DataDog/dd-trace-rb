@@ -326,10 +326,21 @@ module Datadog
         remaining = deadline - Core::Utils::Time.get_time
         return Component::CONFIGURATION_TIMEOUT unless remaining.positive?
 
-        lookup = Thread.new { OpenFeature.reactivate_provider(self) }
+        lookup = Thread.new do
+          OpenFeature.reactivate_provider(self)
+        # A lookup that fails after the timeout has no caller, and Thread.abort_on_exception would re-raise its
+        # error in the main thread.
+        rescue => e
+          e
+        end
         lookup.name = "Datadog::OpenFeature::Provider#reactivate_until"
         lookup.report_on_exception = false
-        lookup.join(remaining) ? lookup.value : Component::CONFIGURATION_TIMEOUT
+        return Component::CONFIGURATION_TIMEOUT unless lookup.join(remaining)
+
+        result = lookup.value
+        raise result if result.is_a?(StandardError)
+
+        result
       end
 
       def fail_initialization(component, message)
@@ -506,11 +517,13 @@ module Datadog
       end
 
       # Datadog.configure can kill the poller before the SDK records READY, so the claim is released for the
-      # replacement's READY, unless the SDK already has READY.
+      # replacement's READY. A delivered READY keeps it, even after its handlers moved the provider to STALE.
       def emit_claimed_ready
+        dispatched = false
         emit_state_event(::OpenFeature::SDK::ProviderEvent::PROVIDER_READY)
+        dispatched = true
       ensure
-        unless @configuration&.send(:provider_state, self) == ::OpenFeature::SDK::ProviderState::READY
+        if !dispatched && @configuration&.send(:provider_state, self) == ::OpenFeature::SDK::ProviderState::ERROR
           @initialization_mutex.synchronize do
             @ready_dispatch_claimed = false
             @ready_pending = true

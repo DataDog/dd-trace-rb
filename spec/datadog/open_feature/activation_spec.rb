@@ -194,24 +194,45 @@ RSpec.describe Datadog::OpenFeature::Activation do
       expect(second_provider_events).to eq([:lost])
     end
 
-    it "keeps notifying providers when a handler hands the configuration over" do
-      apply = nil
-      allow(Datadog::OpenFeature::Agentless::ConfigurationSource).to receive(:build) do |_settings, **options|
-        apply = options.fetch(:apply)
-        configuration_source
+    context "when a handler hands the configuration over" do
+      let(:replacement) { instance_double(described_class, resume_from: nil, handover_lost?: handover_lost) }
+      let(:handover_lost) { false }
+      let(:apply) do
+        apply = nil
+        allow(Datadog::OpenFeature::Agentless::ConfigurationSource).to receive(:build) do |_settings, **options|
+          apply = options.fetch(:apply)
+          configuration_source
+        end
+        activation.activate(provider)
+        activation.activate(second_provider)
+        apply
       end
-      allow(component).to receive(:reconfigure!).and_return(:changed)
-      allow(component).to receive(:configuration_received?).and_return(true)
-      replacement = instance_double(described_class, resume_from: nil)
-      allow(provider).to receive(:configuration_changed).with(:changed) { activation.shutdown!(replacement) }
-      allow(second_provider).to receive(:configuration_changed)
-      activation.activate(provider)
-      activation.activate(second_provider)
 
-      apply.call("ufc-payload", "v2")
+      before do
+        # A double is not an Activation, so Ruby rejects the protected call on it.
+        replacement.singleton_class.send(:public, :handover_lost?)
+        allow(component).to receive(:reconfigure!).and_return(:changed)
+        allow(component).to receive(:configuration_received?).and_return(true)
+        allow(provider).to receive(:configuration_changed).with(:changed) { activation.shutdown!(replacement) }
+        allow(second_provider).to receive(:configuration_changed)
+      end
 
-      expect(replacement).to have_received(:resume_from).with(hash_including(configuration: "ufc-payload"))
-      expect(second_provider).to have_received(:configuration_changed).once.with(:changed)
+      it "keeps notifying providers" do
+        apply.call("ufc-payload", "v2")
+
+        expect(replacement).to have_received(:resume_from).with(hash_including(configuration: "ufc-payload"))
+        expect(second_provider).to have_received(:configuration_changed).once.with(:changed)
+      end
+
+      context "and the replacement rejects it" do
+        let(:handover_lost) { true }
+
+        it "stops notifying providers" do
+          apply.call("ufc-payload", "v2")
+
+          expect(second_provider).not_to have_received(:configuration_changed)
+        end
+      end
     end
 
     it "starts agentless delivery with debug logging enabled" do

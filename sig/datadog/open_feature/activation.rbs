@@ -49,6 +49,10 @@ module Datadog
 
       @configuration_lost: bool
 
+      @handover_lost: bool
+
+      @replacement: Activation?
+
       @mutex: Thread::Mutex
 
       attr_reader component: Component?
@@ -81,6 +85,8 @@ module Datadog
 
       def shutdown!: (?Activation? replacement) -> void
 
+      def handover_lost?: () -> bool
+
       private
 
       def report_failure: (StandardError error, String description) -> void
@@ -108,6 +114,8 @@ module Datadog
       def report_configuration: (handover handover, Component::configuration_event event) -> void
 
       def notify_providers: (Array[Provider] providers, Component::configuration_event event) -> void
+
+      def configuration_lost?: () -> bool
 
       def start_remote_configuration: () -> bool
 

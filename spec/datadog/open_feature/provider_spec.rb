@@ -629,6 +629,33 @@ RSpec.describe Datadog::OpenFeature::Provider do
         expect(deadlines).to eq([30.0, 30.0])
       end
 
+      it "keeps a lookup error that arrives after the timeout inside the lookup thread" do
+        lookup = Queue.new
+        lookup_threads = Queue.new
+        allow(component).to receive(:wait_for_configuration)
+          .and_return(Datadog::OpenFeature::Component::CONFIGURATION_SHUTDOWN)
+        allow(Datadog::Core::Utils::Time).to receive(:get_time).and_return(29.95)
+        allow(Datadog::OpenFeature).to receive(:reactivate_provider).with(provider) do
+          lookup_threads << Thread.current
+          lookup.pop
+          raise "late lookup failure"
+        end
+
+        expect { provider.init }.to raise_error(RuntimeError, /timed out/)
+        lookup << true
+
+        expect { Timeout.timeout(5) { lookup_threads.pop }.join(5) }.not_to raise_error
+      end
+
+      it "raises a lookup error to an initialization still waiting for it" do
+        allow(component).to receive(:wait_for_configuration)
+          .and_return(Datadog::OpenFeature::Component::CONFIGURATION_SHUTDOWN)
+        allow(Datadog::Core::Utils::Time).to receive(:get_time).and_return(10.0)
+        allow(Datadog::OpenFeature).to receive(:reactivate_provider).with(provider).and_raise("lookup failure")
+
+        expect { provider.init }.to raise_error(RuntimeError, "lookup failure")
+      end
+
       it "times out when the replacement lookup outlasts the deadline" do
         lookup = Queue.new
         allow(component).to receive(:wait_for_configuration)

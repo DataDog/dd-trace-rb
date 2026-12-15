@@ -37,6 +37,8 @@ module Datadog
         @delivery_started = false
         @shutdown = false
         @configuration_lost = false
+        @handover_lost = false
+        @replacement = nil
         @mutex = Mutex.new
       end
 
@@ -73,7 +75,10 @@ module Datadog
           unused_handover = @mutex.synchronize do
             handover = @handover
             @handover = nil
-            handover unless @delivery_started && @delivery_source == Configuration::Source::AGENTLESS
+            unless @delivery_started && @delivery_source == Configuration::Source::AGENTLESS
+              @handover_lost = true if handover
+              handover
+            end
           end
           report_configuration(unused_handover, Component::CONFIGURATION_LOST) if unused_handover
         end
@@ -97,6 +102,7 @@ module Datadog
 
           lost_handover = @handover
           @handover = nil
+          @handover_lost = true if lost_handover
           [resolution, lost_handover]
         end
         # Remote Configuration delivers from its own thread once started, so CONFIGURATION_LOST must reach the
@@ -190,6 +196,7 @@ module Datadog
         if configuration_received
           handover = agentless_handover
           if replacement && handover
+            @mutex.synchronize { @replacement = replacement }
             replacement.resume_from(handover)
           else
             @mutex.synchronize { @configuration_lost = true }
@@ -203,6 +210,13 @@ module Datadog
           @applied_etag = nil
         end
         component&.shutdown!
+      end
+
+      protected
+
+      # Whether this replacement reported CONFIGURATION_LOST to the providers it was handed.
+      def handover_lost?
+        @mutex.synchronize { @handover_lost }
       end
 
       private
@@ -408,6 +422,7 @@ module Datadog
         # The same URL with another API key can return another organization's flags.
         unless handover[:uri] == @agentless_uri && handover[:api_key] == @agentless_api_key
           @handover = nil
+          @handover_lost = true
           report_configuration(handover, Component::CONFIGURATION_LOST)
           return
         end
@@ -416,6 +431,7 @@ module Datadog
           component.reconfigure!(handover[:configuration], notify: false)
         rescue EvaluationEngine::ReconfigurationError
           @handover = nil
+          @handover_lost = true
           report_configuration(handover, Component::CONFIGURATION_LOST)
           return
         end
@@ -435,15 +451,25 @@ module Datadog
         notify_providers(handover[:providers], event)
       end
 
-      # A handler can call Datadog.shutdown!, which reports CONFIGURATION_LOST to every provider, so later providers
-      # must not then get the earlier event. After a handover they keep the configuration, so they still get it.
-      # CONFIGURATION_LOST itself is reported after shutdown, sometimes while @mutex is held.
+      # A handler can call Datadog.shutdown!, or Datadog.configure with a replacement that rejects the handover, and
+      # either reports CONFIGURATION_LOST to every provider, so later providers must not then get the earlier event.
+      # After an accepted handover they keep the configuration, so they still get it. CONFIGURATION_LOST itself is
+      # reported after shutdown, sometimes while @mutex is held.
       def notify_providers(providers, event)
         providers.each do |provider|
-          break if event != Component::CONFIGURATION_LOST && @mutex.synchronize { @configuration_lost }
+          break if event != Component::CONFIGURATION_LOST && configuration_lost?
 
           provider.send(:configuration_changed, event)
         end
+      end
+
+      def configuration_lost?
+        replacement = @mutex.synchronize do
+          return true if @configuration_lost
+
+          @replacement
+        end
+        !!replacement&.handover_lost?
       end
 
       def start_remote_configuration
