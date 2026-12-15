@@ -142,16 +142,20 @@ module Datadog
             self.enabled = false
           end
 
-          super
+          # Provider event handlers run on the polling thread and can call Datadog.configure, which stops this
+          # source; a thread cannot join itself.
+          if worker.equal?(Thread.current)
+            stop_loop
+          else
+            super
+          end
           @logger.debug { "Feature Flags: stopped agentless configuration polling" }
           true
         end
 
         def perform
-          before_first_poll = @before_first_poll
-          @before_first_poll = nil
-          before_first_poll&.call
-          poll
+          run_before_first_poll
+          poll unless stopped?
         # An exception escaping here ends the unsupervised worker thread and freezes configuration.
         rescue => error
           warn_once(:unexpected) do
@@ -195,6 +199,16 @@ module Datadog
         end
 
         private
+
+        # Kept set while it runs, so a child forked from another thread replays it when it restarts this source.
+        def run_before_first_poll
+          before_first_poll = @before_first_poll
+          return unless before_first_poll
+
+          before_first_poll.call
+        ensure
+          @before_first_poll = nil
+        end
 
         def stopped?
           @lifecycle_mutex.synchronize { @stopped }

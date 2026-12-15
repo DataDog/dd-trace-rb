@@ -91,6 +91,8 @@ module Datadog
 
         private
 
+        def run_before_first_poll: () -> void
+
         def self.usage_service: (String? service, Core::Logger logger) -> String?
 
         def self.span_service: (String service) -> String?

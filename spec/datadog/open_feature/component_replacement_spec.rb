@@ -192,12 +192,13 @@ RSpec.describe "Feature Flags agentless delivery across Datadog.configure", webm
     initialization&.join(5)
   end
 
-  it "reports READY to a timed-out provider that missed it when Datadog.configure stopped the poller" do
-    release = Queue.new
+  # Both providers time out, and the first payload's READY reaches only the first provider: a blocking handler holds
+  # the poller until Datadog.configure kills it. Requests after the first wait for `hold`.
+  def miss_ready_for_second_provider(release, hold)
     stub_request(:get, %r{\Ahttp://ffe\.test/config}).to_return(
       lambda do |request|
         requests << request
-        release.pop if requests.size == 1
+        (requests.size == 1) ? release.pop : hold.pop
         {status: 200, body: agentless_body, headers: {"ETag" => "v1"}}
       end,
     )
@@ -221,16 +222,47 @@ RSpec.describe "Feature Flags agentless delivery across Datadog.configure", webm
     release << true
     Timeout.timeout(5) { ready_handler_entered.pop }
     configuration.remove_handler(::OpenFeature::SDK::ProviderEvent::PROVIDER_READY, blocking_ready_handler)
-    ready_threads = Queue.new
-    configuration.add_handler(::OpenFeature::SDK::ProviderEvent::PROVIDER_READY, ->(_) { ready_threads << Thread.current })
-    # The SDK runs a new handler at once for the first provider, which is already READY.
-    ready_threads.clear
+    second_provider
+  end
 
-    configure
+  context "with a provider that missed READY when Datadog.configure stopped the poller" do
+    let(:release) { Queue.new }
+    let(:hold) { Queue.new }
 
-    expect(Timeout.timeout(5) { ready_threads.pop }).not_to eq(Thread.current)
-    expect(configuration.send(:provider_state, second_provider)).to eq(::OpenFeature::SDK::ProviderState::READY)
-  ensure
-    release << true
+    after { 3.times { hold << true } }
+
+    it "reports READY to it from the replacement poller" do
+      second_provider = miss_ready_for_second_provider(release, hold)
+      ready_threads = Queue.new
+      configuration.add_handler(::OpenFeature::SDK::ProviderEvent::PROVIDER_READY, ->(_) { ready_threads << Thread.current })
+      # The SDK runs a new handler at once for the first provider, which is already READY.
+      ready_threads.clear
+
+      configure
+
+      expect(Timeout.timeout(5) { ready_threads.pop }).not_to eq(Thread.current)
+      expect(configuration.send(:provider_state, second_provider)).to eq(::OpenFeature::SDK::ProviderState::READY)
+    end
+
+    it "hands the configuration over when the replayed READY handler calls Datadog.configure" do
+      miss_ready_for_second_provider(release, hold)
+      handed_over = Queue.new
+      armed = false
+      configuration.add_handler(
+        ::OpenFeature::SDK::ProviderEvent::PROVIDER_READY,
+        ->(_) {
+          next unless armed
+
+          armed = false
+          configure
+          handed_over << Datadog.send(:components).open_feature.configuration_received?
+        },
+      )
+      armed = true
+
+      configure
+
+      expect(Timeout.timeout(5) { handed_over.pop }).to be(true)
+    end
   end
 end

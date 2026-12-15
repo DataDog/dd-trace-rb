@@ -561,6 +561,23 @@ RSpec.describe Datadog::OpenFeature::Activation do
       expect(component).to have_received(:shutdown!).once
     end
 
+    it "releases the saved payload once the handover is taken" do
+      apply = nil
+      allow(Datadog::OpenFeature::Agentless::ConfigurationSource).to receive(:build) do |_settings, **options|
+        apply = options.fetch(:apply)
+        configuration_source
+      end
+      allow(component).to receive(:configuration_received?).and_return(true)
+      replacement = instance_double(described_class, resume_from: nil)
+      activation.activate(provider)
+      apply.call("ufc-payload", "v1")
+
+      activation.shutdown!(replacement)
+
+      expect(replacement).to have_received(:resume_from).with(hash_including(configuration: "ufc-payload"))
+      expect(activation.send(:agentless_handover)).to be_nil
+    end
+
     it "prevents activation after shutdown" do
       activation.shutdown!
 

@@ -194,6 +194,12 @@ module Datadog
             configuration_changed(Component::CONFIGURATION_LOST)
           end
         end
+        # Datadog.shutdown! keeps the stopped components referenced.
+        @mutex.synchronize do
+          @agentless_api_key = nil
+          @applied_configuration = nil
+          @applied_etag = nil
+        end
         component&.shutdown!
       end
 

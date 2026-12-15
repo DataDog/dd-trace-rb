@@ -631,6 +631,17 @@ RSpec.describe Datadog::OpenFeature::Agentless::ConfigurationSource do
       )
     end
 
+    it "keeps the before-first-poll callback while it runs, so a child forked meanwhile replays it" do
+      allow(transport).to receive(:get).and_return(response(status: 304))
+      pending_while_running = nil
+      source.before_first_poll = -> { pending_while_running = source.instance_variable_get(:@before_first_poll) }
+
+      perform_iteration.call
+
+      expect(pending_while_running).to be_a(Proc)
+      expect(source.instance_variable_get(:@before_first_poll)).to be_nil
+    end
+
     it "runs the before-first-poll callback once, before the first request" do
       calls = []
       allow(transport).to receive(:get) do
@@ -685,6 +696,23 @@ RSpec.describe Datadog::OpenFeature::Agentless::ConfigurationSource do
       Timeout.timeout(1) { requested.pop }
       expect(source.stop(false, 1)).to be(true)
       expect(transport).to have_received(:get).once
+    ensure
+      source&.stop
+    end
+
+    it "stops from a handler running on its own polling thread" do
+      stopped = Queue.new
+      allow(transport).to receive(:get).and_return(response(status: 304))
+      source.before_first_poll = lambda do
+        stopped << begin
+          source.stop
+        rescue ThreadError => e
+          e
+        end
+      end
+
+      expect(source.start).to be(true)
+      expect(Timeout.timeout(1) { stopped.pop }).to be(true)
     ensure
       source&.stop
     end

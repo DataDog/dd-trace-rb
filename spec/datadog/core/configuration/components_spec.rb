@@ -1518,6 +1518,8 @@ RSpec.describe Datadog::Core::Configuration::Components do
           allow(replacement).to receive(:health_metrics).and_return(health_metrics)
           allow(replacement).to receive(:telemetry).and_return(telemetry)
           allow(replacement).to receive(:open_feature_activation).and_return(replacement_open_feature_activation)
+          # A double is not a Components instance, so Ruby rejects the protected call on it.
+          replacement.singleton_class.send(:public, :open_feature_activation)
         end
       end
 
