@@ -81,7 +81,7 @@ module Datadog
             {}
           end
 
-          if statsd_transport_from_env?
+          if dogstatsd_resolves_transport?
             Datadog::Statsd.new(**options)
           else
             Datadog::Statsd.new(default_hostname, default_port, **options)
@@ -174,12 +174,13 @@ module Datadog
 
         private
 
-        # Whether transport resolution should be left to dogstatsd-ruby's own environment
-        # handling (DD_DOGSTATSD_URL / DD_DOGSTATSD_SOCKET). An explicit DD_AGENT_HOST or
-        # DD_METRIC_AGENT_PORT keeps the historical host/port behavior.
+        # Returns whether dogstatsd-ruby resolves the transport from DD_DOGSTATSD_URL
+        # or DD_DOGSTATSD_SOCKET, which it reads since 5.6. DD_AGENT_HOST or
+        # DD_METRIC_AGENT_PORT selects the host/port transport, so configurations
+        # that set them keep their endpoint.
         #
         # @return [Boolean]
-        def statsd_transport_from_env?
+        def dogstatsd_resolves_transport?
           dogstatsd_version >= Gem::Version.new("5.6") &&
             !DATADOG_ENV.key?(Configuration::Ext::Agent::ENV_DEFAULT_HOST) &&
             !DATADOG_ENV.key?(Configuration::Ext::Metrics::ENV_DEFAULT_PORT) &&

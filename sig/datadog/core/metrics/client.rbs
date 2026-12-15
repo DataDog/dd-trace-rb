@@ -60,7 +60,7 @@ module Datadog
 
         private
 
-        def statsd_transport_from_env?: () -> bool
+        def dogstatsd_resolves_transport?: () -> bool
 
         def dogstatsd_version: () -> Gem::Version?
 
