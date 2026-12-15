@@ -1360,6 +1360,7 @@ void thread_context_collector_miteruby_reset_all_per_thread_contexts(void) {
     miteruby_gvl_tracking *gvl = &thread_context->miteruby_gvl;
     miteruby_gvl_tracking_lock(gvl);
     gvl->period = (miteruby_gvl_period_t) {0};
+    gvl->unreported_cpu = 0;
     miteruby_gvl_tracking_unlock(gvl);
   }
   RB_GC_GUARD(threads);

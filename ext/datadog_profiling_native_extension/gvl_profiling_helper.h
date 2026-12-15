@@ -23,6 +23,8 @@ typedef struct {
   atomic_flag lock;
   // period.suspended_at is 0 outside a period. An export moves it forward once it reports the period so far.
   miteruby_gvl_period_t period;
+  // CPU used without the GVL in periods too short to report, added to the next period that is reported.
+  cpu_time_t unreported_cpu;
 } miteruby_gvl_tracking;
 
 static inline void miteruby_gvl_tracking_lock(miteruby_gvl_tracking *gvl) {

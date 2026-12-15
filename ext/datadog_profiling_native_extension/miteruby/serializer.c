@@ -708,9 +708,17 @@ static miteruby_serializer_exit_reason_t emit_gvl_period(
   monotonic_time_t suspended_at = period->suspended_at;
   monotonic_time_t end = long_max_of(event->header.timestamp, suspended_at);
   monotonic_time_t wait_start = period->ready_at == 0 ? end : long_min_of(long_max_of(period->ready_at, suspended_at), end);
+  // suspended_cpu_time includes CPU from earlier, shorter periods, which a stack sample since then already reported.
+  cpu_time_t start_cpu = period->suspended_cpu_time;
+  if (
+    context->has_previous_sample && start_cpu != INVALID_CPU_TIME &&
+    context->cpu_time_at_previous_sample != INVALID_CPU_TIME && context->cpu_time_at_previous_sample > start_cpu
+  ) {
+    start_cpu = context->cpu_time_at_previous_sample;
+  }
 
   if (context->has_previous_sample && suspended_at > context->monotonic_time_at_previous_sample) {
-    miteruby_sample_values running = values_since_previous_sample(context, period->suspended_cpu_time, period->suspended_at);
+    miteruby_sample_values running = values_since_previous_sample(context, start_cpu, period->suspended_at);
     context->pending_running_cpu += long_max_of(0, running.cpu_time);
     running.cpu_time = 0;
     RETURN_IF_ERROR(emit_stack_sample(
@@ -718,14 +726,13 @@ static miteruby_serializer_exit_reason_t emit_gvl_period(
     ));
   }
 
-  if (wait_start > suspended_at) {
-    cpu_time_t start_cpu = period->suspended_cpu_time;
-    cpu_time_t end_cpu = event->header.cpu_time;
-    miteruby_sample_values blocked = {
-      .wall_time = wait_start - suspended_at,
-      .cpu_time = start_cpu != INVALID_CPU_TIME && end_cpu > start_cpu ? end_cpu - start_cpu : 0,
-      .cpu_or_wall_samples = 1,
-    };
+  cpu_time_t end_cpu = event->header.cpu_time;
+  miteruby_sample_values blocked = {
+    .wall_time = wait_start - suspended_at,
+    .cpu_time = start_cpu != INVALID_CPU_TIME && end_cpu > start_cpu ? end_cpu - start_cpu : 0,
+    .cpu_or_wall_samples = 1,
+  };
+  if (blocked.wall_time > 0 || blocked.cpu_time > 0) {
     RETURN_IF_ERROR(emit_stack_sample(
       stream, location_ids, location_count, blocked, context, blocked_state, monotonic_to_system_epoch_ns(time_converter, wait_start)
     ));

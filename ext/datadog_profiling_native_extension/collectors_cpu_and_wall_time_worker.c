@@ -1341,6 +1341,8 @@ static void miteruby_report_suspended_threads(cpu_and_wall_time_worker_state *st
     miteruby_gvl_period_t period = gvl->period;
     bool report = period.suspended_at != 0 && now - period.suspended_at >= state->waiting_for_gvl_threshold_ns;
     if (report) {
+      if (period.suspended_cpu_time != INVALID_CPU_TIME) period.suspended_cpu_time -= gvl->unreported_cpu;
+      gvl->unreported_cpu = 0;
       gvl->period.suspended_at = now;
       gvl->period.suspended_cpu_time = cpu_time;
     }
@@ -1807,10 +1809,26 @@ static VALUE _native_resume_signals(DDTRACE_UNUSED VALUE self) {
       gvl->period.ready_at = monotonic_wall_time_now_ns();
       miteruby_gvl_tracking_unlock(gvl);
     } else if (event_id == RUBY_INTERNAL_THREAD_EVENT_RESUMED) {
+      bool during_gc = rb_during_gc();
+      cpu_time_t cpu_time = miteruby_current_thread_cpu_time();
       miteruby_gvl_tracking_lock(gvl);
       monotonic_time_t now = monotonic_wall_time_now_ns();
       miteruby_gvl_period_t period = gvl->period;
       gvl->period.suspended_at = 0;
+      bool report = false;
+      if (period.suspended_at != 0 && !during_gc) {
+        // A C extension can release the GVL many times for less than the threshold each, e.g. zlib once per 16 KiB of
+        // output. So report a period also once the CPU used without the GVL since the last report reaches the threshold:
+        // like a CPU-time timer, this picks periods in proportion to the CPU they use.
+        cpu_time_t unreported_cpu = gvl->unreported_cpu;
+        if (cpu_time != INVALID_CPU_TIME && period.suspended_cpu_time != INVALID_CPU_TIME) {
+          unreported_cpu += long_max_of(0, cpu_time - period.suspended_cpu_time);
+        }
+        report = now - period.suspended_at >= state->waiting_for_gvl_threshold_ns ||
+          unreported_cpu >= state->waiting_for_gvl_threshold_ns;
+        if (report && period.suspended_cpu_time != INVALID_CPU_TIME) period.suspended_cpu_time -= gvl->unreported_cpu;
+        gvl->unreported_cpu = report ? 0 : unreported_cpu;
+      }
       miteruby_gvl_tracking_unlock(gvl);
       if (period.suspended_at == 0) return;
 
@@ -1819,13 +1837,12 @@ static VALUE _native_resume_signals(DDTRACE_UNUSED VALUE self) {
         state->stats.vm_metrics.gvl_waiting_time_ns_total += (uint64_t) (now - waiting_since);
       }
 
-      if (now - period.suspended_at < state->waiting_for_gvl_threshold_ns || rb_during_gc()) return;
+      if (!report) return;
 
       // SIGPROF isn't blocked here, and this thread may already look like the GVL owner to the signal handler:
       // the mask keeps the handler from interrupting us while we hold the queue lock.
       miteruby_publish_gvl_period(
-        miteruby_raw_events_queue, (value_thread_t) {.value = thread}, sigprof_signal_mask,
-        miteruby_current_thread_cpu_time(), now, period
+        miteruby_raw_events_queue, (value_thread_t) {.value = thread}, sigprof_signal_mask, cpu_time, now, period
       );
     } else {
       rb_bug("[ddtrace] Unexpected value in on_gvl_event_miteruby (%u)\n", event_id);
