@@ -280,7 +280,7 @@ Datadog::RubyCoreSource.define_singleton_method(:with_cppflags) do |newflags, &b
   super("#{Shellwords.escape(newflags)} #{$CPPFLAGS}", &block)
 end
 
-Datadog::RubyCoreSource
+result = Datadog::RubyCoreSource
   .create_makefile_with_core(
     proc do
       headers_available =
@@ -301,6 +301,12 @@ Datadog::RubyCoreSource
     end,
     EXTENSION_NAME,
   )
+
+if result == :no_matching_headers
+  skip_building_extension!(Datadog::Profiling::NativeExtensionHelpers::Supported::NO_MATCHING_HEADERS)
+elsif result != true
+  skip_building_extension!(Datadog::Profiling::NativeExtensionHelpers::Supported::FAILED_TO_CREATE_MAKEFILE)
+end
 
 # rubocop:enable Style/GlobalVars
 # rubocop:enable Style/StderrPuts
