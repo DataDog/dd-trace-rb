@@ -147,10 +147,10 @@ have_func "malloc_stats"
 
 $defs << "-DHAVE_ZJIT_FRAME" if RUBY_VERSION >= "4.1"
 
-# TODO: When Ruby 4.1.0 stable is released, uncomment the $defs line below and delete the
-# $CFLAGS line that calls have_func("ISEQ_LOCAL", "vm_core.h"). For now, preview1 and preview2
-# report RUBY_VERSION as "4.1.0" even though their headers lack ISEQ_LOCAL.
-# $defs << "-DNO_ISEQ_LOCAL" if RUBY_VERSION < "4.1"
+# TODO: When Ruby 4.1.0 stable is released, uncomment this and remove the "$CFLAGS += " -DNO_ISEQ_HELPERS" inside
+# create_makefile_with_core.
+# This is a temporary measure so we keep compiling on preview1 && preview2 which didn't yet have these helpers.
+# $defs << "-DNO_ISEQ_HELPERS" if RUBY_VERSION < "4.1"
 
 # On older Rubies, there was no primitive mutex and condition variable implemented in `thread_sync.rb` (internal)
 $defs << "-DNO_PRIMITIVE_MUTEX_AND_CONDITION_VARIABLE" if RUBY_VERSION < "4"
@@ -295,8 +295,9 @@ Datadog::RubyCoreSource
         (RUBY_VERSION < "3" || have_header("ractor_core.h") && have_header("internal/class.h", "vm_core.h"))
 
       if headers_available
-        # Temporary probe for Ruby 4.1 previews. See the NO_ISEQ_LOCAL TODO above and https://github.com/ruby/ruby/pull/20747.
-        $CFLAGS += " -DNO_ISEQ_LOCAL" unless have_func("ISEQ_LOCAL", "vm_core.h")
+        # TODO: To be removed once we no longer need to compile on preview1 && preview2. See the matching
+        # "When Ruby 4.1.0 stable is released, uncomment this" note above.
+        $CFLAGS += " -DNO_ISEQ_HELPERS" unless have_func("iseq_body_iseq_size", "vm_core.h")
 
         # Warn on unused parameters to functions. Use `DDTRACE_UNUSED` to mark things as known-to-not-be-used.
         # This is added as late as possible because in some Rubies we support (e.g. 3.3), adding this flag before

@@ -423,9 +423,10 @@ void self_test_thread_struct(void) {
 // Modifications: None
 #define ISEQ_BODY(iseq) ((iseq)->body)
 
-#ifdef NO_ISEQ_LOCAL
+#ifdef NO_ISEQ_HELPERS
   #define ISEQ_LOCAL(iseq) (ISEQ_BODY(iseq)->local_iseq)
   #define ISEQ_PARENT(iseq) (ISEQ_BODY(iseq)->parent_iseq)
+  #define iseq_body_iseq_size(body) ((body)->iseq_size)
 #endif
 
 // Taken from upstream vm_backtrace.c at commit 5f10bd634fb6ae8f74a4ea730176233b0ca96954 (March 2022, Ruby 3.2 trunk)
@@ -445,12 +446,12 @@ calc_pos(const rb_iseq_t *iseq, const VALUE *pc, int *lineno, int *node_id) {
   VM_ASSERT(iseq);
   VM_ASSERT(ISEQ_BODY(iseq));
   VM_ASSERT(ISEQ_BODY(iseq)->iseq_encoded);
-  VM_ASSERT(ISEQ_BODY(iseq)->iseq_size);
+  VM_ASSERT(iseq_body_iseq_size(ISEQ_BODY(iseq)));
   if (pc == NULL) {
     rb_bug("calc_pos: pc should never be NULL because for ddtrace_rb_profile_frames iseq && !pc is skipped");
   } else {
     ptrdiff_t n = pc - ISEQ_BODY(iseq)->iseq_encoded;
-    VM_ASSERT(n <= ISEQ_BODY(iseq)->iseq_size);
+    VM_ASSERT(n <= iseq_body_iseq_size(ISEQ_BODY(iseq)));
     VM_ASSERT(n >= 0);
     size_t pos = n; /* no overflow */
     if (LIKELY(pos)) {
@@ -470,10 +471,10 @@ calc_pos(const rb_iseq_t *iseq, const VALUE *pc, int *lineno, int *node_id) {
     //
     // For those problematic Rubies, we observed that when we try to take a sample in the middle of processing the
     // VM `LEAVE` instruction, the value of `n` can violate the documented assumptions above and be
-    // `n > ISEQ_BODY(iseq)->iseq_size)`.
+    // `n > iseq_body_iseq_size(ISEQ_BODY(iseq))`.
     //
     // To work around this and any other potential issues, we validate here that the bytecode position is sane.
-    if (RB_UNLIKELY(n < 0 || n > ISEQ_BODY(iseq)->iseq_size)) {
+    if (RB_UNLIKELY(n < 0 || n > iseq_body_iseq_size(ISEQ_BODY(iseq)))) {
       return 0;
     }
 
@@ -1238,7 +1239,7 @@ VALUE ddtrace_location_base_label(const rb_callable_method_entry_t *cme, const r
 
 // Always returns a String
 VALUE ddtrace_alloc_free_rb_iseq_base_label(const rb_iseq_t *iseq) {
-  #ifndef NO_ISEQ_LOCAL
+  #ifndef NO_ISEQ_HELPERS
     // If GC collected the block's local root, local_iseq points to rb_iseq_freed_root.
     // Asking it for its own label ("<top (freed)>") avoids allocating a Ruby string to
     // recover the block's original scope (https://github.com/ruby/ruby/pull/20748).
