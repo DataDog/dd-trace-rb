@@ -204,6 +204,15 @@ RSpec.describe Datadog::Kit::AppSec::Events::V2 do
         expect(gateway).to have_received(:push).with("identity.signup", {framework: "sdk"})
       end
 
+      it "does not send signup event to AppSec when user attributes are invalid" do
+        allow(gateway).to receive(:push)
+
+        expect { sdk.track_user_signup("john.snow", {id: "42", session_id: 42}) }
+          .to raise_error(TypeError, ":session_id must be a String")
+
+        expect(gateway).not_to have_received(:push).with("identity.signup", anything)
+      end
+
       context "when user ID is omitted" do
         before { allow(gateway).to receive(:push).and_call_original }
 

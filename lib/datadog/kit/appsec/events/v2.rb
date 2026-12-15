@@ -169,7 +169,6 @@ module Datadog
               ::Datadog::AppSec::TraceKeeper.keep!(trace)
 
               record_event_telemetry_metric(SIGNUP_EVENT)
-              ::Datadog::AppSec::Instrumentation.gateway.push("identity.signup", {framework: "sdk"})
 
               if user_attributes.key?(:id)
                 Kit::Identity.set_user(trace, span, **user_attributes) # steep:ignore InsufficientKeywordArguments
@@ -180,6 +179,8 @@ module Datadog
                   "identity.sdk_set_user", {framework: "sdk", user_login: login},
                 )
               end
+
+              ::Datadog::AppSec::Instrumentation.gateway.push("identity.signup", {framework: "sdk"})
             end
 
             private
