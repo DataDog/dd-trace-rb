@@ -102,7 +102,7 @@ module Datadog
         )
 
         NO_MATCHING_HEADERS = explain_issue(
-          "we couldn't find matching internal headers for Ruby #{RUBY_DESCRIPTION.split[1]}.",
+          "we couldn't find matching internal headers for #{RUBY_DESCRIPTION}.",
           suggested: [
             "Try updating to the latest version of the `datadog` and",
             "`datadog-ruby_core_source` gems.",
