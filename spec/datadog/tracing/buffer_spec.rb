@@ -5,6 +5,8 @@ require "concurrent"
 
 require "datadog/core"
 require "datadog/tracing/buffer"
+require "datadog/tracing/span"
+require "datadog/tracing/trace_segment"
 require "spec/datadog/core/buffer/shared_examples"
 
 RSpec.describe Datadog::Tracing::TraceBuffer do
@@ -114,6 +116,45 @@ RSpec.shared_examples "trace buffer" do
     end
   end
 
+  context "with unequal trace lengths" do
+    let(:max_size) { 1 }
+    let(:short_trace) { Datadog::Tracing::TraceSegment.new(Array.new(2) { Datadog::Tracing::Span.new("test") }) }
+    let(:long_trace) { Datadog::Tracing::TraceSegment.new(Array.new(5) { Datadog::Tracing::Span.new("test") }) }
+    let(:single_span_trace) { Datadog::Tracing::TraceSegment.new([Datadog::Tracing::Span.new("test")]) }
+
+    it "measures the longer trace retained by push" do
+      buffer.push(short_trace)
+
+      expect(buffer.push(long_trace)).to be(long_trace)
+      expect(buffer.pop).to eq([long_trace])
+      expect(health_metrics).to have_received(:queue_spans).with(5).once
+      expect(health_metrics).to have_received(:queue_dropped).with(1).once
+      expect(health_metrics).to have_received(:queue_accepted_lengths).with(7).once
+
+      expect(buffer.pop).to eq([])
+      expect(health_metrics).to have_received(:queue_spans).with(0).once
+      expect(health_metrics).to have_received(:queue_dropped).with(0).once
+    end
+
+    it "measures the shorter trace retained by push" do
+      buffer.push(long_trace)
+      buffer.push(short_trace)
+
+      expect(buffer.pop).to eq([short_trace])
+      expect(health_metrics).to have_received(:queue_spans).with(2).once
+      expect(health_metrics).to have_received(:queue_dropped).with(1).once
+    end
+
+    it "measures the trace retained after repeated concat replacements" do
+      buffer.concat([short_trace, long_trace, single_span_trace])
+
+      expect(buffer.pop).to eq([single_span_trace])
+      expect(health_metrics).to have_received(:queue_spans).with(1).once
+      expect(health_metrics).to have_received(:queue_dropped).with(2).once
+      expect(health_metrics).to have_received(:queue_accepted_lengths).with(8).once
+    end
+  end
+
   describe "#pop" do
     subject(:pop) { buffer.pop }
 
@@ -167,6 +208,29 @@ RSpec.describe Datadog::Tracing::ThreadSafeTraceBuffer do
 end
 
 RSpec.describe Datadog::Tracing::CRubyTraceBuffer do
+  context "when a full buffer drains before replacement" do
+    include_context "health metrics"
+
+    subject(:buffer) { described_class.new(1) }
+
+    let(:stored_trace) { Datadog::Tracing::TraceSegment.new(Array.new(2) { Datadog::Tracing::Span.new("test") }) }
+    let(:incoming_trace) { Datadog::Tracing::TraceSegment.new(Array.new(5) { Datadog::Tracing::Span.new("test") }) }
+
+    it "measures both drains without recording a dropped trace" do
+      buffer.push(stored_trace)
+      allow(buffer).to receive(:rand).with(1) do
+        expect(buffer.pop).to eq([stored_trace])
+        0
+      end
+
+      expect(buffer.push(incoming_trace)).to be(incoming_trace)
+      expect(buffer.pop).to eq([incoming_trace])
+      expect(health_metrics).to have_received(:queue_spans).with(2).once
+      expect(health_metrics).to have_received(:queue_spans).with(5).once
+      expect(health_metrics).to have_received(:queue_dropped).with(0).twice
+    end
+  end
+
   before do
     skip unless PlatformHelpers.mri?
 
