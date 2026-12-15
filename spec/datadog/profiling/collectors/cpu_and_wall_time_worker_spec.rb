@@ -2299,6 +2299,25 @@ RSpec.describe Datadog::Profiling::Collectors::CpuAndWallTimeWorker do
       expect(blocked.locations.first.label).to eq("Thread#join")
     end
 
+    it "reports a thread that has been without the GVL since before the profiler started" do
+      queue = Queue.new
+      blocked_thread = Thread.new { queue.pop }
+      loop_until { blocked_thread.status == "sleep" }
+
+      cpu_and_wall_time_worker.start
+      wait_until_running
+      sleep 0.05
+
+      samples = miteruby_samples_for(blocked_thread)
+      blocked = samples.find { |sample| sample.labels[:state] == "waiting" }
+      expect(blocked).to_not be_nil
+      expect(blocked.locations.first.label).to eq("Thread::Queue#pop")
+      expect(blocked.values).to include("wall-time": be >= 40_000_000)
+    ensure
+      queue&.push(true)
+      blocked_thread&.join
+    end
+
     it "reports a thread that is still without the GVL when exporting" do
       cpu_and_wall_time_worker.start
       wait_until_running
