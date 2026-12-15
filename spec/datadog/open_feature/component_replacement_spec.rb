@@ -210,7 +210,7 @@ RSpec.describe "Feature Flags agentless delivery across Datadog.configure", webm
     rescue ::OpenFeature::SDK::ProviderInitializationError
       nil
     end
-    expect(configuration.provider_state(second_provider)).to eq(::OpenFeature::SDK::ProviderState::ERROR)
+    expect(configuration.send(:provider_state, second_provider)).to eq(::OpenFeature::SDK::ProviderState::ERROR)
 
     ready_handler_entered = Queue.new
     blocking_ready_handler = ->(_) {
@@ -221,10 +221,15 @@ RSpec.describe "Feature Flags agentless delivery across Datadog.configure", webm
     release << true
     Timeout.timeout(5) { ready_handler_entered.pop }
     configuration.remove_handler(::OpenFeature::SDK::ProviderEvent::PROVIDER_READY, blocking_ready_handler)
+    ready_threads = Queue.new
+    configuration.add_handler(::OpenFeature::SDK::ProviderEvent::PROVIDER_READY, ->(_) { ready_threads << Thread.current })
+    # The SDK runs a new handler at once for the first provider, which is already READY.
+    ready_threads.clear
 
     configure
 
-    expect(configuration.provider_state(second_provider)).to eq(::OpenFeature::SDK::ProviderState::READY)
+    expect(Timeout.timeout(5) { ready_threads.pop }).not_to eq(Thread.current)
+    expect(configuration.send(:provider_state, second_provider)).to eq(::OpenFeature::SDK::ProviderState::READY)
   ensure
     release << true
   end

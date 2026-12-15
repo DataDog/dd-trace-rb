@@ -39,6 +39,8 @@ module Datadog
 
         @etag: String?
 
+        @before_first_poll: (^() -> void)?
+
         @warned: Hash[Symbol, bool]
 
         @failed_polls: Integer
@@ -52,6 +54,8 @@ module Datadog
         attr_reader api_key: String?
 
         attr_accessor etag: String?
+
+        attr_writer before_first_poll: (^() -> void)?
 
         def self.build: (
           Core::Configuration::Settings settings,

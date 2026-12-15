@@ -440,6 +440,7 @@ RSpec.describe Datadog::OpenFeature::Activation do
       before do
         allow(provider).to receive(:configuration_changed)
         allow(configuration_source).to receive(:etag=)
+        allow(configuration_source).to receive(:before_first_poll=)
         allow(Datadog::OpenFeature).to receive(:reattach).with(activation) { activation.activate(provider) }
       end
 
@@ -451,12 +452,15 @@ RSpec.describe Datadog::OpenFeature::Activation do
         expect(configuration_source).to have_received(:etag=).with("v1")
       end
 
-      it "reports configuration ready to handed-over providers before the first poll" do
-        expect(provider).to receive(:configuration_changed).with(:ready).ordered
-        expect(configuration_source).to receive(:start).ordered.and_return(true)
+      it "reports configuration ready to handed-over providers from the poller before its first poll" do
+        before_first_poll = nil
+        allow(configuration_source).to receive(:before_first_poll=) { |callback| before_first_poll = callback }
         activation.resume_from(handover)
-
         activation.startup!
+
+        expect(provider).not_to have_received(:configuration_changed)
+        before_first_poll.call
+        expect(provider).to have_received(:configuration_changed).with(:ready).once
       end
 
       it "reports configuration lost when the API key changed" do
@@ -467,12 +471,13 @@ RSpec.describe Datadog::OpenFeature::Activation do
         expect(provider).to have_received(:configuration_changed).with(:lost).once
       end
 
-      it "reports configuration lost when the agentless poller does not start" do
+      it "reports only configuration lost when the agentless poller does not start" do
         allow(configuration_source).to receive(:start).and_return(false)
         activation.resume_from(handover)
         activation.startup!
 
-        expect(provider).to have_received(:configuration_changed).with(:lost).once
+        expect(provider).not_to have_received(:configuration_changed).with(:ready)
+        expect(provider).to have_received(:configuration_changed).once.with(:lost)
       end
 
       it "reports configuration lost before Remote Configuration starts" do

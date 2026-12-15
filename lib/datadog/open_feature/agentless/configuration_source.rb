@@ -26,6 +26,8 @@ module Datadog
         attr_reader :api_key
         # Set when a replacement source starts from the configuration its predecessor applied.
         attr_accessor :etag
+        # Runs once on the polling thread before the first poll, so it runs only after the source starts.
+        attr_writer :before_first_poll
 
         def self.build(settings, endpoint:, apply:, flag_selection_reporter:, logger: Datadog.logger)
           api_key = settings.api_key.to_s.strip
@@ -146,6 +148,9 @@ module Datadog
         end
 
         def perform
+          before_first_poll = @before_first_poll
+          @before_first_poll = nil
+          before_first_poll&.call
           poll
         # An exception escaping here ends the unsupervised worker thread and freezes configuration.
         rescue => error

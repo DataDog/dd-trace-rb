@@ -604,8 +604,7 @@ RSpec.describe Datadog::OpenFeature::Agentless::ConfigurationSource do
   end
 
   describe "#perform" do
-    it "continues polling after an unexpected error" do
-      request_count = 0
+    let(:perform_iteration) do
       perform_iteration = source.method(:perform)
       until perform_iteration.owner == described_class
         wrapped_method = perform_iteration.super_method
@@ -613,6 +612,11 @@ RSpec.describe Datadog::OpenFeature::Agentless::ConfigurationSource do
 
         perform_iteration = wrapped_method
       end
+      perform_iteration
+    end
+
+    it "continues polling after an unexpected error" do
+      request_count = 0
       allow(transport).to receive(:get) do
         request_count += 1
         raise TypeError unless request_count == 2
@@ -625,6 +629,19 @@ RSpec.describe Datadog::OpenFeature::Agentless::ConfigurationSource do
       expect(logger).to have_received(:error).once.with(
         "Feature Flags agentless poll failed with TypeError; polling continues",
       )
+    end
+
+    it "runs the before-first-poll callback once, before the first request" do
+      calls = []
+      allow(transport).to receive(:get) do
+        calls << :poll
+        response(status: 304)
+      end
+      source.before_first_poll = -> { calls << :before_first_poll }
+
+      2.times { perform_iteration.call }
+
+      expect(calls).to eq([:before_first_poll, :poll, :poll])
     end
   end
 

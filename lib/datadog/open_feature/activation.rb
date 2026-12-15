@@ -416,8 +416,9 @@ module Datadog
         configuration_source.etag = handover[:etag]
         @logger.debug { "Feature Flags: resumed agentless configuration from the replaced component" }
         # Stopping the replaced poller can interrupt its READY notification, and a provider that already has READY
-        # ignores another one.
-        report_configuration(handover, Component::CONFIGURATION_READY)
+        # ignores another one. The poller reports it because Datadog.configure holds its lock until startup finishes,
+        # and handlers run synchronously.
+        configuration_source.before_first_poll = -> { report_configuration(handover, Component::CONFIGURATION_READY) }
       end
 
       # The replaced activation skipped CONFIGURATION_LOST for the providers it handed over, so the replacement reports
