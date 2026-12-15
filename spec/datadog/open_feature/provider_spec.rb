@@ -621,11 +621,27 @@ RSpec.describe Datadog::OpenFeature::Provider do
           deadlines << deadline
           Datadog::OpenFeature::Component::CONFIGURATION_READY
         end
+        allow(Datadog::Core::Utils::Time).to receive(:get_time).and_return(10.0)
         allow(Datadog::OpenFeature).to receive(:reactivate_provider).with(provider).and_return(replacement)
 
         expect { provider.init }.not_to raise_error
 
         expect(deadlines).to eq([30.0, 30.0])
+      end
+
+      it "times out when the replacement lookup outlasts the deadline" do
+        lookup = Queue.new
+        allow(component).to receive(:wait_for_configuration)
+          .and_return(Datadog::OpenFeature::Component::CONFIGURATION_SHUTDOWN)
+        allow(replacement).to receive(:wait_for_configuration)
+        allow(Datadog::Core::Utils::Time).to receive(:get_time).and_return(29.95)
+        allow(Datadog::OpenFeature).to receive(:reactivate_provider).with(provider) { lookup.pop }
+
+        expect { provider.init }
+          .to raise_error(RuntimeError, "Feature Flags provider initialization timed out while waiting for configuration")
+        expect(replacement).not_to have_received(:wait_for_configuration)
+      ensure
+        lookup << replacement
       end
     end
 

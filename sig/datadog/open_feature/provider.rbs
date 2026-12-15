@@ -137,11 +137,15 @@ module Datadog
 
       def install_error_handler: () -> void
 
+      def reactivate_until: (Float deadline) -> (Component | :timeout)?
+
       def provider_error: (Hash[Symbol, untyped] details) -> void
 
       def provider_ready: (Hash[Symbol, untyped] details) -> void
 
       def configuration_changed: (Component::configuration_event event) -> void
+
+      def emit_claimed_ready: () -> void
 
       def emit_state_event: (String event_type) -> void
 

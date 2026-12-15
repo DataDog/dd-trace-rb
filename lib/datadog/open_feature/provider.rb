@@ -160,7 +160,11 @@ module Datadog
         cancel_initialization_if_shutdown!
         # Datadog.configure replaces the component tree, so keep waiting on the replacement.
         while wait_result == Component::CONFIGURATION_SHUTDOWN
-          replacement = OpenFeature.reactivate_provider(self)
+          replacement = reactivate_until(initialization_deadline)
+          if replacement == Component::CONFIGURATION_TIMEOUT
+            wait_result = Component::CONFIGURATION_TIMEOUT
+            break
+          end
           break unless replacement && !replacement.equal?(component)
 
           component = replacement
@@ -316,6 +320,18 @@ module Datadog
         configuration_changed(Component::CONFIGURATION_READY) if component&.configuration_received?
       end
 
+      # Datadog.configure holds its lock while the replacement starts, so a stalled startup must not hold
+      # initialization past its deadline. A lookup that times out finishes on its own once the lock is released.
+      def reactivate_until(deadline)
+        remaining = deadline - Core::Utils::Time.get_time
+        return Component::CONFIGURATION_TIMEOUT unless remaining.positive?
+
+        lookup = Thread.new { OpenFeature.reactivate_provider(self) }
+        lookup.name = "Datadog::OpenFeature::Provider#reactivate_until"
+        lookup.report_on_exception = false
+        lookup.join(remaining) ? lookup.value : Component::CONFIGURATION_TIMEOUT
+      end
+
       def fail_initialization(component, message)
         prepare_initialization_failure(component)
         cancel_initialization_if_shutdown!
@@ -413,7 +429,7 @@ module Datadog
             end
           end
         end
-        emit_state_event(::OpenFeature::SDK::ProviderEvent::PROVIDER_READY) if emit_ready
+        emit_claimed_ready if emit_ready
       end
 
       def provider_ready(_details)
@@ -439,6 +455,7 @@ module Datadog
       end
 
       def configuration_changed(event)
+        ready_claimed = false
         event_type = @initialization_mutex.synchronize do
           if @shutdown
             nil
@@ -461,11 +478,11 @@ module Datadog
             elsif @initialization_failed
               if @provider_error_observed && !@ready_dispatch_claimed
                 @ready_dispatch_claimed = true
-                ::OpenFeature::SDK::ProviderEvent::PROVIDER_READY
+                ready_claimed = true
               else
                 @ready_pending = true
-                nil
               end
+              nil
             end
           elsif event == Component::CONFIGURATION_CHANGED && !@initializing
             ::OpenFeature::SDK::ProviderEvent::PROVIDER_CONFIGURATION_CHANGED
@@ -481,7 +498,24 @@ module Datadog
           end
         end
 
-        emit_state_event(event_type) if event_type
+        if ready_claimed
+          emit_claimed_ready
+        elsif event_type
+          emit_state_event(event_type)
+        end
+      end
+
+      # Datadog.configure can kill the poller before the SDK records READY, so the claim is released for the
+      # replacement's READY, unless the SDK already has READY.
+      def emit_claimed_ready
+        emit_state_event(::OpenFeature::SDK::ProviderEvent::PROVIDER_READY)
+      ensure
+        unless @configuration&.send(:provider_state, self) == ::OpenFeature::SDK::ProviderState::READY
+          @initialization_mutex.synchronize do
+            @ready_dispatch_claimed = false
+            @ready_pending = true
+          end
+        end
       end
 
       def emit_state_event(event_type)
