@@ -268,8 +268,9 @@ RSpec.describe Datadog::Core::Metrics::Client do
   describe "#default_statsd_client" do
     subject(:default_statsd_client) { metrics.default_statsd_client }
 
+    let(:options) { {} }
     let(:statsd_client) { instance_double(Datadog::Statsd) }
-    let(:options) do
+    let(:statsd_options) do
       # This test is run with both ~> 4.0 and latest dogstatsd-ruby.
       if Gem::Version.new(Datadog::Statsd::VERSION) >= Gem::Version.new("5.3.0")
         {single_thread: true}
@@ -277,18 +278,54 @@ RSpec.describe Datadog::Core::Metrics::Client do
         {}
       end
     end
+    let(:dogstatsd_url) { nil }
+    let(:dogstatsd_socket) { nil }
+    let(:dogstatsd_port) { nil }
+    let(:agent_host) { nil }
+    let(:metric_agent_port) { nil }
 
-    context "without DogStatsD transport environment variables" do
-      with_env Datadog::Core::Configuration::Ext::Metrics::ENV_DOGSTATSD_URL => nil,
-        Datadog::Core::Configuration::Ext::Metrics::ENV_DOGSTATSD_SOCKET => nil
-
-      before do
-        expect(Datadog::Statsd).to receive(:new)
-          .with(metrics.default_hostname, metrics.default_port, **options)
-          .and_return(statsd_client)
+    around do |example|
+      ClimateControl.modify(
+        Datadog::Core::Configuration::Ext::Metrics::ENV_DOGSTATSD_URL => dogstatsd_url,
+        Datadog::Core::Configuration::Ext::Metrics::ENV_DOGSTATSD_SOCKET => dogstatsd_socket,
+        "DD_DOGSTATSD_PORT" => dogstatsd_port,
+        Datadog::Core::Configuration::Ext::Agent::ENV_DEFAULT_HOST => agent_host,
+        Datadog::Core::Configuration::Ext::Metrics::ENV_DEFAULT_PORT => metric_agent_port,
+      ) do
+        example.run
       end
+    end
 
-      it { is_expected.to be(statsd_client) }
+    before do
+      # Client#initialize also builds a statsd client. Build the subject with a
+      # double first, so that the expectations in the examples observe only the
+      # #default_statsd_client call under test.
+      allow(Datadog::Statsd).to receive(:new).and_return(statsd_client)
+      allow(statsd_client).to receive(:close)
+      allow(logger).to receive(:warn)
+      metrics
+    end
+
+    shared_examples "a UDP client" do |host, port|
+      it "returns a client that sends to #{host}:#{port}" do
+        expect(Datadog::Statsd).to receive(:new).with(host, port, **statsd_options).and_return(statsd_client)
+
+        is_expected.to be(statsd_client)
+      end
+    end
+
+    shared_examples "a Unix domain socket client" do |socket_path|
+      it "returns a client that sends to the #{socket_path} socket" do
+        expect(Datadog::Statsd).to receive(:new)
+          .with(nil, nil, socket_path: socket_path, **statsd_options)
+          .and_return(statsd_client)
+
+        is_expected.to be(statsd_client)
+      end
+    end
+
+    context "without DogStatsD environment variables" do
+      it_behaves_like "a UDP client", "127.0.0.1", 8125
 
       context "with Datadog::Statsd not loaded" do
         before do
@@ -306,165 +343,104 @@ RSpec.describe Datadog::Core::Metrics::Client do
       end
     end
 
-    context "when DD_DOGSTATSD_URL is set" do
-      around do |example|
-        ClimateControl.modify(
-          Datadog::Core::Configuration::Ext::Metrics::ENV_DOGSTATSD_URL => "unix:///var/run/datadog/dsd.socket",
-          Datadog::Core::Configuration::Ext::Agent::ENV_DEFAULT_HOST => nil,
-          Datadog::Core::Configuration::Ext::Metrics::ENV_DEFAULT_PORT => nil
-        ) do
-          example.run
-        end
+    context "when DD_DOGSTATSD_URL is a unix:// URL" do
+      let(:dogstatsd_url) { "unix:///var/run/datadog/dsd.socket" }
+
+      it_behaves_like "a Unix domain socket client", "/var/run/datadog/dsd.socket"
+
+      context "and DD_DOGSTATSD_SOCKET and DD_DOGSTATSD_PORT are also set" do
+        let(:dogstatsd_socket) { "/var/run/other/dsd.socket" }
+        let(:dogstatsd_port) { "9125" }
+
+        it_behaves_like "a Unix domain socket client", "/var/run/datadog/dsd.socket"
       end
 
-      # dogstatsd-ruby resolves DD_DOGSTATSD_URL itself since 5.6; this test is
-      # run with both ~> 4.0 and latest dogstatsd-ruby.
-      if Gem::Version.new(Datadog::Statsd::VERSION) >= Gem::Version.new("5.6.0")
-        before do
-          # Client#initialize also instantiates a statsd client. Stub that call so
-          # it returns a double instead of opening a real env-based (UDS) transport,
-          # and so the expectation below only observes the explicit
-          # #default_statsd_client call under test.
-          allow(Datadog::Statsd).to receive(:new).and_return(statsd_client)
-          allow(statsd_client).to receive(:close)
-          metrics
+      context "and DD_AGENT_HOST is also set" do
+        let(:agent_host) { "agent-host" }
 
-          expect(Datadog::Statsd).to receive(:new)
-            .with(**options)
-            .and_return(statsd_client)
+        it_behaves_like "a UDP client", "agent-host", 8125
+      end
+
+      context "and DD_METRIC_AGENT_PORT is also set" do
+        let(:metric_agent_port) { "9125" }
+
+        it_behaves_like "a UDP client", "127.0.0.1", 9125
+      end
+    end
+
+    context "when DD_DOGSTATSD_URL is a udp:// URL with a port" do
+      let(:dogstatsd_url) { "udp://dogstatsd-host:9125" }
+
+      it_behaves_like "a UDP client", "dogstatsd-host", 9125
+    end
+
+    context "when DD_DOGSTATSD_URL is a udp:// URL without a port" do
+      let(:dogstatsd_url) { "udp://dogstatsd-host" }
+
+      it_behaves_like "a UDP client", "dogstatsd-host", 8125
+    end
+
+    {
+      "a URL with an unsupported scheme" => "http://dogstatsd-host:8125",
+      "a unix:// URL without a path" => "unix://",
+      "a udp:// URL without a host" => "udp://",
+      "a udp:// URL with a non-numeric port" => "udp://dogstatsd-host:port",
+    }.each do |url_description, url|
+      context "when DD_DOGSTATSD_URL is #{url_description}" do
+        let(:dogstatsd_url) { url }
+
+        it "logs a warning that names the invalid DD_DOGSTATSD_URL" do
+          expect(logger).to receive(:warn).with(
+            "Ignoring invalid DD_DOGSTATSD_URL (#{url.inspect}): expected udp://HOST[:PORT] or unix://PATH.",
+          )
+
+          default_statsd_client
         end
 
-        it "delegates transport resolution to dogstatsd-ruby" do
-          is_expected.to be(statsd_client)
-        end
-      else
-        before do
-          expect(Datadog::Statsd).to receive(:new)
-            .with(metrics.default_hostname, metrics.default_port, **options)
-            .and_return(statsd_client)
-        end
+        it_behaves_like "a UDP client", "127.0.0.1", 8125
 
-        it "keeps the explicit host and port" do
-          is_expected.to be(statsd_client)
+        context "and DD_DOGSTATSD_SOCKET is set" do
+          let(:dogstatsd_socket) { "/var/run/datadog/dsd.socket" }
+
+          it_behaves_like "a Unix domain socket client", "/var/run/datadog/dsd.socket"
         end
       end
     end
 
-    context "when DD_DOGSTATSD_URL is set and the dogstatsd-ruby version is unknown" do
-      around do |example|
-        ClimateControl.modify(
-          Datadog::Core::Configuration::Ext::Metrics::ENV_DOGSTATSD_URL => "unix:///var/run/datadog/dsd.socket",
-          Datadog::Core::Configuration::Ext::Agent::ENV_DEFAULT_HOST => nil,
-          Datadog::Core::Configuration::Ext::Metrics::ENV_DEFAULT_PORT => nil,
-        ) do
-          example.run
-        end
+    context "when DD_DOGSTATSD_URL is empty" do
+      let(:dogstatsd_url) { "" }
+
+      it "logs no warning" do
+        expect(logger).to_not receive(:warn)
+
+        default_statsd_client
       end
 
-      let(:options) { {} }
+      it_behaves_like "a UDP client", "127.0.0.1", 8125
 
-      before do
-        allow(Datadog::Statsd).to receive(:new).and_return(statsd_client)
-        allow(statsd_client).to receive(:close)
-        metrics
+      context "and DD_DOGSTATSD_SOCKET is set" do
+        let(:dogstatsd_socket) { "/var/run/datadog/dsd.socket" }
 
-        allow(metrics).to receive(:dogstatsd_version).and_return(nil)
-        expect(Datadog::Statsd).to receive(:new)
-          .with(metrics.default_hostname, metrics.default_port, **options)
-          .and_return(statsd_client)
-      end
-
-      it "keeps the explicit host and port" do
-        is_expected.to be(statsd_client)
+        it_behaves_like "a Unix domain socket client", "/var/run/datadog/dsd.socket"
       end
     end
 
-    context "when DD_DOGSTATSD_URL and DD_AGENT_HOST are both set" do
-      around do |example|
-        ClimateControl.modify(
-          Datadog::Core::Configuration::Ext::Metrics::ENV_DOGSTATSD_URL => "unix:///var/run/datadog/dsd.socket",
-          Datadog::Core::Configuration::Ext::Agent::ENV_DEFAULT_HOST => "agent-host",
-          Datadog::Core::Configuration::Ext::Metrics::ENV_DEFAULT_PORT => nil
-        ) do
-          example.run
-        end
-      end
+    context "when DD_DOGSTATSD_SOCKET is set" do
+      let(:dogstatsd_socket) { "/var/run/datadog/dsd.socket" }
 
-      before do
-        expect(Datadog::Statsd).to receive(:new)
-          .with(metrics.default_hostname, metrics.default_port, **options)
-          .and_return(statsd_client)
-      end
+      it_behaves_like "a Unix domain socket client", "/var/run/datadog/dsd.socket"
 
-      it "keeps the explicit host and port" do
-        is_expected.to be(statsd_client)
+      context "and DD_AGENT_HOST is also set" do
+        let(:agent_host) { "agent-host" }
+
+        it_behaves_like "a UDP client", "agent-host", 8125
       end
     end
 
-    if Gem::Version.new(Datadog::Statsd::VERSION) >= Gem::Version.new("5.6.0")
-      context "when DD_DOGSTATSD_SOCKET is set" do
-        around do |example|
-          ClimateControl.modify(
-            Datadog::Core::Configuration::Ext::Metrics::ENV_DOGSTATSD_SOCKET => "/var/run/datadog/dsd.socket",
-            Datadog::Core::Configuration::Ext::Metrics::ENV_DOGSTATSD_URL => nil,
-            Datadog::Core::Configuration::Ext::Agent::ENV_DEFAULT_HOST => nil,
-            Datadog::Core::Configuration::Ext::Metrics::ENV_DEFAULT_PORT => nil
-          ) do
-            example.run
-          end
-        end
+    context "when DD_DOGSTATSD_SOCKET is empty" do
+      let(:dogstatsd_socket) { "" }
 
-        before do
-          # Client#initialize also instantiates a statsd client. Stub that call so
-          # it returns a double instead of opening a real env-based (UDS) transport,
-          # and so the expectation below only observes the explicit
-          # #default_statsd_client call under test.
-          allow(Datadog::Statsd).to receive(:new).and_return(statsd_client)
-          allow(statsd_client).to receive(:close)
-          metrics
-
-          expect(Datadog::Statsd).to receive(:new)
-            .with(**options)
-            .and_return(statsd_client)
-        end
-
-        it "delegates transport resolution to dogstatsd-ruby" do
-          is_expected.to be(statsd_client)
-        end
-      end
-
-      {"empty" => "", "set to a URL with an unsupported scheme" => "http://agent-host:8125"}.each do |url_description, url|
-        context "when DD_DOGSTATSD_URL is #{url_description}" do
-          around do |example|
-            ClimateControl.modify(
-              Datadog::Core::Configuration::Ext::Metrics::ENV_DOGSTATSD_URL => url,
-              Datadog::Core::Configuration::Ext::Agent::ENV_DEFAULT_HOST => nil,
-              Datadog::Core::Configuration::Ext::Metrics::ENV_DEFAULT_PORT => nil,
-            ) do
-              example.run
-            end
-          end
-
-          before do
-            allow(Datadog::Statsd).to receive(:new).and_return(statsd_client)
-            allow(statsd_client).to receive(:close)
-            metrics
-
-            expect(Datadog::Statsd).to receive(:new).with(**options).and_call_original
-            expect(Datadog::Statsd).to receive(:new)
-              .with(metrics.default_hostname, metrics.default_port, **options)
-              .and_return(statsd_client)
-          end
-
-          it "logs the dogstatsd-ruby error as a warning and uses the explicit host and port" do
-            expect(logger).to receive(:warn).with(
-              /\AFailed to configure DogStatsD from DD_DOGSTATSD_URL or DD_DOGSTATSD_SOCKET, using 127\.0\.0\.1:8125\. Cause: ArgumentError: .*DD_DOGSTATSD_URL/,
-            )
-
-            is_expected.to be(statsd_client)
-          end
-        end
-      end
+      it_behaves_like "a UDP client", "127.0.0.1", 8125
     end
   end
 
