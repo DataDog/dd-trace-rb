@@ -3169,7 +3169,9 @@ RSpec.describe Datadog::Profiling::Collectors::CpuAndWallTimeWorker do
 
       headers = described_class::Testing._native_miteruby_read_sample_headers
       expect(headers.size).to eq(1)
-      expect(headers.first.fetch(:cpu_time_ns)).to be_between(cpu_before, cpu_after)
+      # On macOS, miteruby reads thread_info(), which truncates user and system time to microseconds each.
+      truncation = PlatformHelpers.mac? ? 2_000 : 0
+      expect(headers.first.fetch(:cpu_time_ns)).to be_between(cpu_before - truncation, cpu_after)
     end
 
     it "publishes another thread's stack using the supplied signal mask" do
