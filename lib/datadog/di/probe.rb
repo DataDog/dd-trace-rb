@@ -144,7 +144,7 @@ module Datadog
 
       # Rate limit in effect, in invocations per second. Always present.
       #
-      # @return [Integer]
+      # @return [Integer, Float]
       attr_reader :rate_limit
 
       # Rate limiter object. For internal DI use only.

@@ -69,6 +69,8 @@ module Datadog
 
       attr_reader template: String?
       attr_reader template_segments: Array[String | DI::EL::Expression]?
+      attr_reader rate_limit: Float | Integer
+
       attr_reader rate_limiter: Datadog::Core::RateLimiter
 
       attr_reader condition_evaluation_failed_rate_limiter: Datadog::Core::RateLimiter?
