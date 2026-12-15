@@ -2224,6 +2224,49 @@ RSpec.describe Datadog::Profiling::Collectors::CpuAndWallTimeWorker do
       expect(sleep_cpu_time).to be < total_cpu_time / 10
     end
 
+    it "reports the CPU used without the GVL in many short periods" do
+      require "zlib"
+      # Zlib releases the GVL once per 16 KiB of output, so each period is far below waiting_for_gvl_threshold_ns.
+      data = Random.new(1).bytes(8 * 1024 * 1024)
+      cpu_and_wall_time_worker.start
+      wait_until_running
+
+      worker = Thread.new do
+        start = Process.clock_gettime(Process::CLOCK_THREAD_CPUTIME_ID, :nanosecond)
+        Zlib::Deflate.deflate(data)
+        Process.clock_gettime(Process::CLOCK_THREAD_CPUTIME_ID, :nanosecond) - start
+      end
+      deflate_cpu_time = worker.value
+
+      samples = miteruby_samples_for(worker)
+      deflate_samples = samples.select { |sample| sample.locations.any? { |location| location.label.include?("deflate") } }
+      reported = deflate_samples.sum { |sample| sample.values.fetch(:"cpu-time") }
+
+      expect(reported).to be_within(20).percent_of(deflate_cpu_time)
+    end
+
+    it "does not report the CPU used without the GVL twice when stack samples happen between short periods" do
+      require "zlib"
+      data = Random.new(1).bytes(256 * 1024)
+      cpu_and_wall_time_worker.start
+      wait_until_running
+
+      worker = Thread.new do
+        start = Process.clock_gettime(Process::CLOCK_THREAD_CPUTIME_ID, :nanosecond)
+        80.times do
+          Zlib::Deflate.deflate(data)
+          spin_holding_the_gvl(0.005)
+        end
+        Process.clock_gettime(Process::CLOCK_THREAD_CPUTIME_ID, :nanosecond) - start
+      end
+      worker_cpu_time = worker.value
+
+      reported = miteruby_samples_for(worker).sum { |sample| sample.values.fetch(:"cpu-time") }
+      # Up to the threshold of CPU per thread is still unreported or pending when it exits, so less is fine.
+      expect(reported).to be <= worker_cpu_time
+      expect(reported).to be >= worker_cpu_time * 0.8
+    end
+
     it "reports a period that ended right before exporting" do
       cpu_and_wall_time_worker.start
       wait_until_running
