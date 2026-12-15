@@ -214,12 +214,20 @@ static ddog_HttpMethod method_from_verb(VALUE verb) {
 
 // The request borrows its bytes while the GVL is released, and in that time other Ruby threads can mutate the
 // original strings, or the GC can move them (short strings live inside the object slot, which compaction may
-// relocate). So nothing points into Ruby strings: the whole request (the header and part arrays, and the bytes
-// of every string) is copied into one temporary buffer owned by Ruby (`rb_alloc_tmp_buffer`; it is freed by the
-// GC if an exception interrupts us, and by `release_prepared_request` otherwise).
+// relocate). So nothing points into the original strings. Small strings, the header and part arrays are copied
+// into one temporary buffer owned by Ruby (`rb_alloc_tmp_buffer`; it is freed by the GC if an exception interrupts
+// us, and by `release_prepared_request` otherwise).
+//
+// Large strings (bodies and attachments) are not copied: we borrow a frozen snapshot instead (`rb_str_new_frozen`),
+// which shares the original buffer and leaves the original free to change (it then gets its own buffer). Large
+// strings never live inside the object slot, so compaction cannot move the borrowed bytes. The snapshots are kept
+// alive in `keepalive`.
+#define BORROW_THRESHOLD 4096
+
 typedef struct {
   ddog_HttpRequest request;
   VALUE buffer;
+  VALUE keepalive;
 } prepared_request;
 
 static size_t string_length(VALUE string) {
@@ -227,8 +235,18 @@ static size_t string_length(VALUE string) {
   return (size_t) RSTRING_LEN(string);
 }
 
-static size_t optional_string_length(VALUE string) {
-  return NIL_P(string) ? 0 : string_length(string);
+static bool is_borrowed(VALUE string) {
+  return RSTRING_LEN(string) >= BORROW_THRESHOLD;
+}
+
+// Bytes of the temporary buffer that `string` needs.
+static size_t copied_size(VALUE string) {
+  size_t length = string_length(string);
+  return is_borrowed(string) ? 0 : length;
+}
+
+static size_t optional_copied_size(VALUE string) {
+  return NIL_P(string) ? 0 : copied_size(string);
 }
 
 static size_t checked_add(size_t a, size_t b) {
@@ -236,29 +254,39 @@ static size_t checked_add(size_t a, size_t b) {
   return a + b;
 }
 
-// Copies the bytes of `string` at `*cursor` and returns where they are. Strings are measured before copying and
-// no Ruby code runs in between, so running out of room means a broken invariant.
-static const char *copy_string(char **cursor, const char *end, VALUE string) {
-  size_t length = (size_t) RSTRING_LEN(string);
-  if ((size_t) (end - *cursor) < length) raise_error(rb_eRuntimeError, "The request changed while it was being prepared");
+// Makes the bytes of `string` available for the whole send, and returns where they are and how many. Small strings
+// are copied at `*cursor`, measured before copying and with no Ruby code in between, so running out of room means a
+// broken invariant. Large ones are borrowed through a frozen snapshot.
+static const char *stable_bytes(prepared_request *prepared, char **cursor, const char *end, VALUE string, size_t *length) {
+  if (is_borrowed(string)) {
+    VALUE snapshot = rb_str_new_frozen(string);
+    rb_ary_push(prepared->keepalive, snapshot);
+    *length = (size_t) RSTRING_LEN(snapshot);
+    return RSTRING_PTR(snapshot);
+  }
+
+  *length = (size_t) RSTRING_LEN(string);
+  if ((size_t) (end - *cursor) < *length) raise_error(rb_eRuntimeError, "The request changed while it was being prepared");
   char *destination = *cursor;
-  if (length > 0) memcpy(destination, RSTRING_PTR(string), length);
-  *cursor += length;
+  if (*length > 0) memcpy(destination, RSTRING_PTR(string), *length);
+  *cursor += *length;
   return destination;
 }
 
-static ddog_CharSlice copy_text(char **cursor, const char *end, VALUE string) {
-  const char *ptr = copy_string(cursor, end, string);
-  return (ddog_CharSlice) {.ptr = ptr, .len = (uintptr_t) RSTRING_LEN(string)};
+static ddog_CharSlice stable_text(prepared_request *prepared, char **cursor, const char *end, VALUE string) {
+  size_t length;
+  const char *ptr = stable_bytes(prepared, cursor, end, string, &length);
+  return (ddog_CharSlice) {.ptr = ptr, .len = (uintptr_t) length};
 }
 
-static ddog_CharSlice copy_optional_text(char **cursor, const char *end, VALUE string) {
-  return NIL_P(string) ? DDOG_CHARSLICE_C("") : copy_text(cursor, end, string);
+static ddog_CharSlice stable_optional_text(prepared_request *prepared, char **cursor, const char *end, VALUE string) {
+  return NIL_P(string) ? DDOG_CHARSLICE_C("") : stable_text(prepared, cursor, end, string);
 }
 
-static ddog_ByteSlice copy_bytes(char **cursor, const char *end, VALUE string) {
-  const char *ptr = copy_string(cursor, end, string);
-  return (ddog_ByteSlice) {.ptr = (const uint8_t *) ptr, .len = (uintptr_t) RSTRING_LEN(string)};
+static ddog_ByteSlice stable_data(prepared_request *prepared, char **cursor, const char *end, VALUE string) {
+  size_t length;
+  const char *ptr = stable_bytes(prepared, cursor, end, string, &length);
+  return (ddog_ByteSlice) {.ptr = (const uint8_t *) ptr, .len = (uintptr_t) length};
 }
 
 // Fills `prepared` from the Ruby request hash. It can raise at any point: the buffer is then reclaimed by the GC.
@@ -282,27 +310,28 @@ static void prepare_request(VALUE request, prepared_request *prepared) {
   }
 
   prepared->buffer = 0;
+  prepared->keepalive = rb_ary_new();
   prepared->request = (ddog_HttpRequest) {.method = method_from_verb(verb)};
 
   // First pass: validate everything and measure how many bytes of strings we need.
-  size_t strings_size = string_length(path);
-  strings_size = checked_add(strings_size, optional_string_length(body));
+  size_t strings_size = copied_size(path);
+  strings_size = checked_add(strings_size, optional_copied_size(body));
 
   for (long i = 0; i < headers_count; i++) {
     VALUE pair = rb_ary_entry(headers, i);
     ENFORCE_TYPE(pair, T_ARRAY);
     if (RARRAY_LEN(pair) != 2) raise_error(rb_eArgError, "Each header must be a [name, value] pair");
-    strings_size = checked_add(strings_size, string_length(rb_ary_entry(pair, 0)));
-    strings_size = checked_add(strings_size, string_length(rb_ary_entry(pair, 1)));
+    strings_size = checked_add(strings_size, copied_size(rb_ary_entry(pair, 0)));
+    strings_size = checked_add(strings_size, copied_size(rb_ary_entry(pair, 1)));
   }
 
   for (long i = 0; i < parts_count; i++) {
     VALUE part = rb_ary_entry(multipart, i);
     ENFORCE_TYPE(part, T_HASH);
-    strings_size = checked_add(strings_size, string_length(hash_get(part, "name")));
-    strings_size = checked_add(strings_size, string_length(hash_get(part, "data")));
-    strings_size = checked_add(strings_size, optional_string_length(hash_get(part, "filename")));
-    strings_size = checked_add(strings_size, optional_string_length(hash_get(part, "content_type")));
+    strings_size = checked_add(strings_size, copied_size(hash_get(part, "name")));
+    strings_size = checked_add(strings_size, copied_size(hash_get(part, "data")));
+    strings_size = checked_add(strings_size, optional_copied_size(hash_get(part, "filename")));
+    strings_size = checked_add(strings_size, optional_copied_size(hash_get(part, "content_type")));
   }
 
   // Layout: [headers][parts][string bytes]. The structs come first so that they are suitably aligned.
@@ -317,26 +346,26 @@ static void prepare_request(VALUE request, prepared_request *prepared) {
   const char *end = buffer + total_size;
 
   // Second pass: copy.
-  prepared->request.url = copy_text(&cursor, end, path);
+  prepared->request.url = stable_text(prepared, &cursor, end, path);
 
   for (long i = 0; i < headers_count; i++) {
     VALUE pair = rb_ary_entry(headers, i);
     native_headers[i] = (ddog_HttpHeader) {
-      .name = copy_text(&cursor, end, rb_ary_entry(pair, 0)),
-      .value = copy_text(&cursor, end, rb_ary_entry(pair, 1)),
+      .name = stable_text(prepared, &cursor, end, rb_ary_entry(pair, 0)),
+      .value = stable_text(prepared, &cursor, end, rb_ary_entry(pair, 1)),
     };
   }
   prepared->request.headers = (ddog_Slice_HttpHeader) {.ptr = native_headers, .len = (uintptr_t) headers_count};
 
-  if (!NIL_P(body)) prepared->request.body = copy_bytes(&cursor, end, body);
+  if (!NIL_P(body)) prepared->request.body = stable_data(prepared, &cursor, end, body);
 
   for (long i = 0; i < parts_count; i++) {
     VALUE part = rb_ary_entry(multipart, i);
     native_parts[i] = (ddog_HttpMultipartPart) {
-      .name = copy_text(&cursor, end, hash_get(part, "name")),
-      .data = copy_bytes(&cursor, end, hash_get(part, "data")),
-      .filename = copy_optional_text(&cursor, end, hash_get(part, "filename")),
-      .content_type = copy_optional_text(&cursor, end, hash_get(part, "content_type")),
+      .name = stable_text(prepared, &cursor, end, hash_get(part, "name")),
+      .data = stable_data(prepared, &cursor, end, hash_get(part, "data")),
+      .filename = stable_optional_text(prepared, &cursor, end, hash_get(part, "filename")),
+      .content_type = stable_optional_text(prepared, &cursor, end, hash_get(part, "content_type")),
     };
   }
   prepared->request.multipart = (ddog_Slice_HttpMultipartPart) {.ptr = native_parts, .len = (uintptr_t) parts_count};
@@ -344,6 +373,7 @@ static void prepare_request(VALUE request, prepared_request *prepared) {
 
 static void release_prepared_request(prepared_request *prepared) {
   rb_free_tmp_buffer(&prepared->buffer);
+  RB_GC_GUARD(prepared->keepalive);
 }
 
 static VALUE headers_array_from_response(const ddog_HttpResponse *response) {
