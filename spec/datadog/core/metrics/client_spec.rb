@@ -355,7 +355,7 @@ RSpec.describe Datadog::Core::Metrics::Client do
         ClimateControl.modify(
           Datadog::Core::Configuration::Ext::Metrics::ENV_DOGSTATSD_URL => "unix:///var/run/datadog/dsd.socket",
           Datadog::Core::Configuration::Ext::Agent::ENV_DEFAULT_HOST => nil,
-          Datadog::Core::Configuration::Ext::Metrics::ENV_DEFAULT_PORT => nil
+          Datadog::Core::Configuration::Ext::Metrics::ENV_DEFAULT_PORT => nil,
         ) do
           example.run
         end
