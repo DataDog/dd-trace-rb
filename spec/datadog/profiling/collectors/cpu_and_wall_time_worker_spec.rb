@@ -2203,6 +2203,27 @@ RSpec.describe Datadog::Profiling::Collectors::CpuAndWallTimeWorker do
       expect(waiting.labels.fetch(:end_timestamp_ns)).to be > blocked.labels.fetch(:end_timestamp_ns)
     end
 
+    it "reports the CPU used before a period on a later sample instead of on the blocking call" do
+      cpu_and_wall_time_worker.start
+      wait_until_running
+
+      worker = Thread.new do
+        25.times do
+          spin_holding_the_gvl(0.01)
+          sleep 0.02
+        end
+      end
+      worker.join
+
+      samples = miteruby_samples_for(worker)
+      cpu_time = ->(selected) { selected.sum { |sample| sample.values.fetch(:"cpu-time") } }
+      sleep_cpu_time = cpu_time.call(samples.select { |sample| sample.locations.first.label == "Kernel#sleep" })
+      total_cpu_time = cpu_time.call(samples)
+
+      expect(total_cpu_time).to be > 100_000_000
+      expect(sleep_cpu_time).to be < total_cpu_time / 10
+    end
+
     it "reports a period that ended right before exporting" do
       cpu_and_wall_time_worker.start
       wait_until_running
