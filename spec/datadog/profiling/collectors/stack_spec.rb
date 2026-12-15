@@ -976,7 +976,7 @@ RSpec.describe Datadog::Profiling::Collectors::Stack do
       stub_const("LabelScope", Class.new)
       # A short-lived thread keeps stale references on the compiler's stack from pinning the class body.
       callback = Thread.new do
-        RubyVM::InstructionSequence.compile(<<~RUBY).eval
+        eval(<<~RUBY, binding, "<compiled>") # rubocop:disable Style/EvalWithLocation
           class LabelScope
             proc { |&sample| sample.call }
           end
