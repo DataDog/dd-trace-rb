@@ -213,9 +213,10 @@ module Datadog
             return Datadog::Statsd.new(udp_uri.hostname, udp_uri.port || Ext::DEFAULT_PORT, **options) if udp_uri
           end
 
+          # Omits the value, which can carry credentials.
           logger.warn(
-            "Ignoring invalid #{Configuration::Ext::Metrics::ENV_DOGSTATSD_URL} " \
-            "(#{dogstatsd_url.inspect}): expected udp://HOST[:PORT] or unix://PATH.",
+            "Ignoring invalid #{Configuration::Ext::Metrics::ENV_DOGSTATSD_URL}: " \
+            "expected udp://HOST[:PORT] or unix://PATH.",
           )
           nil
         end

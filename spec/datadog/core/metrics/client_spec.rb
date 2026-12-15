@@ -385,13 +385,14 @@ RSpec.describe Datadog::Core::Metrics::Client do
       "a unix:// URL without a path" => "unix://",
       "a udp:// URL without a host" => "udp://",
       "a udp:// URL with a non-numeric port" => "udp://dogstatsd-host:port",
+      "a URL with an unsupported scheme and credentials" => "http://user:secret@dogstatsd-host:8125",
     }.each do |url_description, url|
       context "when DD_DOGSTATSD_URL is #{url_description}" do
         let(:dogstatsd_url) { url }
 
-        it "logs a warning that names the invalid DD_DOGSTATSD_URL" do
+        it "logs a warning that names DD_DOGSTATSD_URL and omits its value" do
           expect(logger).to receive(:warn).with(
-            "Ignoring invalid DD_DOGSTATSD_URL (#{url.inspect}): expected udp://HOST[:PORT] or unix://PATH.",
+            "Ignoring invalid DD_DOGSTATSD_URL: expected udp://HOST[:PORT] or unix://PATH.",
           )
 
           default_statsd_client
