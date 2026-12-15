@@ -225,12 +225,15 @@ module Datadog
         # Parses a udp://HOST[:PORT] URL.
         #
         # @param udp_url [String] a URL that starts with udp://
-        # @return [URI::Generic, nil] nil when udp_url is malformed, has no host, has a port
-        #   outside 1-65535, or has user information, a path, a query or a fragment
+        # @return [URI::Generic, nil] nil when udp_url is malformed, has no host, has an empty
+        #   port or a port outside 1-65535, or has user information, a path, a query or a fragment
         def parse_udp_uri(udp_url)
+          # URI.parse discards an empty user information or port field, so the raw URL is checked.
+          return if udp_url.include?("@") || udp_url.end_with?(":")
+
           udp_uri = URI.parse(udp_url)
           return if udp_uri.hostname.to_s.empty?
-          return if udp_uri.userinfo || !udp_uri.path.to_s.empty? || udp_uri.query || udp_uri.fragment
+          return if !udp_uri.path.to_s.empty? || udp_uri.query || udp_uri.fragment
 
           udp_port = udp_uri.port
           return if udp_port && !DOGSTATSD_UDP_PORTS.cover?(udp_port)

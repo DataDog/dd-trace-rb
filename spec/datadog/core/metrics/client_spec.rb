@@ -398,6 +398,8 @@ RSpec.describe Datadog::Core::Metrics::Client do
       "a udp:// URL with a query" => "udp://dogstatsd-host:8125?key=value",
       "a udp:// URL with a fragment" => "udp://dogstatsd-host:8125#fragment",
       "a udp:// URL with user information" => "udp://user:secret@dogstatsd-host:8125",
+      "a udp:// URL with empty user information" => "udp://@dogstatsd-host:8125",
+      "a udp:// URL with an empty port" => "udp://dogstatsd-host:",
     }.each do |url_description, url|
       context "when DD_DOGSTATSD_URL is #{url_description}" do
         let(:dogstatsd_url) { url }
