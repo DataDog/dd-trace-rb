@@ -432,6 +432,39 @@ RSpec.describe Datadog::Core::Metrics::Client do
           is_expected.to be(statsd_client)
         end
       end
+
+      {"empty" => "", "set to a URL with an unsupported scheme" => "http://agent-host:8125"}.each do |url_description, url|
+        context "when DD_DOGSTATSD_URL is #{url_description}" do
+          around do |example|
+            ClimateControl.modify(
+              Datadog::Core::Configuration::Ext::Metrics::ENV_DOGSTATSD_URL => url,
+              Datadog::Core::Configuration::Ext::Agent::ENV_DEFAULT_HOST => nil,
+              Datadog::Core::Configuration::Ext::Metrics::ENV_DEFAULT_PORT => nil,
+            ) do
+              example.run
+            end
+          end
+
+          before do
+            allow(Datadog::Statsd).to receive(:new).and_return(statsd_client)
+            allow(statsd_client).to receive(:close)
+            metrics
+
+            expect(Datadog::Statsd).to receive(:new).with(**options).and_call_original
+            expect(Datadog::Statsd).to receive(:new)
+              .with(metrics.default_hostname, metrics.default_port, **options)
+              .and_return(statsd_client)
+          end
+
+          it "logs the dogstatsd-ruby error as a warning and uses the explicit host and port" do
+            expect(logger).to receive(:warn).with(
+              /\AFailed to configure DogStatsD from DD_DOGSTATSD_URL or DD_DOGSTATSD_SOCKET, using 127\.0\.0\.1:8125\. Cause: ArgumentError: .*DD_DOGSTATSD_URL/,
+            )
+
+            is_expected.to be(statsd_client)
+          end
+        end
+      end
     end
   end
 

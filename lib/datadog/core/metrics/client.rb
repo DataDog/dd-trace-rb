@@ -82,10 +82,19 @@ module Datadog
           end
 
           if dogstatsd_resolves_transport?
-            Datadog::Statsd.new(**options)
-          else
-            Datadog::Statsd.new(default_hostname, default_port, **options)
+            begin
+              return Datadog::Statsd.new(**options)
+            # dogstatsd-ruby raises ArgumentError for an empty DD_DOGSTATSD_URL or one
+            # that starts with neither udp:// nor unix://.
+            rescue ArgumentError => e
+              logger.warn(
+                "Failed to configure DogStatsD from DD_DOGSTATSD_URL or DD_DOGSTATSD_SOCKET, " \
+                "using #{default_hostname}:#{default_port}. Cause: #{e.class}: #{e.message}",
+              )
+            end
           end
+
+          Datadog::Statsd.new(default_hostname, default_port, **options)
         end
 
         def configure(options = {})
