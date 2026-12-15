@@ -536,10 +536,19 @@ RSpec.describe Datadog::OpenFeature::Component do
         expect(component.wait_for_configuration).to eq(:timeout)
       end
 
-      it "counts the timeout from the given start time" do
+      it "times out at the given deadline" do
         allow(Datadog::Core::Utils::Time).to receive(:get_time).and_return(100.0)
 
-        expect(component.wait_for_configuration(0.0)).to eq(:timeout)
+        expect(component.wait_for_configuration(50.0)).to eq(:timeout)
+      end
+
+      it "keeps an initialization deadline when the configured timeout changes" do
+        allow(Datadog::Core::Utils::Time).to receive(:get_time).and_return(0.0)
+        deadline = component.initialization_deadline
+        settings.feature_flags.initialization_timeout_ms = 10_000
+        allow(Datadog::Core::Utils::Time).to receive(:get_time).and_return(1.0)
+
+        expect(component.wait_for_configuration(deadline)).to eq(:timeout)
       end
 
       it "times out while configuration is still being applied" do

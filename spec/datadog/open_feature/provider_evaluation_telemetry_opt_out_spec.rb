@@ -91,6 +91,7 @@ RSpec.describe "OpenFeature evaluation telemetry opt-out" do
         reporter, telemetry: telemetry, logger: logger,
       ),
       span_enrichment_hook: span_hook,
+      initialization_deadline: 0.0,
       wait_for_configuration: Datadog::OpenFeature::Component::CONFIGURATION_READY,
     )
     components = instance_double(Datadog::Core::Configuration::Components, open_feature: component)

@@ -103,7 +103,7 @@ module Datadog
 
       def resume_agentless: (Component component, Agentless::ConfigurationSource configuration_source) -> void
 
-      def report_configuration_lost: (handover handover) -> void
+      def report_configuration: (handover handover, Component::configuration_event event) -> void
 
       def start_remote_configuration: () -> bool
 

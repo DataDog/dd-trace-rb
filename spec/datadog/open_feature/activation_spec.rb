@@ -443,13 +443,20 @@ RSpec.describe Datadog::OpenFeature::Activation do
         allow(Datadog::OpenFeature).to receive(:reattach).with(activation) { activation.activate(provider) }
       end
 
-      it "resumes agentless delivery from the handed-over configuration without a state event" do
+      it "resumes agentless delivery from the handed-over configuration" do
         activation.resume_from(handover)
         activation.startup!
 
         expect(component).to have_received(:reconfigure!).with("ufc", notify: false)
         expect(configuration_source).to have_received(:etag=).with("v1")
-        expect(provider).not_to have_received(:configuration_changed)
+      end
+
+      it "reports configuration ready to handed-over providers before the first poll" do
+        expect(provider).to receive(:configuration_changed).with(:ready).ordered
+        expect(configuration_source).to receive(:start).ordered.and_return(true)
+        activation.resume_from(handover)
+
+        activation.startup!
       end
 
       it "reports configuration lost when the API key changed" do

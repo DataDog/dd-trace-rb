@@ -74,7 +74,7 @@ module Datadog
             @handover = nil
             handover unless @delivery_started && @delivery_source == Configuration::Source::AGENTLESS
           end
-          report_configuration_lost(unused_handover) if unused_handover
+          report_configuration(unused_handover, Component::CONFIGURATION_LOST) if unused_handover
         end
       rescue => e
         # Feature Flags is optional and must never interrupt library startup.
@@ -100,7 +100,7 @@ module Datadog
         end
         # Remote Configuration delivers from its own thread once started, so CONFIGURATION_LOST must reach the
         # providers before it can deliver READY.
-        report_configuration_lost(lost_handover) if lost_handover
+        report_configuration(lost_handover, Component::CONFIGURATION_LOST) if lost_handover
 
         @mutex.synchronize do
           return if @shutdown || @activated
@@ -400,7 +400,7 @@ module Datadog
         # The same URL with another API key can return another organization's flags.
         unless handover[:uri] == @agentless_uri && handover[:api_key] == @agentless_api_key
           @handover = nil
-          report_configuration_lost(handover)
+          report_configuration(handover, Component::CONFIGURATION_LOST)
           return
         end
 
@@ -408,19 +408,22 @@ module Datadog
           component.reconfigure!(handover[:configuration], notify: false)
         rescue EvaluationEngine::ReconfigurationError
           @handover = nil
-          report_configuration_lost(handover)
+          report_configuration(handover, Component::CONFIGURATION_LOST)
           return
         end
         @applied_configuration = handover[:configuration]
         @applied_etag = handover[:etag]
         configuration_source.etag = handover[:etag]
         @logger.debug { "Feature Flags: resumed agentless configuration from the replaced component" }
+        # Stopping the replaced poller can interrupt its READY notification, and a provider that already has READY
+        # ignores another one.
+        report_configuration(handover, Component::CONFIGURATION_READY)
       end
 
-      # The replaced activation skipped CONFIGURATION_LOST for its providers, so a handover that is not resumed
-      # reports it to them.
-      def report_configuration_lost(handover)
-        handover[:providers].each { |provider| provider.send(:configuration_changed, Component::CONFIGURATION_LOST) }
+      # The replaced activation skipped CONFIGURATION_LOST for the providers it handed over, so the replacement reports
+      # their state.
+      def report_configuration(handover, event)
+        handover[:providers].each { |provider| provider.send(:configuration_changed, event) }
       end
 
       def start_remote_configuration

@@ -191,4 +191,41 @@ RSpec.describe "Feature Flags agentless delivery across Datadog.configure", webm
     replacement&.join(5)
     initialization&.join(5)
   end
+
+  it "reports READY to a timed-out provider that missed it when Datadog.configure stopped the poller" do
+    release = Queue.new
+    stub_request(:get, %r{\Ahttp://ffe\.test/config}).to_return(
+      lambda do |request|
+        requests << request
+        release.pop if requests.size == 1
+        {status: 200, body: agentless_body, headers: {"ETag" => "v1"}}
+      end,
+    )
+    configure
+    Datadog.configure { |c| c.feature_flags.initialization_timeout_ms = 1 }
+    first_provider = Datadog::OpenFeature::Provider.new
+    second_provider = Datadog::OpenFeature::Provider.new
+    [[first_provider, "first"], [second_provider, "second"]].each do |provider, domain|
+      configuration.set_provider_and_wait(provider, domain: domain)
+    rescue ::OpenFeature::SDK::ProviderInitializationError
+      nil
+    end
+    expect(configuration.provider_state(second_provider)).to eq(::OpenFeature::SDK::ProviderState::ERROR)
+
+    ready_handler_entered = Queue.new
+    blocking_ready_handler = ->(_) {
+      ready_handler_entered << true
+      Queue.new.pop
+    }
+    configuration.add_handler(::OpenFeature::SDK::ProviderEvent::PROVIDER_READY, blocking_ready_handler)
+    release << true
+    Timeout.timeout(5) { ready_handler_entered.pop }
+    configuration.remove_handler(::OpenFeature::SDK::ProviderEvent::PROVIDER_READY, blocking_ready_handler)
+
+    configure
+
+    expect(configuration.provider_state(second_provider)).to eq(::OpenFeature::SDK::ProviderState::READY)
+  ensure
+    release << true
+  end
 end

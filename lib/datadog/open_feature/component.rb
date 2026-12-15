@@ -139,8 +139,11 @@ module Datadog
         @debug_logging_hook ||= create_debug_logging_hook
       end
 
-      def wait_for_configuration(started_at = Core::Utils::Time.get_time, &cancelled)
-        deadline = started_at + @settings.feature_flags.initialization_timeout_ms / 1000.0
+      def initialization_deadline
+        Core::Utils::Time.get_time + @settings.feature_flags.initialization_timeout_ms / 1000.0
+      end
+
+      def wait_for_configuration(deadline = initialization_deadline, &cancelled)
         @logger.debug do
           remaining_ms = [((deadline - Core::Utils::Time.get_time) * 1000).round, 0].max
           "Feature Flags: waiting up to #{remaining_ms}ms for configuration"

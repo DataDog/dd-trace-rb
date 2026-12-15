@@ -567,6 +567,7 @@ RSpec.describe Datadog::OpenFeature::Provider do
     let(:component) do
       instance_double(
         Datadog::OpenFeature::Component,
+        initialization_deadline: 30.0,
         wait_for_configuration: wait_result,
         configuration_received?: false,
         wake_configuration_waiters: nil,
@@ -602,28 +603,27 @@ RSpec.describe Datadog::OpenFeature::Provider do
       let(:replacement) do
         instance_double(
           Datadog::OpenFeature::Component,
+          initialization_deadline: 90.0,
           configuration_received?: false,
           wake_configuration_waiters: nil,
         )
       end
 
       it "waits on the replacement until the original deadline" do
-        started_at = []
-        allow(component).to receive(:wait_for_configuration) do |time|
-          started_at << time
+        deadlines = []
+        allow(component).to receive(:wait_for_configuration) do |deadline|
+          deadlines << deadline
           Datadog::OpenFeature::Component::CONFIGURATION_SHUTDOWN
         end
-        allow(replacement).to receive(:wait_for_configuration) do |time|
-          started_at << time
+        allow(replacement).to receive(:wait_for_configuration) do |deadline|
+          deadlines << deadline
           Datadog::OpenFeature::Component::CONFIGURATION_READY
         end
         allow(Datadog::OpenFeature).to receive(:reactivate_provider).with(provider).and_return(replacement)
 
         expect { provider.init }.not_to raise_error
 
-        expect(started_at.length).to eq(2)
-        expect(started_at.uniq.length).to eq(1)
-        expect(started_at.first).to be_a(Float)
+        expect(deadlines).to eq([30.0, 30.0])
       end
     end
 
