@@ -441,6 +441,30 @@ RSpec.describe "Feature Flags agentless delivery across Datadog.configure", webm
       expect(configuration.send(:provider_state, third_provider)).not_to eq(::OpenFeature::SDK::ProviderState::READY)
     end
 
+    it "stops the READY replay when a later Datadog.configure rejects an accepted handover" do
+      second_provider, third_provider = miss_ready_for_later_providers(release, hold, count: 3)
+      replaying_threads = Queue.new
+      armed = false
+      configuration.add_handler(
+        ::OpenFeature::SDK::ProviderEvent::PROVIDER_READY,
+        ->(_) {
+          next unless armed
+
+          armed = false
+          replaying_threads << Thread.current
+          configure
+          Datadog.configure { |c| c.feature_flags.enabled = false }
+        },
+      )
+      armed = true
+
+      configure
+
+      expect(Timeout.timeout(5) { replaying_threads.pop }.join(5)).not_to be_nil
+      expect(configuration.send(:provider_state, second_provider)).to eq(::OpenFeature::SDK::ProviderState::STALE)
+      expect(configuration.send(:provider_state, third_provider)).not_to eq(::OpenFeature::SDK::ProviderState::READY)
+    end
+
     it "hands the configuration over when the replayed READY handler calls Datadog.configure" do
       miss_ready_for_later_providers(release, hold)
       handed_over = Queue.new

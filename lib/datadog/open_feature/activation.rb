@@ -214,9 +214,9 @@ module Datadog
 
       protected
 
-      # Whether this replacement reported CONFIGURATION_LOST to the providers it was handed.
+      # Whether this replacement, or a later one, reported CONFIGURATION_LOST to the providers it was handed.
       def handover_lost?
-        @mutex.synchronize { @handover_lost }
+        @mutex.synchronize { @handover_lost } || configuration_lost?
       end
 
       private

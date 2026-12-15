@@ -167,7 +167,7 @@ module Datadog
           end
           break unless replacement && !replacement.equal?(component)
 
-          component = replacement
+          component = replacement #: Component
           @initialization_mutex.synchronize do
             raise INITIALIZATION_CANCELLED_MESSAGE if @shutdown
 
