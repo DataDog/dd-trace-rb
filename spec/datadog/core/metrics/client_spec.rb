@@ -350,6 +350,35 @@ RSpec.describe Datadog::Core::Metrics::Client do
       end
     end
 
+    context "when DD_DOGSTATSD_URL is set and the dogstatsd-ruby version is unknown" do
+      around do |example|
+        ClimateControl.modify(
+          Datadog::Core::Configuration::Ext::Metrics::ENV_DOGSTATSD_URL => "unix:///var/run/datadog/dsd.socket",
+          Datadog::Core::Configuration::Ext::Agent::ENV_DEFAULT_HOST => nil,
+          Datadog::Core::Configuration::Ext::Metrics::ENV_DEFAULT_PORT => nil
+        ) do
+          example.run
+        end
+      end
+
+      let(:options) { {} }
+
+      before do
+        allow(Datadog::Statsd).to receive(:new).and_return(statsd_client)
+        allow(statsd_client).to receive(:close)
+        metrics
+
+        allow(metrics).to receive(:dogstatsd_version).and_return(nil)
+        expect(Datadog::Statsd).to receive(:new)
+          .with(metrics.default_hostname, metrics.default_port, **options)
+          .and_return(statsd_client)
+      end
+
+      it "keeps the explicit host and port" do
+        is_expected.to be(statsd_client)
+      end
+    end
+
     context "when DD_DOGSTATSD_URL and DD_AGENT_HOST are both set" do
       around do |example|
         ClimateControl.modify(

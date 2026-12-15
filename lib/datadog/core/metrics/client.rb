@@ -181,7 +181,9 @@ module Datadog
         #
         # @return [Boolean]
         def dogstatsd_resolves_transport?
-          dogstatsd_version >= Gem::Version.new("5.6") &&
+          version = dogstatsd_version
+
+          !version.nil? && version >= Gem::Version.new("5.6") &&
             !DATADOG_ENV.key?(Configuration::Ext::Agent::ENV_DEFAULT_HOST) &&
             !DATADOG_ENV.key?(Configuration::Ext::Metrics::ENV_DEFAULT_PORT) &&
             (DATADOG_ENV.key?(Configuration::Ext::Metrics::ENV_DOGSTATSD_URL) ||
