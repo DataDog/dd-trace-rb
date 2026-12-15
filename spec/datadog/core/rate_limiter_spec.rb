@@ -21,10 +21,8 @@ RSpec.describe Datadog::Core::TokenBucket do
     include_examples "a refillable bucket exposing its constructor arguments"
 
     context "when max_tokens is not given" do
-      subject(:bucket) { described_class.new(rate) }
-
       context "with a fractional rate below one" do
-        let(:rate) { 0.5 }
+        subject(:bucket) { described_class.new(0.5) }
 
         it "caps the bucket at the one-token admission cost" do
           expect(bucket.max_tokens).to eq(1)
@@ -33,7 +31,7 @@ RSpec.describe Datadog::Core::TokenBucket do
       end
 
       context "with a rate at or above one" do
-        let(:rate) { 3 }
+        subject(:bucket) { described_class.new(3) }
 
         it "keeps the capacity at the rate" do
           expect(bucket.max_tokens).to eq(3)
@@ -42,8 +40,7 @@ RSpec.describe Datadog::Core::TokenBucket do
     end
 
     context "when max_tokens is given with a fractional rate" do
-      let(:rate) { 0.5 }
-      let(:max_tokens) { 2 }
+      subject(:bucket) { described_class.new(0.5, 2) }
 
       it "keeps the explicit capacity" do
         expect(bucket.max_tokens).to eq(2)
@@ -120,9 +117,7 @@ RSpec.describe Datadog::Core::TokenBucket do
     end
 
     context "with a fractional rate and the default capacity" do
-      subject(:bucket) { described_class.new(rate) }
-
-      let(:rate) { 0.5 }
+      subject(:bucket) { described_class.new(0.5) }
 
       it "admits the first message" do
         expect(bucket.allow?).to be true
