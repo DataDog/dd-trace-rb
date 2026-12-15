@@ -83,22 +83,7 @@ module Datadog
             {}
           end
 
-          # The endpoint is always passed to dogstatsd-ruby explicitly: its own environment
-          # resolution depends on its version and raises for combinations such as
-          # DD_DOGSTATSD_SOCKET with DD_DOGSTATSD_PORT, even when DD_DOGSTATSD_URL is set.
-          unless DATADOG_ENV.key?(Configuration::Ext::Agent::ENV_DEFAULT_HOST) ||
-              DATADOG_ENV.key?(Configuration::Ext::Metrics::ENV_DEFAULT_PORT)
-            dogstatsd_url = DATADOG_ENV[Configuration::Ext::Metrics::ENV_DOGSTATSD_URL].to_s
-            unless dogstatsd_url.empty?
-              url_statsd_client = dogstatsd_url_client(dogstatsd_url, options)
-              return url_statsd_client if url_statsd_client
-            end
-
-            dogstatsd_socket_path = DATADOG_ENV[Configuration::Ext::Metrics::ENV_DOGSTATSD_SOCKET].to_s
-            return uds_statsd_client(dogstatsd_socket_path, options) unless dogstatsd_socket_path.empty?
-          end
-
-          Datadog::Statsd.new(default_hostname, default_port, **options)
+          dogstatsd_env_client(options) || Datadog::Statsd.new(default_hostname, default_port, **options)
         end
 
         def configure(options = {})
@@ -190,6 +175,29 @@ module Datadog
         DOGSTATSD_UDP_URL_PREFIX = "udp://"
         DOGSTATSD_UNIX_URL_PREFIX = "unix://"
         private_constant :DOGSTATSD_UDP_URL_PREFIX, :DOGSTATSD_UNIX_URL_PREFIX
+
+        # Builds a statsd client for the endpoint named by DD_DOGSTATSD_URL or
+        # DD_DOGSTATSD_SOCKET, when neither DD_AGENT_HOST nor DD_METRIC_AGENT_PORT is set.
+        #
+        # The endpoint is passed to dogstatsd-ruby explicitly: its own environment
+        # resolution depends on its version and raises for combinations such as
+        # DD_DOGSTATSD_SOCKET with DD_DOGSTATSD_PORT, even when DD_DOGSTATSD_URL is set.
+        #
+        # @param options [Hash] keyword arguments for Datadog::Statsd.new
+        # @return [Datadog::Statsd, nil] nil when these variables name no usable endpoint
+        def dogstatsd_env_client(options)
+          return if DATADOG_ENV.key?(Configuration::Ext::Agent::ENV_DEFAULT_HOST) ||
+            DATADOG_ENV.key?(Configuration::Ext::Metrics::ENV_DEFAULT_PORT)
+
+          dogstatsd_url = DATADOG_ENV[Configuration::Ext::Metrics::ENV_DOGSTATSD_URL].to_s
+          unless dogstatsd_url.empty?
+            url_statsd_client = dogstatsd_url_client(dogstatsd_url, options)
+            return url_statsd_client if url_statsd_client
+          end
+
+          dogstatsd_socket_path = DATADOG_ENV[Configuration::Ext::Metrics::ENV_DOGSTATSD_SOCKET].to_s
+          uds_statsd_client(dogstatsd_socket_path, options) unless dogstatsd_socket_path.empty?
+        end
 
         # Builds a statsd client for a udp://HOST[:PORT] or unix://PATH DD_DOGSTATSD_URL.
         #
