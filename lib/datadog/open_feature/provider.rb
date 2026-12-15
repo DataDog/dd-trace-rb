@@ -291,9 +291,14 @@ module Datadog
 
       def after_fork(component)
         handler = @initialization_mutex.synchronize do
-          return if @shutdown || !@initializing || @initialization_thread&.alive?
+          return if @shutdown || @initialization_thread&.alive?
+          # A timed-out provider recovers through the SDK's PROVIDER_ERROR, which the parent dispatches.
+          awaiting_error_dispatch = @initialization_failed && !@provider_error_observed
+          return unless @initializing || awaiting_error_dispatch
 
           @initializing = false
+          @initialization_failed = false
+          @ready_pending = false
           @ready_recovery_pending = false
           @initialization_condition.broadcast
           @initialization_thread = nil

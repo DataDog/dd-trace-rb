@@ -120,6 +120,31 @@ RSpec.describe Datadog::OpenFeature::Provider, "configuration delivery lifecycle
       expect(events).to eq([:ready])
     end
 
+    it "recovers a provider that timed out before the SDK handled the error" do
+      settings.feature_flags.initialization_timeout_ms = 1
+      error_dispatching = Queue.new
+      release_error = Queue.new
+      allow(configuration).to receive(:dispatch_provider_event).and_wrap_original do |method, event_provider, event, *args|
+        if event == ::OpenFeature::SDK::ProviderEvent::PROVIDER_ERROR
+          error_dispatching << true
+          release_error.pop
+        end
+        method.call(event_provider, event, *args)
+      end
+      configuration.set_provider(provider)
+      Timeout.timeout(5) { error_dispatching.pop }
+
+      expect_in_fork do
+        activation.after_fork
+        component.reconfigure!(flags)
+
+        expect(configuration.send(:provider_state, provider)).to eq(::OpenFeature::SDK::ProviderState::READY)
+        expect(events).to eq([:ready])
+      end
+    ensure
+      release_error&.push(true)
+    end
+
     it "does not emit another READY for an initialized provider" do
       component.reconfigure!(flags)
       configuration.set_provider_and_wait(provider)
