@@ -17,6 +17,16 @@ RSpec.describe Datadog::Profiling::NativeExtensionHelpers::Supported do
     end
   end
 
+  context "when the profiler Makefile could not be created" do
+    let(:issue) { described_class::FAILED_TO_CREATE_MAKEFILE }
+
+    it "reports an internal error and suggests contacting support" do
+      banner = described_class.failure_banner_for(**issue, fail_install: false)
+
+      expect(banner).to include("internal error", "contact Datadog support")
+    end
+  end
+
   describe ".supported?" do
     subject(:supported?) { described_class.supported? }
 

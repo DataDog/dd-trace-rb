@@ -109,6 +109,11 @@ module Datadog
           ],
         )
 
+        FAILED_TO_CREATE_MAKEFILE = explain_issue(
+          "an internal error occurred while building the profiler.",
+          suggested: CONTACT_SUPPORT,
+        )
+
         private_class_method def self.disabled_via_env?
           report_disabled = [
             "If you needed to use this, please tell us why on",
