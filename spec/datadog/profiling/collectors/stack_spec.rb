@@ -991,7 +991,7 @@ RSpec.describe Datadog::Profiling::Collectors::Stack do
       before { skip "Ruby retains the class body ISeq" unless can_collect_class_body }
 
       # TODO: Expect "<class:LabelScope> (block)" here once we can recover the original label
-      # without allocating in ddtrace_iseq_base_label_noalloc.
+      # without allocating in ddtrace_alloc_free_rb_iseq_base_label.
       it "uses the freed root label" do
         is_expected.to include(have_attributes(path: "<compiled>", label: "<top (freed)> (block)"))
       end

@@ -164,7 +164,7 @@ static void ruby_runtime_stack_callback(
       ddog_CharSlice file_slice = DDOG_CHARSLICE_C("<unknown>");
 
       if (iseq && is_pointer_readable(iseq, sizeof_rb_iseq_t())) {
-        function_slice = safe_string_value(ddtrace_iseq_base_label_noalloc(iseq));
+        function_slice = safe_string_value(ddtrace_alloc_free_rb_iseq_base_label(iseq));
         file_slice = safe_string_value(ddtrace_iseq_path(iseq));
       }
 
