@@ -861,6 +861,29 @@ RSpec.describe "AWS instrumentation" do
         end
       end
 
+      context "when the provider refreshes into another account after signing" do
+        let(:client) do
+          provider = credentials
+          rotate = Class.new(Seahorse::Client::Handler) do
+            define_method(:call) do |context|
+              provider.instance_variable_set(
+                :@credentials,
+                ::Aws::Credentials.new("ASIAACCOUNTB", "secret-b", "token-b", account_id: "222233334444"),
+              )
+              @handler.call(context)
+            end
+          end
+          ::Aws::DynamoDB::Client.new(stub_responses: responses, credentials: credentials).tap do |dynamodb|
+            dynamodb.handlers.add(rotate, step: :sign, priority: 0)
+          end
+        end
+
+        it "does not tag the replacement account" do
+          expect(span.get_tag("aws_account")).to be_nil
+          expect(span.get_tag("tablename")).to eq("my-table-name")
+        end
+      end
+
       context "with an AssumeRoleWithWebIdentity provider" do
         let(:token_file) do
           file = Tempfile.new("web-identity-token")

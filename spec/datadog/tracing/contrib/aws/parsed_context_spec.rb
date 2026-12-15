@@ -8,6 +8,7 @@ RSpec.describe Datadog::Tracing::Contrib::Aws::ParsedContext do
   let(:credentials) { nil }
   let(:metadata) { {} }
   let(:sigv4_signer) { nil }
+  let(:signing_access_key_id) { "ASIAEXAMPLE" }
   let(:client_config) { double(region: "us-west-2", credentials: credentials, sigv4_signer: sigv4_signer) }
 
   let(:context) do
@@ -16,6 +17,12 @@ RSpec.describe Datadog::Tracing::Contrib::Aws::ParsedContext do
       client: double(class: "Aws::S3::Client", config: client_config),
       http_request: Seahorse::Client::Http::Request.new(
         endpoint: URI("http://us-west-2.amazonaws.com.com/"),
+        headers: Seahorse::Client::Http::Headers.new(
+          signing_access_key_id ? {
+            "authorization" => "AWS4-HMAC-SHA256 Credential=#{signing_access_key_id}/20261215/us-west-2/s3/aws4_request, " \
+              "SignedHeaders=host;x-amz-date, Signature=abc123",
+          } : {},
+        ),
       ),
       http_response: Seahorse::Client::Http::Response.new(
         status_code: 200,
@@ -192,6 +199,18 @@ RSpec.describe Datadog::Tracing::Contrib::Aws::ParsedContext do
         expect(credentials).not_to have_received(:credentials)
       end
 
+      context "when the provider refreshed after the request was signed" do
+        let(:signing_access_key_id) { "ASIASIGNEDBYA" }
+
+        it { is_expected.to be_nil }
+      end
+
+      context "when the request is not signed" do
+        let(:signing_access_key_id) { nil }
+
+        it { is_expected.to be_nil }
+      end
+
       context "when STS returned no assumed-role ARN" do
         let(:sts_client) do
           Aws::STS::Client.new(
@@ -242,6 +261,12 @@ RSpec.describe Datadog::Tracing::Contrib::Aws::ParsedContext do
         parsed_context.assumed_role_account_id
 
         expect(sts_client).to have_received(:assume_role_with_web_identity).once
+      end
+
+      context "when the provider refreshed after the request was signed" do
+        let(:signing_access_key_id) { "ASIASIGNEDBYA" }
+
+        it { is_expected.to be_nil }
       end
 
       it "does not re-read the web identity token file" do

@@ -4,6 +4,7 @@ module Datadog
       module Aws
         class ParsedContext
           PROVEN_ACCOUNT_ID_PROVIDERS: Array[String]
+          SIGNING_ACCESS_KEY_ID: Regexp
 
           def initialize: (untyped context) -> void
 
@@ -34,6 +35,8 @@ module Datadog
           private
 
           attr_reader context: untyped
+
+          def signing_access_key_id: () -> String?
 
           def service: () -> untyped
         end

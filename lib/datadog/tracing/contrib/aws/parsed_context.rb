@@ -10,6 +10,7 @@ module Datadog
             "Aws::AssumeRoleCredentials",
             "Aws::AssumeRoleWebIdentityCredentials",
           ].freeze
+          SIGNING_ACCESS_KEY_ID = %r{\bCredential=([^/,\s]+)/}
 
           def initialize(context)
             @context = context
@@ -52,7 +53,8 @@ module Datadog
           # Only these exact classes get the account id from STS. Other providers
           # take it from local config, and a subclass can override `#refresh`.
           # `@credentials` is read because `RefreshingCredentials#credentials`
-          # can refresh and call STS.
+          # can refresh and call STS. A refresh can also land after signing, so
+          # they only count when they signed this request.
           def assumed_role_account_id
             config = context.client.config
             # A configured signer signs instead of the client credentials. Only the SDK's own
@@ -69,7 +71,10 @@ module Datadog
             return unless provider.instance_variable_defined?(:@credentials)
 
             credentials = provider.instance_variable_get(:@credentials)
-            credentials.account_id if credentials.respond_to?(:account_id)
+            return unless credentials.respond_to?(:account_id)
+            return unless credentials.access_key_id == signing_access_key_id
+
+            credentials.account_id
           end
 
           def retry_attempts
@@ -91,6 +96,11 @@ module Datadog
           private
 
           attr_reader :context
+
+          def signing_access_key_id
+            authorization = context.http_request.headers["authorization"]
+            authorization[SIGNING_ACCESS_KEY_ID, 1] if authorization.is_a?(String)
+          end
 
           def service
             context.client.class.to_s.split("::")[1].downcase
