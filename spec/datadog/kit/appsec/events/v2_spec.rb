@@ -196,6 +196,14 @@ RSpec.describe Datadog::Kit::AppSec::Events::V2 do
           )
       end
 
+      it "sends signup event to AppSec" do
+        allow(gateway).to receive(:push)
+
+        sdk.track_user_signup("john.snow", "42")
+
+        expect(gateway).to have_received(:push).with("identity.signup", {framework: "sdk"})
+      end
+
       context "when user ID is omitted" do
         before { allow(gateway).to receive(:push).and_call_original }
 
