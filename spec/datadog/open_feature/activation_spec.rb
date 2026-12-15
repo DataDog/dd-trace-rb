@@ -174,6 +174,26 @@ RSpec.describe Datadog::OpenFeature::Activation do
       )
     end
 
+    it "stops notifying providers once a handler shuts the activation down" do
+      apply = nil
+      allow(Datadog::OpenFeature::Agentless::ConfigurationSource).to receive(:build) do |_settings, **options|
+        apply = options.fetch(:apply)
+        configuration_source
+      end
+      allow(component).to receive(:reconfigure!).and_return(:ready)
+      allow(component).to receive(:configuration_received?).and_return(true)
+      second_provider_events = []
+      allow(provider).to receive(:configuration_changed)
+      allow(provider).to receive(:configuration_changed).with(:ready) { activation.shutdown! }
+      allow(second_provider).to receive(:configuration_changed) { |event| second_provider_events << event }
+      activation.activate(provider)
+      activation.activate(second_provider)
+
+      apply.call("ufc-payload", "v1")
+
+      expect(second_provider_events).to eq([:lost])
+    end
+
     it "starts agentless delivery with debug logging enabled" do
       expect(activation.activate(provider)).to be(component)
       expect(configuration_source).to have_received(:start).once
@@ -461,6 +481,31 @@ RSpec.describe Datadog::OpenFeature::Activation do
         expect(provider).not_to have_received(:configuration_changed)
         before_first_poll.call
         expect(provider).to have_received(:configuration_changed).with(:ready).once
+      end
+
+      it "stops reporting configuration ready once a handler shuts the activation down" do
+        before_first_poll = nil
+        allow(configuration_source).to receive(:before_first_poll=) { |callback| before_first_poll = callback }
+        allow(component).to receive(:configuration_received?).and_return(true)
+        allow(second_provider).to receive(:configuration_changed)
+        allow(provider).to receive(:configuration_changed).with(:ready) { activation.shutdown! }
+        activation.resume_from(handover.merge(providers: [provider, second_provider]))
+        activation.startup!
+
+        before_first_poll.call
+
+        expect(second_provider).not_to have_received(:configuration_changed).with(:ready)
+      end
+
+      it "reports configuration lost when the engine rejects the handed-over configuration" do
+        allow(component).to receive(:reconfigure!).with("ufc", notify: false)
+          .and_raise(Datadog::OpenFeature::EvaluationEngine::ReconfigurationError, "rejected")
+        activation.resume_from(handover)
+        activation.startup!
+
+        expect(configuration_source).not_to have_received(:etag=)
+        expect(configuration_source).not_to have_received(:before_first_poll=)
+        expect(provider).to have_received(:configuration_changed).once.with(:lost)
       end
 
       it "reports configuration lost when the API key changed" do

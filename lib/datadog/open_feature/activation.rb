@@ -430,7 +430,18 @@ module Datadog
       # The replaced activation skipped CONFIGURATION_LOST for the providers it handed over, so the replacement reports
       # their state.
       def report_configuration(handover, event)
-        handover[:providers].each { |provider| provider.send(:configuration_changed, event) }
+        notify_providers(handover[:providers], event)
+      end
+
+      # A handler can call Datadog.shutdown!, which reports CONFIGURATION_LOST to every provider, so later providers
+      # must not then get the earlier event. CONFIGURATION_LOST itself is reported after shutdown, sometimes while
+      # @mutex is held.
+      def notify_providers(providers, event)
+        providers.each do |provider|
+          break if event != Component::CONFIGURATION_LOST && @mutex.synchronize { @shutdown }
+
+          provider.send(:configuration_changed, event)
+        end
       end
 
       def start_remote_configuration
@@ -463,8 +474,7 @@ module Datadog
       end
 
       def configuration_changed(event)
-        providers = @mutex.synchronize { @providers.keys }
-        providers.each { |provider| provider.send(:configuration_changed, event) }
+        notify_providers(@mutex.synchronize { @providers.keys }, event)
       end
     end
   end
