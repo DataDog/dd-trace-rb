@@ -125,9 +125,8 @@ module Datadog
       attr_reader :line_no
       attr_reader :type_name
 
-      # The type name in the form Module#name reports for the target class
-      # or module, or nil when the probe has no type name. A leading "::"
-      # and any leading "Object::" segments of +type_name+ are removed.
+      # The type name returned by Utils.normalize_type_name for +type_name+,
+      # or nil when the probe has no type name.
       #
       # @return [String, nil]
       attr_reader :normalized_type_name

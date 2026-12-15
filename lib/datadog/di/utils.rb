@@ -167,8 +167,13 @@ module Datadog
       ROOT_NAMESPACE_PREFIX = /\A(?:::)?(?:Object::)*/
       private_constant :ROOT_NAMESPACE_PREFIX
 
-      # Returns +type_name+ with its root namespace prefix removed, which is
-      # the form Module#name reports for the named class or module.
+      # Returns +type_name+ with its leading "::" and leading "Object::"
+      # segments removed.
+      #
+      # The result equals Module#name of the named class or module when
+      # every constant in the path is the original name of its class or
+      # module. After Bar = Foo, the result for "::Bar::Target" is
+      # "Bar::Target", and Module#name of that class is "Foo::Target".
       #
       # @param type_name [String] class or module name as written in a probe
       # @return [String] the name without the root namespace prefix
