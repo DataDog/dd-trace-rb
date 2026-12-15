@@ -1351,15 +1351,26 @@ void thread_context_collector_miteruby_reset_all_per_thread_contexts(void) {
   enable_thread_begin_tracepoint();
 
   long current_monotonic_wall_time_ns = monotonic_wall_time_now_ns();
+  VALUE current_thread = rb_thread_current();
   VALUE threads = rb_ary_new();
   ddtrace_thread_list(threads);
   for (long i = 0; i < RARRAY_LEN(threads); i++) {
-    per_thread_context *thread_context = get_or_create_context_for(rb_ary_entry(threads, i), current_monotonic_wall_time_ns);
+    VALUE thread = rb_ary_entry(threads, i);
+    per_thread_context *thread_context = get_or_create_context_for(thread, current_monotonic_wall_time_ns);
     // Frees buffers left by an earlier legacy profiler session.
     sampling_buffer_free(&thread_context->sampling_buffer);
+    // We hold the GVL, so every other thread is without it, often since before the GVL hooks were installed: start
+    // their period now, or a thread blocked since then stays out of profiles until it next resumes.
+    miteruby_gvl_period_t period = {0};
+    if (thread != current_thread) {
+      period = (miteruby_gvl_period_t) {
+        .suspended_at = current_monotonic_wall_time_ns,
+        .suspended_cpu_time = thread_context_cpu_time(thread_context),
+      };
+    }
     miteruby_gvl_tracking *gvl = &thread_context->miteruby_gvl;
     miteruby_gvl_tracking_lock(gvl);
-    gvl->period = (miteruby_gvl_period_t) {0};
+    gvl->period = period;
     gvl->unreported_cpu = 0;
     miteruby_gvl_tracking_unlock(gvl);
   }
