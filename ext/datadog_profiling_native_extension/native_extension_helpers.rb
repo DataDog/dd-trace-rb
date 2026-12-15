@@ -101,6 +101,14 @@ module Datadog
           suggested: CONTACT_SUPPORT,
         )
 
+        NO_MATCHING_HEADERS = explain_issue(
+          "we couldn't find matching internal headers for Ruby #{RUBY_DESCRIPTION.split[1]}.",
+          suggested: [
+            "Try updating to the latest version of the `datadog` and",
+            "`datadog-ruby_core_source` gems.",
+          ],
+        )
+
         private_class_method def self.disabled_via_env?
           report_disabled = [
             "If you needed to use this, please tell us why on",

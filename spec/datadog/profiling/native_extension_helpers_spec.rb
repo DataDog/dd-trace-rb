@@ -3,6 +3,20 @@ require "ext/libdatadog_extconf_helpers"
 require "datadog/profiling/spec_helper"
 
 RSpec.describe Datadog::Profiling::NativeExtensionHelpers::Supported do
+  context "when no internal headers match the running Ruby" do
+    let(:issue) { described_class::NO_MATCHING_HEADERS }
+
+    it "identifies the Ruby build and suggests updating both gems in the installation banner" do
+      banner = described_class.failure_banner_for(**issue, fail_install: false)
+
+      expect(banner).to include(RUBY_DESCRIPTION.split[1], "`datadog`", "`datadog-ruby_core_source`")
+    end
+
+    it "preserves the reason for skipping the profiler at runtime" do
+      expect(described_class.render_skipped_reason_file(**issue)).to include("internal headers", RUBY_VERSION)
+    end
+  end
+
   describe ".supported?" do
     subject(:supported?) { described_class.supported? }
 
