@@ -1484,6 +1484,8 @@ RSpec.describe Datadog::OpenFeature::Provider do
     let(:metadata) { {"existing" => "kept"}.freeze }
     let(:serial_id) { 12345 }
     let(:span_enrichment_hook) { instance_double(Datadog::OpenFeature::Hooks::SpanEnrichmentHook) }
+    let(:component) { instance_double(Datadog::OpenFeature::Component, span_enrichment_hook: span_enrichment_hook) }
+    let(:components) { instance_double(Datadog::Core::Configuration::Components, open_feature: component) }
     let(:details) do
       Datadog::OpenFeature::ResolutionDetails.new(
         value: "enabled", reason: "STATIC", variant: "enabled",
@@ -1493,7 +1495,7 @@ RSpec.describe Datadog::OpenFeature::Provider do
 
     before do
       allow(engine).to receive(:fetch_value).and_return(details)
-      allow(provider).to receive(:span_enrichment_hook).and_return(span_enrichment_hook)
+      allow(Datadog).to receive(:send).with(:components).and_return(components)
       allow(Datadog::Tracing).to receive(:active_trace).and_return(nil)
     end
 
@@ -1509,7 +1511,7 @@ RSpec.describe Datadog::OpenFeature::Provider do
         let(:serial_id) { selected_serial_id }
 
         it "preserves the successful flag assignment" do
-          expect(provider).to receive(:span_enrichment_hook).once.and_raise(StandardError, "lookup failed")
+          expect(component).to receive(:span_enrichment_hook).once.and_raise(StandardError, "lookup failed")
 
           expect(evaluation_details.value).to eq("enabled")
           expect(evaluation_details.variant).to eq("enabled")

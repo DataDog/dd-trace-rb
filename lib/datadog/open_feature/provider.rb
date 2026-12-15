@@ -500,14 +500,7 @@ module Datadog
 
         result = fetch_engine_value(engine, flag_key, default_value, expected_type, evaluation_context)
 
-        if @evaluation_telemetry_enabled && !result.error?
-          begin
-            span_hook = span_enrichment_hook
-          # Hook discovery must not replace a successful flag assignment.
-          rescue => e
-            Datadog.logger.debug { "OpenFeature: span enrichment dispatch failed: #{e.class}: #{e.message}" }
-          end
-        end
+        span_hook = span_enrichment_hook if @evaluation_telemetry_enabled && !result.error?
 
         # Build metadata before branching so provider-returned details carry eval-entry time.
         flag_meta = build_flag_metadata(result, eval_time_ms, span_enrichment: !span_hook.nil?)
@@ -710,6 +703,10 @@ module Datadog
 
       def span_enrichment_hook
         Datadog.send(:components).open_feature&.span_enrichment_hook
+      # Hook discovery must not replace a successful flag assignment.
+      rescue => e
+        Datadog.logger.debug { "OpenFeature: span enrichment dispatch failed: #{e.class}: #{e.message}" }
+        nil
       end
 
       # No component means no DebugLoggingHook and no raw-data warning, so only non-raw fields are logged.
