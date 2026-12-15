@@ -480,6 +480,7 @@ RSpec.describe Datadog::Core::Configuration::Components do
           {enabled: settings.runtime_metrics.enabled,
            services: [settings.service],
            experimental_runtime_id_enabled: settings.runtime_metrics.experimental_runtime_id_enabled,
+           class_count_enabled: settings.runtime_metrics.class_count_enabled,
            experimental_propagate_process_tags_enabled: settings.experimental_propagate_process_tags_enabled}
         end
         let(:options) { {} }
@@ -550,6 +551,20 @@ RSpec.describe Datadog::Core::Configuration::Components do
 
         it_behaves_like "new runtime metrics" do
           let(:options) { {experimental_runtime_id_enabled: experimental_runtime_id_enabled} }
+        end
+      end
+
+      context "with :class_count_enabled" do
+        let(:class_count_enabled) { double("class_count_enabled") }
+
+        before do
+          allow(settings.runtime_metrics)
+            .to receive(:class_count_enabled)
+            .and_return(class_count_enabled)
+        end
+
+        it_behaves_like "new runtime metrics" do
+          let(:options) { {class_count_enabled: class_count_enabled} }
         end
       end
     end

@@ -2874,6 +2874,11 @@ Datadog.configure do |c|
   # You can also set DD_RUNTIME_METRICS_RUNTIME_ID_ENABLED=true to configure this.
   c.runtime_metrics.experimental_runtime_id_enabled = true
 
+  # Optionally, you can enable the `runtime.ruby.class_count` metric. Defaults to `false`.
+  # Counting classes walks the whole Ruby heap on every flush, so its cost grows with heap size.
+  # You can also set DD_RUNTIME_METRICS_CLASS_COUNT_ENABLED=true to configure this.
+  c.runtime_metrics.class_count_enabled = true
+
   # Optionally, you can configure the Statsd instance used for sending runtime metrics.
   # Statsd is automatically configured with default settings if `dogstatsd-ruby` is available.
   # You can configure with host and port of Datadog Agent; defaults to 'localhost:8125'.
@@ -2887,7 +2892,7 @@ The stats are VM specific and will include:
 
 | Name                                        | Type    | Description                                                                                           | Available on                                                                                    |
 | ------------------------------------------- | ------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `runtime.ruby.class_count`                  | `gauge` | Number of classes in memory space.                                                                    | CRuby                                                                                           |
+| `runtime.ruby.class_count`                  | `gauge` | Number of classes in memory space.                                                                    | CRuby (if `class_count_enabled` is set)                                                         |
 | `runtime.ruby.gc.*`                         | `gauge` | Garbage collection statistics: collected from `GC.stat`.                                              | All runtimes                                                                                    |
 | `runtime.ruby.yjit.*`                       | `gauge` | YJIT statistics collected from `RubyVM::YJIT.runtime_stats`.                                          | CRuby (if enabled)                                                                              |
 | `runtime.ruby.thread_count`                 | `gauge` | Number of threads.                                                                                    | All runtimes                                                                                    |
@@ -3105,7 +3110,9 @@ seen = live.fetch_string_value(flag_key: "digest-subject-line", default_value: "
 
 #### Evaluation telemetry opt-out
 
-Set `dd_evaluation_telemetry_opt_out: true` in an evaluation context to suppress new flag evaluation events, `feature_flag.evaluations` metrics, and automatic flag span tags.
+Set `dd_evaluation_telemetry_opt_out: true` in an evaluation context to suppress new flag evaluation events and automatic flag span tags.
+Opt-out does not disable `feature_flag.evaluations` or alter the OpenTelemetry context used to record that metric.
+Opt-out does not redact debug logs: with debug logging enabled, evaluation logs can include the targeting key and evaluation context attributes.
 Suppression does not change flag values or experiment exposures.
 The parameter remains an ordinary context attribute: targeting rules can read it, and exposure reporting uses its existing attribute and deduplication rules.
 
@@ -3136,7 +3143,7 @@ OpenFeature::SDK.build_client.fetch_string_value(
 
 Set opt-out before evaluation. Context returned by application before hooks also applies, except when the SDK skips those hooks.
 With `openfeature-sdk` 0.6.3 or later, the SDK skips before hooks while the provider is not ready or fatal.
-A before hook's opt-out cannot suppress evaluation events or metrics on that path.
+A before hook's opt-out cannot suppress evaluation events on that path.
 To cover it, supply opt-out in the invocation, client, or global evaluation context.
 
 #### Flag selection
@@ -3169,6 +3176,8 @@ OpenFeature::SDK.set_provider_and_wait(provider)
 **Setup**
 
 To get started with profiling, follow the [Enabling the Ruby Profiler](https://docs.datadoghq.com/tracing/profiler/enabling/ruby/) guide.
+
+Correlating profiles with spans from the OpenTelemetry SDK using `DD_PROFILING_PREVIEW_OTEL_CONTEXT_ENABLED` requires `opentelemetry-api` 1.5 or later.
 
 #### Troubleshooting
 

@@ -18,7 +18,7 @@ jobs:
     name: build
     runs-on: ubuntu-24.04
     container:
-      image: ghcr.io/datadog/images-rb/engines/ruby:4.0-gnu-gcc-gd1c928bd5cfe2e60d03d871a68497e556a8706b3
+      image: ghcr.io/datadog/images-rb/engines/ruby:4.0-gnu-gcc-gca814228e82dee2b57282a45339014d6e2dfebfe
       env:
         BUNDLE_GEMFILE: gemfiles/ruby-4.0.gemfile
         BUNDLE_FROZEN: "true"
@@ -38,7 +38,7 @@ jobs:
     runs-on: ubuntu-24.04
     needs: ['build']
     container:
-      image: ghcr.io/datadog/images-rb/engines/ruby:4.0-gnu-gcc-gd1c928bd5cfe2e60d03d871a68497e556a8706b3
+      image: ghcr.io/datadog/images-rb/engines/ruby:4.0-gnu-gcc-gca814228e82dee2b57282a45339014d6e2dfebfe
       env:
         BUNDLE_GEMFILE: gemfiles/ruby-4.0.gemfile
         BUNDLE_FROZEN: "true"
@@ -58,7 +58,7 @@ jobs:
     runs-on: ubuntu-24.04
     needs: ['build']
     container:
-      image: ghcr.io/datadog/images-rb/engines/ruby:4.0-gnu-gcc-gd1c928bd5cfe2e60d03d871a68497e556a8706b3
+      image: ghcr.io/datadog/images-rb/engines/ruby:4.0-gnu-gcc-gca814228e82dee2b57282a45339014d6e2dfebfe
       env:
         BUNDLE_GEMFILE: gemfiles/ruby-4.0.gemfile
         BUNDLE_FROZEN: "true"
@@ -78,7 +78,7 @@ jobs:
     runs-on: ubuntu-24.04
     needs: ['build']
     container:
-      image: ghcr.io/datadog/images-rb/engines/ruby:4.0-gnu-gcc-gd1c928bd5cfe2e60d03d871a68497e556a8706b3
+      image: ghcr.io/datadog/images-rb/engines/ruby:4.0-gnu-gcc-gca814228e82dee2b57282a45339014d6e2dfebfe
       env:
         BUNDLE_GEMFILE: gemfiles/ruby-4.0.gemfile
         BUNDLE_FROZEN: "true"
@@ -103,7 +103,7 @@ jobs:
     runs-on: ubuntu-24.04
     needs: ['build']
     container:
-      image: ghcr.io/datadog/images-rb/engines/ruby:4.0-gnu-gcc-gd1c928bd5cfe2e60d03d871a68497e556a8706b3
+      image: ghcr.io/datadog/images-rb/engines/ruby:4.0-gnu-gcc-gca814228e82dee2b57282a45339014d6e2dfebfe
       env:
         BUNDLE_GEMFILE: gemfiles/ruby-4.0.gemfile
         BUNDLE_FROZEN: "true"
@@ -132,7 +132,7 @@ jobs:
         (github.event_name == 'pull_request' && startsWith(github.head_ref, 'bump_to_version_'))
       )
     container:
-      image: ghcr.io/datadog/images-rb/engines/ruby:4.0-gnu-gcc-gd1c928bd5cfe2e60d03d871a68497e556a8706b3
+      image: ghcr.io/datadog/images-rb/engines/ruby:4.0-gnu-gcc-gca814228e82dee2b57282a45339014d6e2dfebfe
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -144,7 +144,7 @@ jobs:
     name: simple-english
     runs-on: ubuntu-24.04
     container:
-      image: ghcr.io/datadog/images-rb/engines/ruby:4.0-gnu-gcc-gd1c928bd5cfe2e60d03d871a68497e556a8706b3
+      image: ghcr.io/datadog/images-rb/engines/ruby:4.0-gnu-gcc-gca814228e82dee2b57282a45339014d6e2dfebfe
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -167,14 +167,16 @@ jobs:
     container:
       image: datadog/ci:v5.7.0 # MANUAL-PIN: datadog/ci
     steps:
-      - name: Get Datadog credentials via dd-sts
-        id: dd-sts
-        uses: DataDog/dd-sts-action@639d841c72f15e4e77747bd726ef8105ce971da2
+      - name: Get Datadog credentials via datadog-wif
+        id: dd-wif
+        uses: DataDog/datadog-workload-identity-federation-github-action/intake@c99aa70b13689969f606ae732c7f9eaaeb44cd70 # v1.1.0
         with:
-          policy: public-datadog-dd-trace-rb
+          org_uuid: 8dee7c38-00cb-11ea-a77b-8b5a08d3b091 # Datadog HQ (org 2)
+          site: datadoghq.com
+          exchange_retries: "5"
       - name: Exclude from Green CI process
         env:
-          DD_API_KEY: ${{ steps.dd-sts.outputs.api_key }}
+          DD_API_KEY: ${{ steps.dd-wif.outputs.api_key }}
         run: datadog-ci tag --level pipeline --tags green_ci.excluded:true
 
   changelog:
@@ -232,7 +234,7 @@ jobs:
     runs-on: ubuntu-24.04
     needs: ['build']
     container:
-      image: ghcr.io/datadog/images-rb/engines/ruby:4.0-gnu-gcc-gd1c928bd5cfe2e60d03d871a68497e556a8706b3
+      image: ghcr.io/datadog/images-rb/engines/ruby:4.0-gnu-gcc-gca814228e82dee2b57282a45339014d6e2dfebfe
       env:
         BUNDLE_GEMFILE: gemfiles/ruby-4.0.gemfile
         BUNDLE_FROZEN: "true"

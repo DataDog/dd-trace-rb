@@ -221,11 +221,12 @@ RSpec.describe Datadog::OpenFeature::Provider do
       context "with experimentation #{experiment_mode} and telemetry opt-out #{telemetry_enabled}" do
         let(:mode) { experiment_mode }
         let(:flag_eval_metrics_hook) { instance_double(Datadog::OpenFeature::Hooks::FlagEvalMetricsHook) }
+        let(:flag_eval_evp_hook) { instance_double(Datadog::OpenFeature::Hooks::FlagEvalEVPHook) }
         let(:component) do
           instance_double(
             Datadog::OpenFeature::Component,
             flag_eval_metrics_hook: flag_eval_metrics_hook,
-            flag_eval_evp_hook: nil,
+            flag_eval_evp_hook: flag_eval_evp_hook,
             exposure_logging_hook: nil,
             debug_logging_hook: nil,
           )
@@ -247,9 +248,10 @@ RSpec.describe Datadog::OpenFeature::Provider do
             experimentation_opt_out_mode: experiment_mode,
           )
           if telemetry_enabled
-            expect(configured_provider.hooks.first).to be_a(Datadog::OpenFeature::Hooks::EvaluationTelemetryOptOutHook)
+            expect(configured_provider.hooks.first).to be(flag_eval_metrics_hook)
+            expect(configured_provider.hooks.last).to be_a(Datadog::OpenFeature::Hooks::EvaluationTelemetryOptOutHook)
           else
-            expect(configured_provider.hooks).to eq([flag_eval_metrics_hook])
+            expect(configured_provider.hooks).to eq([flag_eval_metrics_hook, flag_eval_evp_hook])
           end
         end
       end
@@ -524,8 +526,8 @@ RSpec.describe Datadog::OpenFeature::Provider do
 
     [:immediate, :future_experiments_only].product([:explicit, :configuration]).each do |requested_mode, source|
       context "when #{requested_mode} is captured from #{source} while offline" do
-        let(:mode) { (source == :explicit) ? requested_mode.to_s : nil }
-        let(:setting) { requested_mode.to_s }
+        let(:mode) { (source == :explicit) ? requested_mode.to_s.dup : nil }
+        let(:setting) { requested_mode.to_s.dup }
         let(:provider) do
           unless Datadog::Core::FeatureFlags::Configuration.method_defined?(:get_assignment_with_opt_out_mode)
             skip "Requires a libdatadog build with opt-out modes"
@@ -1531,6 +1533,205 @@ RSpec.describe Datadog::OpenFeature::Provider do
 
       expect(res.flag_metadata["dd.eval.timestamp_ms"]).to eq(1_700_000_000_000)
       expect(res.error_message).to eq("missing")
+    end
+  end
+end
+
+RSpec.describe Datadog::OpenFeature::Provider, "prerequisite observations" do
+  subject(:record) { provider.send(:record_dependency_evaluations, result, evaluation_context, 1234) }
+
+  let(:provider) { described_class.new(enable_evaluation_telemetry_opt_out_parameter: false) }
+  let(:evaluation_context) { nil }
+  let(:evp_hook) { instance_double(Datadog::OpenFeature::Hooks::FlagEvalEVPHook, capture: nil) }
+  let(:metrics_hook) { instance_double(Datadog::OpenFeature::Hooks::FlagEvalMetricsHook, capture: nil) }
+  let(:component) do
+    instance_double(Datadog::OpenFeature::Component, flag_eval_evp_hook: evp_hook, flag_eval_metrics_hook: metrics_hook, debug_logging_hook: nil)
+  end
+  let(:components) { instance_double(Datadog::Core::Configuration::Components, open_feature: component) }
+  let(:dependency) do
+    Datadog::OpenFeature::ResolutionDetails.new(
+      value: true, variant: "on", reason: "STATIC", allocation_key: "parent-allocation",
+      flag_metadata: {Datadog::OpenFeature::Ext::METADATA_OBSERVE_FULL_EVALUATION_DATA => false},
+    )
+  end
+  let(:result) do
+    Datadog::OpenFeature::ResolutionDetails.new(dependency_evaluations: [["parent", dependency, false]])
+  end
+
+  before do
+    allow(Datadog).to receive(:send).and_call_original
+    allow(Datadog).to receive(:send).with(:components).and_return(components)
+  end
+
+  it "records reached prerequisites even when their exposure is ineligible" do
+    record
+    expect(evp_hook).to have_received(:capture) do |key, context, details|
+      expect(key).to eq("parent")
+      expect(context).to be_nil
+      expect(details.variant).to eq("on")
+      expect(details.flag_metadata).to include("dd.eval.timestamp_ms" => 1234,
+        Datadog::OpenFeature::Ext::METADATA_OBSERVE_FULL_EVALUATION_DATA => false)
+    end
+    expect(metrics_hook).to have_received(:capture).with("parent", kind_of(OpenFeature::SDK::EvaluationDetails))
+  end
+
+  context "when the subject opts out of evaluation telemetry" do
+    let(:provider) { described_class.new(enable_evaluation_telemetry_opt_out_parameter: true) }
+    let(:evaluation_context) do
+      OpenFeature::SDK::EvaluationContext.new(
+        targeting_key: "subject", dd_evaluation_telemetry_opt_out: true,
+      )
+    end
+
+    it "suppresses prerequisite events and records metrics with the caller context" do
+      record
+
+      expect(evp_hook).not_to have_received(:capture)
+      expect(metrics_hook).to have_received(:capture)
+        .with("parent", kind_of(OpenFeature::SDK::EvaluationDetails))
+    end
+
+    it "preserves prerequisite errors in the metric" do
+      dependency.error_code = "FLAG_NOT_FOUND"
+      dependency.error_message = "missing prerequisite"
+      dependency.reason = "ERROR"
+      dependency[:error?] = true
+
+      record
+
+      expect(metrics_hook).to have_received(:capture) do |_key, details|
+        expect(details.error_code).to eq("FLAG_NOT_FOUND")
+        expect(details.reason).to eq("ERROR")
+      end
+    end
+  end
+
+  [[true, false], [true, nil], [false, true]].each do |parameter_enabled, opt_out_value|
+    context "with opt-out parameter #{parameter_enabled} and subject value #{opt_out_value.inspect}" do
+      let(:provider) { described_class.new(enable_evaluation_telemetry_opt_out_parameter: parameter_enabled) }
+      let(:evaluation_context) do
+        OpenFeature::SDK::EvaluationContext.new(
+          targeting_key: "subject", dd_evaluation_telemetry_opt_out: opt_out_value,
+        )
+      end
+
+      it "records prerequisite events and metrics with the caller context" do
+        record
+
+        expect(evp_hook).to have_received(:capture)
+          .with("parent", evaluation_context, kind_of(OpenFeature::SDK::EvaluationDetails)).once
+        expect(metrics_hook).to have_received(:capture)
+          .with("parent", kind_of(OpenFeature::SDK::EvaluationDetails)).once
+      end
+    end
+  end
+
+  context "when evaluation telemetry is disabled" do
+    let(:provider) do
+      described_class.new(
+        enable_evaluation_telemetry_opt_out_parameter: true,
+        evaluation_telemetry_enabled: false,
+      )
+    end
+
+    it "records no prerequisite observations" do
+      record
+
+      expect(evp_hook).not_to have_received(:capture)
+      expect(metrics_hook).not_to have_received(:capture)
+    end
+  end
+
+  it "preserves prerequisite errors" do
+    dependency.error_code = "FLAG_NOT_FOUND"
+    dependency.error_message = "missing prerequisite"
+    dependency.reason = "ERROR"
+    dependency[:error?] = true
+    record
+    expect(metrics_hook).to have_received(:capture) do |_key, details|
+      expect(details.error_code).to eq("FLAG_NOT_FOUND")
+      expect(details.reason).to eq("ERROR")
+    end
+  end
+
+  it "does not let telemetry failures escape" do
+    allow(evp_hook).to receive(:capture).and_raise(StandardError)
+    expect { record }.not_to raise_error
+  end
+
+  ["EVP", "metrics"].each do |sink|
+    it "continues other observations after a prerequisite #{sink} capture fails" do
+      result.dependency_evaluations << ["other-parent", dependency, true]
+      failing_hook = (sink == "EVP") ? evp_hook : metrics_hook
+      allow(failing_hook).to receive(:capture).with("parent", any_args).and_raise(StandardError)
+
+      record
+
+      expect(evp_hook).to have_received(:capture).with("parent", nil, kind_of(OpenFeature::SDK::EvaluationDetails))
+      expect(metrics_hook).to have_received(:capture).with("parent", kind_of(OpenFeature::SDK::EvaluationDetails))
+      expect(evp_hook).to have_received(:capture).with("other-parent", nil, kind_of(OpenFeature::SDK::EvaluationDetails))
+      expect(metrics_hook).to have_received(:capture).with("other-parent", kind_of(OpenFeature::SDK::EvaluationDetails))
+    end
+  end
+
+  context "with a nested JSON prerequisite" do
+    let(:engine) { Datadog::OpenFeature::EvaluationEngine.new(telemetry: telemetry, logger: logger) }
+    let(:reporter) { instance_double(Datadog::OpenFeature::Exposures::Reporter, record: false) }
+    let(:telemetry) { instance_double(Datadog::Core::Telemetry::Component, report: nil) }
+    let(:logger) { instance_double(Datadog::Core::Logger, debug: nil, debug?: false) }
+    let(:evaluation_context) { OpenFeature::SDK::EvaluationContext.new(targeting_key: "subject") }
+    let(:configuration_json) do
+      configuration = JSON.parse(File.read(File.expand_path("../../fixtures/ffe/dependent_flags.json", __dir__)))
+      parent = configuration.fetch("flags").fetch("parent")
+      parent["variationType"] = "JSON"
+      nested_value = true
+      101.times { nested_value = {"nested" => nested_value} }
+      parent.fetch("variations").fetch("on")["value"] = nested_value
+      parent.fetch("variations").fetch("off")["value"] = {}
+      parent.fetch("allocations").fetch(0).fetch("splits").fetch(0)["serialId"] = 42
+      configuration["observeFullEvaluationData"] = true
+      JSON.generate(configuration, max_nesting: false)
+    end
+
+    before do
+      skip "requires the prerequisite-aware native library" unless Datadog::Core::FeatureFlags.evaluator_capabilities.include?("dependent-flag-variant-key-v1")
+      allow(Datadog::OpenFeature).to receive(:engine).and_return(engine)
+      allow(component).to receive(:span_enrichment_hook).and_return(nil)
+      allow(component).to receive(:exposure_logging_hook).and_return(
+        Datadog::OpenFeature::Hooks::ExposureLoggingHook.new(reporter, telemetry: telemetry, logger: logger),
+      )
+      engine.reconfigure!(configuration_json)
+    end
+
+    it "preserves the native root assignment, prerequisite observations, and eligible exposures" do
+      details = ::OpenFeature::SDK::Client.new(provider: provider).fetch_boolean_details(
+        flag_key: "root", default_value: false, evaluation_context: evaluation_context,
+      )
+
+      expect(details.value).to be(true)
+      expect(details.variant).to eq("on")
+      expect(details.reason).to eq("TARGETING_MATCH")
+      expect(details.error_code).to be_nil
+      expect(evp_hook).to have_received(:capture) do |key, context, observation|
+        expect(key).to eq("parent")
+        expect(context).to eq(evaluation_context)
+        expect(observation.variant).to eq("on")
+        expect(observation.error_code).to be_nil
+        expect(observation.flag_metadata).to include(
+          "__dd_allocation_key" => "parent-allocation",
+          "__dd_observe_full_evaluation_data" => true,
+        )
+      end
+      expect(metrics_hook).to have_received(:capture).with("parent", kind_of(OpenFeature::SDK::EvaluationDetails))
+      expect(reporter).to have_received(:record).with(
+        flag_key: "parent", allocation_key: "parent-allocation", variant: "on", serial_id: 42,
+        context: evaluation_context, features: {},
+      )
+      expect(reporter).to have_received(:record).with(
+        flag_key: "root", allocation_key: "root-allocation", variant: "on", serial_id: nil,
+        context: evaluation_context, features: {},
+      )
+      expect(telemetry).not_to have_received(:report)
     end
   end
 end

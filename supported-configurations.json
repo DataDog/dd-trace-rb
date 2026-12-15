@@ -802,6 +802,13 @@
         "default": "1.0"
       }
     ],
+    "DD_RUNTIME_METRICS_CLASS_COUNT_ENABLED": [
+      {
+        "version": "A",
+        "type": "boolean",
+        "default": "false"
+      }
+    ],
     "DD_RUNTIME_METRICS_ENABLED": [
       {
         "version": "A",
