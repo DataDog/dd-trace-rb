@@ -221,11 +221,12 @@ RSpec.describe Datadog::OpenFeature::Provider do
       context "with experimentation #{experiment_mode} and telemetry opt-out #{telemetry_enabled}" do
         let(:mode) { experiment_mode }
         let(:flag_eval_metrics_hook) { instance_double(Datadog::OpenFeature::Hooks::FlagEvalMetricsHook) }
+        let(:flag_eval_evp_hook) { instance_double(Datadog::OpenFeature::Hooks::FlagEvalEVPHook) }
         let(:component) do
           instance_double(
             Datadog::OpenFeature::Component,
             flag_eval_metrics_hook: flag_eval_metrics_hook,
-            flag_eval_evp_hook: nil,
+            flag_eval_evp_hook: flag_eval_evp_hook,
             exposure_logging_hook: nil,
             debug_logging_hook: nil,
           )
@@ -247,9 +248,10 @@ RSpec.describe Datadog::OpenFeature::Provider do
             experimentation_opt_out_mode: experiment_mode,
           )
           if telemetry_enabled
-            expect(configured_provider.hooks.first).to be_a(Datadog::OpenFeature::Hooks::EvaluationTelemetryOptOutHook)
+            expect(configured_provider.hooks.first).to be(flag_eval_metrics_hook)
+            expect(configured_provider.hooks.last).to be_a(Datadog::OpenFeature::Hooks::EvaluationTelemetryOptOutHook)
           else
-            expect(configured_provider.hooks).to eq([flag_eval_metrics_hook])
+            expect(configured_provider.hooks).to eq([flag_eval_metrics_hook, flag_eval_evp_hook])
           end
         end
       end
@@ -1507,6 +1509,92 @@ RSpec.describe Datadog::OpenFeature::Provider do
     end
   end
 
+  context "serial ID metadata" do
+    let(:metadata) { {"existing" => "kept"}.freeze }
+    let(:serial_id) { 12345 }
+    let(:span_enrichment_hook) { instance_double(Datadog::OpenFeature::Hooks::SpanEnrichmentHook) }
+    let(:component) { instance_double(Datadog::OpenFeature::Component, span_enrichment_hook: span_enrichment_hook) }
+    let(:components) { instance_double(Datadog::Core::Configuration::Components, open_feature: component) }
+    let(:details) do
+      Datadog::OpenFeature::ResolutionDetails.new(
+        value: "enabled", reason: "STATIC", variant: "enabled",
+        flag_metadata: metadata, serial_id: serial_id, log?: false, error?: false,
+      )
+    end
+
+    before do
+      allow(engine).to receive(:fetch_value).and_return(details)
+      allow(Datadog).to receive(:send).with(:components).and_return(components)
+      allow(Datadog::Tracing).to receive(:active_trace).and_return(nil)
+    end
+
+    subject(:evaluation_details) { provider.fetch_string_value(flag_key: "flag", default_value: "default") }
+
+    it "includes the serial ID without requiring an active span or mutating existing metadata" do
+      expect(evaluation_details.flag_metadata).to include("existing" => "kept", "__dd_split_serial_id" => 12345)
+      expect(metadata).to eq("existing" => "kept")
+    end
+
+    [12345, 0, nil].each do |selected_serial_id|
+      context "when the hook lookup fails with serial ID #{selected_serial_id.inspect}" do
+        let(:serial_id) { selected_serial_id }
+
+        it "preserves the successful flag assignment" do
+          expect(component).to receive(:span_enrichment_hook).once.and_raise(StandardError, "lookup failed")
+
+          expect(evaluation_details.value).to eq("enabled")
+          expect(evaluation_details.variant).to eq("enabled")
+          expect(evaluation_details.reason).to eq("STATIC")
+          expect(evaluation_details.error_code).to be_nil
+          expect(evaluation_details.flag_metadata).to include("existing" => "kept")
+          expect(evaluation_details.flag_metadata).not_to have_key("__dd_split_serial_id")
+          expect(metadata).to eq("existing" => "kept")
+        end
+      end
+    end
+
+    context "when evaluation telemetry is disabled" do
+      let(:provider) { described_class.new(evaluation_telemetry_enabled: false) }
+
+      it "does not look up the hook or add span enrichment metadata" do
+        expect(provider).not_to receive(:span_enrichment_hook)
+        expect(evaluation_details.flag_metadata).not_to have_key("__dd_split_serial_id")
+      end
+    end
+
+    context "when the serial ID is zero" do
+      let(:serial_id) { 0 }
+
+      it "preserves zero" do
+        expect(evaluation_details.flag_metadata["__dd_split_serial_id"]).to eq(0)
+      end
+    end
+
+    context "when the serial ID is missing" do
+      let(:serial_id) { nil }
+
+      it "omits the serial ID key" do
+        expect(evaluation_details.flag_metadata).not_to have_key("__dd_split_serial_id")
+      end
+    end
+
+    context "when the engine metadata is nil" do
+      let(:metadata) { nil }
+
+      it "creates metadata with the serial ID" do
+        expect(evaluation_details.flag_metadata["__dd_split_serial_id"]).to eq(12345)
+      end
+    end
+
+    context "when span enrichment is disabled" do
+      let(:span_enrichment_hook) { nil }
+
+      it "does not add a serial ID" do
+        expect(evaluation_details.flag_metadata).not_to have_key("__dd_split_serial_id")
+      end
+    end
+  end
+
   # Provider stamps 'dd.eval.timestamp_ms' into flag metadata at eval entry, which the
   # EVP hook reads for first/last_evaluation.
   context "eval-time metadata stamping" do
@@ -1565,9 +1653,10 @@ RSpec.describe Datadog::OpenFeature::Provider do
 end
 
 RSpec.describe Datadog::OpenFeature::Provider, "prerequisite observations" do
-  subject(:record) { provider.send(:record_dependency_evaluations, result, nil, 1234) }
+  subject(:record) { provider.send(:record_dependency_evaluations, result, evaluation_context, 1234) }
 
   let(:provider) { described_class.new(enable_evaluation_telemetry_opt_out_parameter: false) }
+  let(:evaluation_context) { nil }
   let(:evp_hook) { instance_double(Datadog::OpenFeature::Hooks::FlagEvalEVPHook, capture: nil) }
   let(:metrics_hook) { instance_double(Datadog::OpenFeature::Hooks::FlagEvalMetricsHook, capture: nil) }
   let(:component) do
@@ -1599,6 +1688,73 @@ RSpec.describe Datadog::OpenFeature::Provider, "prerequisite observations" do
         Datadog::OpenFeature::Ext::METADATA_OBSERVE_FULL_EVALUATION_DATA => false)
     end
     expect(metrics_hook).to have_received(:capture).with("parent", kind_of(OpenFeature::SDK::EvaluationDetails))
+  end
+
+  context "when the subject opts out of evaluation telemetry" do
+    let(:provider) { described_class.new(enable_evaluation_telemetry_opt_out_parameter: true) }
+    let(:evaluation_context) do
+      OpenFeature::SDK::EvaluationContext.new(
+        targeting_key: "subject", dd_evaluation_telemetry_opt_out: true,
+      )
+    end
+
+    it "suppresses prerequisite events and records metrics with the caller context" do
+      record
+
+      expect(evp_hook).not_to have_received(:capture)
+      expect(metrics_hook).to have_received(:capture)
+        .with("parent", kind_of(OpenFeature::SDK::EvaluationDetails))
+    end
+
+    it "preserves prerequisite errors in the metric" do
+      dependency.error_code = "FLAG_NOT_FOUND"
+      dependency.error_message = "missing prerequisite"
+      dependency.reason = "ERROR"
+      dependency[:error?] = true
+
+      record
+
+      expect(metrics_hook).to have_received(:capture) do |_key, details|
+        expect(details.error_code).to eq("FLAG_NOT_FOUND")
+        expect(details.reason).to eq("ERROR")
+      end
+    end
+  end
+
+  [[true, false], [true, nil], [false, true]].each do |parameter_enabled, opt_out_value|
+    context "with opt-out parameter #{parameter_enabled} and subject value #{opt_out_value.inspect}" do
+      let(:provider) { described_class.new(enable_evaluation_telemetry_opt_out_parameter: parameter_enabled) }
+      let(:evaluation_context) do
+        OpenFeature::SDK::EvaluationContext.new(
+          targeting_key: "subject", dd_evaluation_telemetry_opt_out: opt_out_value,
+        )
+      end
+
+      it "records prerequisite events and metrics with the caller context" do
+        record
+
+        expect(evp_hook).to have_received(:capture)
+          .with("parent", evaluation_context, kind_of(OpenFeature::SDK::EvaluationDetails)).once
+        expect(metrics_hook).to have_received(:capture)
+          .with("parent", kind_of(OpenFeature::SDK::EvaluationDetails)).once
+      end
+    end
+  end
+
+  context "when evaluation telemetry is disabled" do
+    let(:provider) do
+      described_class.new(
+        enable_evaluation_telemetry_opt_out_parameter: true,
+        evaluation_telemetry_enabled: false,
+      )
+    end
+
+    it "records no prerequisite observations" do
+      record
+
+      expect(evp_hook).not_to have_received(:capture)
+      expect(metrics_hook).not_to have_received(:capture)
+    end
   end
 
   it "preserves prerequisite errors" do
