@@ -1,0 +1,7 @@
+{
+  "type": "Fixed",
+  "product": "Core",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6108",
+  "message": "Fix runtime metrics and health metrics ignoring `DD_DOGSTATSD_URL` and `DD_DOGSTATSD_SOCKET` and going to `127.0.0.1:8125`; applies when `DD_AGENT_HOST` and `DD_METRIC_AGENT_PORT` are unset.",
+  "author": "@ollym"
+}

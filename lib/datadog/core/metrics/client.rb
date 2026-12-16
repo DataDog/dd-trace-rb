@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "uri"
+
 require_relative "../utils/time"
 require_relative "../utils/only_once"
 require_relative "../telemetry/logger"
@@ -81,7 +83,7 @@ module Datadog
             {}
           end
 
-          Datadog::Statsd.new(default_hostname, default_port, **options)
+          dogstatsd_env_client(options) || Datadog::Statsd.new(default_hostname, default_port, **options)
         end
 
         def configure(options = {})
@@ -169,6 +171,88 @@ module Datadog
         end
 
         private
+
+        DOGSTATSD_UDP_URL_PREFIX = "udp://"
+        DOGSTATSD_UNIX_URL_PREFIX = "unix://"
+        DOGSTATSD_UDP_PORTS = (1..65_535).freeze
+        private_constant :DOGSTATSD_UDP_URL_PREFIX, :DOGSTATSD_UNIX_URL_PREFIX, :DOGSTATSD_UDP_PORTS
+
+        # Builds a statsd client for the endpoint named by DD_DOGSTATSD_URL or
+        # DD_DOGSTATSD_SOCKET, when neither DD_AGENT_HOST nor DD_METRIC_AGENT_PORT is set.
+        #
+        # The endpoint is passed to dogstatsd-ruby explicitly: its own environment
+        # resolution depends on its version and raises for combinations such as
+        # DD_DOGSTATSD_SOCKET with DD_DOGSTATSD_PORT, even when DD_DOGSTATSD_URL is set.
+        #
+        # @param options [Hash] keyword arguments for Datadog::Statsd.new
+        # @return [Datadog::Statsd, nil] nil when these variables name no usable endpoint
+        def dogstatsd_env_client(options)
+          return if DATADOG_ENV.key?(Configuration::Ext::Agent::ENV_DEFAULT_HOST) ||
+            DATADOG_ENV.key?(Configuration::Ext::Metrics::ENV_DEFAULT_PORT)
+
+          dogstatsd_url = DATADOG_ENV[Configuration::Ext::Metrics::ENV_DOGSTATSD_URL].to_s
+          unless dogstatsd_url.empty?
+            url_statsd_client = dogstatsd_url_client(dogstatsd_url, options)
+            return url_statsd_client if url_statsd_client
+          end
+
+          dogstatsd_socket_path = DATADOG_ENV[Configuration::Ext::Metrics::ENV_DOGSTATSD_SOCKET].to_s
+          uds_statsd_client(dogstatsd_socket_path, options) unless dogstatsd_socket_path.empty?
+        end
+
+        # Builds a statsd client for a udp://HOST[:PORT] or unix://PATH DD_DOGSTATSD_URL.
+        #
+        # @param dogstatsd_url [String] the DD_DOGSTATSD_URL value
+        # @param options [Hash] keyword arguments for Datadog::Statsd.new
+        # @return [Datadog::Statsd, nil] nil, after logging a warning, for any other value
+        def dogstatsd_url_client(dogstatsd_url, options)
+          if dogstatsd_url.start_with?(DOGSTATSD_UNIX_URL_PREFIX)
+            socket_path = dogstatsd_url.delete_prefix(DOGSTATSD_UNIX_URL_PREFIX)
+            return uds_statsd_client(socket_path, options) unless socket_path.empty?
+          elsif dogstatsd_url.start_with?(DOGSTATSD_UDP_URL_PREFIX)
+            udp_uri = parse_udp_uri(dogstatsd_url)
+            return Datadog::Statsd.new(udp_uri.hostname, udp_uri.port || Ext::DEFAULT_PORT, **options) if udp_uri
+          end
+
+          # Omits the value, which can carry credentials.
+          logger.warn(
+            "Ignoring invalid #{Configuration::Ext::Metrics::ENV_DOGSTATSD_URL}: " \
+            "expected udp://HOST[:PORT] or unix://PATH.",
+          )
+          nil
+        end
+
+        # Parses a udp://HOST[:PORT] URL.
+        #
+        # @param udp_url [String] a URL that starts with udp://
+        # @return [URI::Generic, nil] nil when udp_url is malformed, has no host, has an empty
+        #   port or a port outside 1-65535, or has user information, a path, a query or a fragment
+        def parse_udp_uri(udp_url)
+          # URI.parse discards an empty user information or port field, so the raw URL is checked.
+          return if udp_url.include?("@") || udp_url.end_with?(":")
+
+          udp_uri = URI.parse(udp_url)
+          return if udp_uri.hostname.to_s.empty?
+          return if !udp_uri.path.to_s.empty? || udp_uri.query || udp_uri.fragment
+
+          udp_port = udp_uri.port
+          return if udp_port && !DOGSTATSD_UDP_PORTS.cover?(udp_port)
+
+          udp_uri
+        rescue URI::InvalidURIError
+          nil
+        end
+
+        # Builds a statsd client that sends to a Unix domain socket.
+        #
+        # @param socket_path [String] the Unix domain socket path
+        # @param options [Hash] keyword arguments for Datadog::Statsd.new
+        # @return [Datadog::Statsd]
+        def uds_statsd_client(socket_path, options)
+          # dogstatsd-ruby 3.x reads socket_path from a positional options hash that
+          # follows host and port.
+          Datadog::Statsd.new(nil, nil, socket_path: socket_path, **options)
+        end
 
         def dogstatsd_version
           return @dogstatsd_version if instance_variable_defined?(:@dogstatsd_version)

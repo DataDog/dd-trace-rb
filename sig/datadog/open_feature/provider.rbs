@@ -149,11 +149,15 @@ module Datadog
 
       def install_error_handler: () -> void
 
+      def reactivate_until: (Float deadline) -> (Component | :timeout)?
+
       def provider_error: (Hash[Symbol, untyped] details) -> void
 
       def provider_ready: (Hash[Symbol, untyped] details) -> void
 
       def configuration_changed: (Component::configuration_event event) -> void
+
+      def emit_claimed_ready: () -> void
 
       def emit_state_event: (String event_type) -> void
 
@@ -184,7 +188,8 @@ module Datadog
       def record_dependency_evaluations: (
         ResolutionDetails result,
         ::OpenFeature::SDK::EvaluationContext? evaluation_context,
-        Integer eval_time_ms
+        Integer eval_time_ms,
+        ?span_enrichment: bool
       ) -> void
 
       def capture_dependency_telemetry: () { () -> void } -> void
@@ -212,13 +217,15 @@ module Datadog
 
       def build_flag_metadata: (
         ResolutionDetails result,
-        Integer eval_time_ms
+        Integer eval_time_ms,
+        ?span_enrichment: bool
       ) -> Hash[String, untyped]
 
       def enrich_span: (
         String flag_key,
         ResolutionDetails result,
-        ::OpenFeature::SDK::EvaluationContext? evaluation_context
+        ::OpenFeature::SDK::EvaluationContext? evaluation_context,
+        Hooks::SpanEnrichmentHook? hook
       ) -> void
 
       def exposure?: (ResolutionDetails result) -> bool
