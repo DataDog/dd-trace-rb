@@ -90,9 +90,9 @@ module Datadog
 
         def open_feature: () -> Datadog::OpenFeature::Component?
 
-        private
-
         attr_reader open_feature_activation: Datadog::OpenFeature::Activation
+
+        private
 
         @profiler_settings_values: Hash[Symbol, untyped]
 
