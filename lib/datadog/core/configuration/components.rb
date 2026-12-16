@@ -71,13 +71,6 @@ module Datadog
           # DD_METRIC_AGENT_PORT is set, and to the agent host and port
           # otherwise.
           #
-          # An exception that the Datadog::Statsd constructor raises, such
-          # as the ArgumentError of dogstatsd-ruby 5.7.0 and later for an
-          # invalid DD_CARDINALITY, propagates to the caller. Java, .NET and
-          # PHP log the failure and continue without a client; propagating
-          # matches Python, whose tracer fails to load on an invalid
-          # DD_DOGSTATSD_URL scheme.
-          #
           # @param logger [Core::Logger] receives the warning for an invalid DD_DOGSTATSD_URL
           # @return [Datadog::Statsd, nil]
           def build_statsd(logger)
