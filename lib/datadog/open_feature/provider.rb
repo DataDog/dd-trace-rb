@@ -520,13 +520,15 @@ module Datadog
       # replacement's READY. A delivered READY keeps it, even after its handlers moved the provider to STALE.
       def emit_claimed_ready
         dispatched = false
-        emit_state_event(::OpenFeature::SDK::ProviderEvent::PROVIDER_READY)
-        dispatched = true
-      ensure
-        if !dispatched && @configuration&.send(:provider_state, self) == ::OpenFeature::SDK::ProviderState::ERROR
-          @initialization_mutex.synchronize do
-            @ready_dispatch_claimed = false
-            @ready_pending = true
+        begin
+          emit_state_event(::OpenFeature::SDK::ProviderEvent::PROVIDER_READY)
+          dispatched = true
+        ensure
+          if !dispatched && @configuration&.send(:provider_state, self) == ::OpenFeature::SDK::ProviderState::ERROR
+            @initialization_mutex.synchronize do
+              @ready_dispatch_claimed = false
+              @ready_pending = true
+            end
           end
         end
       end
