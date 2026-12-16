@@ -1702,53 +1702,6 @@ RSpec.describe Datadog::Core::Configuration::Components do
     end
   end
 
-  describe "#before_fork" do
-    subject(:before_fork) { components.before_fork }
-
-    # dogstatsd-ruby 4.x, which the dogstatsd-ruby4 CI appraisal
-    # installs, defines no flush, so the flush-capable clients are
-    # plain doubles rather than verifying doubles of Datadog::Statsd.
-    let(:components_statsd) { double("components statsd with flush", flush: nil) }
-    let(:runtime_metrics_statsd) { double("runtime metrics statsd with flush", flush: nil) }
-    let(:health_metrics_statsd) { double("statsd without flush") }
-
-    before do
-      allow(Datadog::Statsd).to receive(:new).and_return(components_statsd)
-      settings.runtime_metrics.statsd = runtime_metrics_statsd
-      settings.health_metrics.statsd = health_metrics_statsd
-    end
-
-    it "flushes each client that defines flush" do
-      before_fork
-
-      expect(components_statsd).to have_received(:flush).with(no_args)
-      expect(runtime_metrics_statsd).to have_received(:flush).with(no_args)
-    end
-
-    context "when a flush raises" do
-      let(:error) { IOError.new("closed stream") }
-
-      before do
-        allow(components_statsd).to receive(:flush).and_raise(error)
-        allow(telemetry).to receive(:report)
-      end
-
-      it "logs and reports the exception and flushes the next client" do
-        expect(components.logger).to receive(:debug) do |&block|
-          expect(block.call).to match(
-            /\AFailed to flush the dogstatsd client before fork: IOError: closed stream \(.*\)\z/,
-          )
-        end
-
-        expect { before_fork }.to_not raise_error
-
-        expect(telemetry).to have_received(:report)
-          .with(error, description: "Failed to flush the dogstatsd client before fork")
-        expect(runtime_metrics_statsd).to have_received(:flush)
-      end
-    end
-  end
-
   describe "::build_statsd" do
     subject(:build_statsd) { described_class.build_statsd(logger) }
 
@@ -1990,26 +1943,6 @@ RSpec.describe Datadog::Core::Configuration::Components do
           Datadog::Core::Utils::SpawnMonkeyPatch::ProcessSpawnPatch,
         )
       end
-    end
-
-    it "flushes the DogStatsD clients of the current components before a fork" do
-      components = described_class.new(Datadog::Core::Configuration::Settings.new)
-      allow(Datadog).to receive(:components).with(allow_initialization: false).and_return(components)
-      expect(components).to receive(:before_fork).once
-      allow(components).to receive(:after_fork)
-
-      pid = fork { exit!(0) }
-      Process.wait(pid)
-    end
-
-    it "forks when no components exist" do
-      described_class.new(Datadog::Core::Configuration::Settings.new)
-      allow(Datadog).to receive(:components).with(allow_initialization: false).and_return(nil)
-
-      pid = fork { exit!(0) }
-      _, status = Process.wait2(pid)
-
-      expect(status).to be_success
     end
   end
 end

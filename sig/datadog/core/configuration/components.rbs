@@ -34,8 +34,6 @@ module Datadog
 
         def self.after_fork_in_child: () -> void
 
-        def self.before_fork_in_parent: () -> void
-
         private def self.dogstatsd_env_client: (Hash[Symbol, bool] options, Core::Logger logger) -> Datadog::Statsd?
 
         private def self.dogstatsd_url_client: (String dogstatsd_url, Hash[Symbol, bool] options, Core::Logger logger) -> Datadog::Statsd?
@@ -89,8 +87,6 @@ module Datadog
         @retiring_data_streams_lock: Thread::Mutex
 
         def initialize: (Settings settings) -> void
-
-        def before_fork: () -> void
 
         def statsd_clients: () -> Array[Datadog::Statsd]
 
