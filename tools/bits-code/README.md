@@ -7,7 +7,7 @@ reviewed together, following [dd-trace-java#13959](https://github.com/DataDog/dd
 
 | Setting | Command |
 | --- | --- |
-| Setup Script | `bash tooling/bits-code/setup.sh` |
+| Setup Script | `bash tools/bits-code/setup.sh` |
 
 Setup runs `bundle install` using the Ruby and Bundler provided by the
 standard sandbox. This preserves the existing setup behavior.
@@ -23,8 +23,8 @@ Use Python 3.9+ and `dd-auth` on a maintainer machine with access to this
 repository's Bits Code environment. Choose your Datadog organization explicitly:
 
 ```bash
-python3 tooling/bits-code/install.py --domain app.datadoghq.com
-python3 tooling/bits-code/install.py --domain app.datadoghq.com \
+python3 tools/bits-code/install.py --domain app.datadoghq.com
+python3 tools/bits-code/install.py --domain app.datadoghq.com \
   --apply --backup "$HOME/dd-trace-rb-bits-code-before.json"
 ```
 
@@ -60,8 +60,8 @@ private variable values, or organization defaults into these scripts.
 ## Validation and maintenance
 
 ```bash
-bash -n tooling/bits-code/setup.sh
-python3 -m unittest discover -s tooling/bits-code -p 'test_*.py'
+bash -n tools/bits-code/setup.sh
+python3 -m unittest discover -s tools/bits-code -p 'test_*.py'
 ```
 
 The offline checks exercise preview, preservation, backup, repeat installation,
