@@ -67,15 +67,11 @@ module Datadog
             next unless content.path.product == PRODUCT
 
             begin
-              config = parse_content(content)
-              unless config.is_a?(Hash)
-                # A syntactically valid but non-object payload (null, [], 42)
-                # would later make config_priority raise outside this per-content
-                # rescue and abort the whole merge, erroring valid configs too.
-                raise Core::Remote::Configuration::Error.invalid_data_type(
-                  config, field: "APM_TRACING remote config", expected_type: Hash,
-                )
-              end
+              # parse_json_object rejects a syntactically valid but non-object
+              # payload (null, [], 42) inside this per-content rescue. Such a
+              # payload would otherwise make config_priority raise outside this
+              # rescue and abort the whole merge, erroring valid configs too.
+              config = content.parse_json_object
               # A present but non-object lib_config (e.g. {"lib_config": []}) is a
               # schema violation the customer can fix. Acknowledging it as applied
               # would tell the backend the config was successfully applied when it
@@ -285,12 +281,6 @@ module Datadog
         def receiver(products = [PRODUCT], &block)
           matcher = Core::Remote::Dispatcher::Matcher::Product.new(products)
           [Core::Remote::Dispatcher::Receiver.new(matcher, initial_reconcile: true, &block)]
-        end
-
-        private
-
-        def parse_content(content)
-          JSON.parse(content.data)
         end
       end
     end

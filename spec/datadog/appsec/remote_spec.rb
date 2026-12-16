@@ -173,7 +173,7 @@ RSpec.describe Datadog::AppSec::Remote do
         end
 
         context "when the submitted configuration is rejected" do
-          let(:rules) { '"invalid"' }
+          let(:rules) { {rules: "invalid"}.to_json }
 
           before do
             allow(Datadog::AppSec).to receive(:telemetry).and_return(telemetry)
@@ -210,6 +210,20 @@ RSpec.describe Datadog::AppSec::Remote do
           receiver.call(repository, transaction)
 
           expect(content.apply_state).to eq(Datadog::Core::Remote::Configuration::Content::ApplyState::ACKNOWLEDGED)
+        end
+
+        context "when the content is a JSON array" do
+          let(:rules) { [1, 2].to_json }
+
+          it "raises Configuration::Error and leaves the content unacknowledged without updating AppSec" do
+            expect(Datadog::AppSec.security_engine).not_to receive(:add_or_update_config)
+            expect(Datadog::AppSec).not_to receive(:reconfigure!)
+
+            expect { receiver.call(repository, transaction) }.to raise_error(
+              Datadog::Core::Remote::Configuration::Error, "Invalid type for ASM_DD remote config: expected Hash: [1, 2]",
+            )
+            expect(content.apply_state).to eq(Datadog::Core::Remote::Configuration::Content::ApplyState::UNACKNOWLEDGED)
+          end
         end
 
         context "the initial reconcile (Dispatcher#reconcile on the client's first targets-bearing sync)" do

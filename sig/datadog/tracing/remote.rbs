@@ -25,10 +25,6 @@ module Datadog
       def self.receivers: (Datadog::Core::Telemetry::Component) -> Array[Core::Remote::Dispatcher::Receiver]
 
       def self.receiver: (?Array[String] products) { (Core::Remote::Configuration::Repository repository, Array[Core::Remote::Configuration::Repository::change] changes) -> void } -> Array[Core::Remote::Dispatcher::Receiver]
-
-      private
-
-      def self.parse_content: (Core::Remote::Configuration::Content content) -> Hash[String, Datadog::Helpers::json]
     end
   end
 end

@@ -187,7 +187,7 @@ module Datadog
         private
 
         def add_probe(content, component)
-          probe_spec = parse_content(content)
+          probe_spec = content.parse_json_object
           probe = component.parse_probe_spec_and_notify(probe_spec)
           component.logger.debug { "di: received #{probe.type} probe at #{probe.location} (#{probe.id}) via RC" }
 
@@ -253,7 +253,7 @@ module Datadog
             next unless content.path.product == PRODUCT
 
             begin
-              probe_id = parse_content(content)["id"]
+              probe_id = content.parse_json_object["id"]
             rescue => exc
               component.logger.debug { "di: skipping unparseable LIVE_DEBUGGING content on enable reconcile: #{exc.class}: #{exc.message}" }
               next
@@ -278,7 +278,7 @@ module Datadog
             next unless content.path.product == PRODUCT
 
             begin
-              present_probe_ids << ProbeBuilder.fetch_probe_id(parse_content(content))
+              present_probe_ids << ProbeBuilder.fetch_probe_id(content.parse_json_object)
             rescue => exc
               component.logger.debug do
                 "di: skipping withdrawn-probe reconcile, a LIVE_DEBUGGING content failed to parse: " \
@@ -315,7 +315,7 @@ module Datadog
         # component. Returns false when the id cannot be determined, so add_probe
         # still runs and reports the parse error through its own handling.
         def probe_in_content_known?(content, component)
-          probe_id = parse_content(content)["id"]
+          probe_id = content.parse_json_object["id"]
           !!(probe_id && probe_known?(probe_id, component))
         rescue => exc
           component.logger.debug { "di: could not check probe id for insert dedup: #{exc.class}: #{exc.message}" }
@@ -327,7 +327,7 @@ module Datadog
         # been marked. Removal of probes happens when an RC entry disappears,
         # as such there is nothing to mark.
         def remove_probe(previous_content, component)
-          probe_spec = parse_content(previous_content)
+          probe_spec = previous_content.parse_json_object
           # ProbeBuilder is loaded by di/boot.rb, which has run whenever a DI
           # component exists. This file is also loaded on runtimes that
           # cannot run DI, and therefore does not require probe_builder.
@@ -339,10 +339,6 @@ module Datadog
 
           component.logger.debug { "di: unhandled exception removing probes in DI remote receiver: #{exc.class}: #{exc.message}" }
           component.telemetry&.report(exc, description: "Unhandled exception removing probes in DI remote receiver")
-        end
-
-        def parse_content(content)
-          JSON.parse(content.data)
         end
       end
     end

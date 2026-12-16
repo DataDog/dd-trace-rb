@@ -93,7 +93,7 @@ module Datadog
               case change.type
               when :insert, :update
                 # @type var content: Core::Remote::Configuration::Content
-                if engine.add_or_update_config(parse_content(content), path: change.path.to_s)
+                if engine.add_or_update_config(content.parse_json_object, path: change.path.to_s)
                   content.applied
                 else
                   content.errored("AppSec configuration rejected at path: #{change.path}")
@@ -114,10 +114,6 @@ module Datadog
 
         def remote_features_enabled?
           Datadog.configuration.appsec.using_default?(:ruleset)
-        end
-
-        def parse_content(content)
-          JSON.parse(content.data)
         end
       end
     end

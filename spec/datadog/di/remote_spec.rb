@@ -484,6 +484,40 @@ RSpec.describe Datadog::DI::Remote do
           expect(probe_repository.failed_probes).to be_empty
         end
       end
+
+      context "probe specification that is a JSON array received" do
+        let(:probe_spec) { [1, 2] }
+
+        let(:component) do
+          instance_double(Datadog::DI::Component).tap do |component|
+            allow(component).to receive(:settings).and_return(settings)
+            allow(component).to receive(:started?).and_return(true)
+            allow(component).to receive(:logger).and_return(logger)
+            allow(component).to receive(:telemetry).and_return(telemetry)
+          end
+        end
+
+        it "errors the content with the type error and builds no probe" do
+          expect(component).not_to receive(:parse_probe_spec_and_notify)
+          expect(component).not_to receive(:probe_manager)
+          expect_lazy_log_many(logger, :debug,
+            /could not check probe id for insert dedup.*Invalid type for LIVE_DEBUGGING remote config: expected Hash: \[1, 2\]/,
+            /unhandled exception handling a probe.*Datadog::Core::Remote::Configuration::Error: Invalid type for LIVE_DEBUGGING remote config: expected Hash: \[1, 2\]/)
+          expect(telemetry).to receive(:report).with(
+            an_instance_of(Datadog::Core::Remote::Configuration::Error),
+            description: "Unhandled exception handling probe in DI remote receiver",
+          )
+
+          receiver.call(repository, transaction)
+
+          content = transaction.first.content
+          expect(content.apply_state).to eq(Datadog::Core::Remote::Configuration::Content::ApplyState::ERROR)
+          expect(content.apply_error).to eq(
+            "Error applying dynamic instrumentation configuration: " \
+            "Datadog::Core::Remote::Configuration::Error: Invalid type for LIVE_DEBUGGING remote config: expected Hash: [1, 2]",
+          )
+        end
+      end
     end
   end
 

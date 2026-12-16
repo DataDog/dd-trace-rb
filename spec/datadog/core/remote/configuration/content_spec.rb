@@ -248,6 +248,34 @@ RSpec.describe Datadog::Core::Remote::Configuration::ContentList do
       end
     end
 
+    describe "#parse_json_object" do
+      subject(:parse_json_object) { content.parse_json_object }
+
+      context "with data that is a JSON object" do
+        it "returns the parsed object" do
+          expect(parse_json_object).to eq(JSON.parse(raw.to_json))
+        end
+      end
+
+      context "with data that is a JSON array" do
+        let(:string_io_content) { [1, 2].to_json }
+
+        it "raises Configuration::Error naming the product" do
+          expect { parse_json_object }.to raise_error(
+            Datadog::Core::Remote::Configuration::Error, "Invalid type for ASM remote config: expected Hash: [1, 2]",
+          )
+        end
+      end
+
+      context "with data that is not valid JSON" do
+        let(:string_io_content) { "{" }
+
+        it "raises JSON::ParserError" do
+          expect { parse_json_object }.to raise_error(JSON::ParserError)
+        end
+      end
+    end
+
     describe "#hashes" do
       context "when no hash has been computed" do
         it "return {}" do
