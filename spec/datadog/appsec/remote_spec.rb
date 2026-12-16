@@ -212,17 +212,65 @@ RSpec.describe Datadog::AppSec::Remote do
           expect(content.apply_state).to eq(Datadog::Core::Remote::Configuration::Content::ApplyState::ACKNOWLEDGED)
         end
 
-        context "when the content is a JSON array" do
-          let(:rules) { [1, 2].to_json }
-
-          it "raises Configuration::Error and leaves the content unacknowledged without updating AppSec" do
-            expect(Datadog::AppSec.security_engine).not_to receive(:add_or_update_config)
-            expect(Datadog::AppSec).not_to receive(:reconfigure!)
-
-            expect { receiver.call(repository, transaction) }.to raise_error(
-              Datadog::Core::Remote::Configuration::Error, "Invalid type for ASM_DD remote config: expected Hash: [1, 2]",
+        context "when a change that precedes a valid change carries unparseable content" do
+          let(:unparseable_content) do
+            Datadog::Core::Remote::Configuration::Content.parse(
+              {
+                path: "datadog/603646/ASM/unparseable/config",
+                content: unparseable_data,
+              },
             )
-            expect(content.apply_state).to eq(Datadog::Core::Remote::Configuration::Content::ApplyState::UNACKNOWLEDGED)
+          end
+
+          let(:transaction) do
+            repository.transaction do |_repository, transaction|
+              transaction.insert(unparseable_content.path, target, unparseable_content)
+              transaction.insert(content.path, target, content)
+            end
+          end
+
+          before do
+            expect(Datadog::AppSec.security_engine).to receive(:add_or_update_config).with(
+              JSON.parse(rules), path: content.path.to_s,
+            ).and_return(true)
+            expect(Datadog::AppSec).to receive(:reconfigure!)
+          end
+
+          context "that is a JSON array" do
+            let(:unparseable_data) { [1, 2].to_json }
+
+            it "errors the unparseable content, applies the valid change and reconfigures AppSec" do
+              expect(telemetry).to receive(:report).with(
+                an_instance_of(Datadog::Core::Remote::Configuration::Error),
+                description: "AppSec: Failed to parse remote configuration",
+              )
+
+              receiver.call(repository, transaction)
+
+              expect(unparseable_content.apply_state).to eq(Datadog::Core::Remote::Configuration::Content::ApplyState::ERROR)
+              expect(unparseable_content.apply_error).to eq(
+                "Datadog::Core::Remote::Configuration::Error: Invalid type for ASM remote config: expected Hash: [1, 2]",
+              )
+              expect(content.apply_state).to eq(Datadog::Core::Remote::Configuration::Content::ApplyState::ACKNOWLEDGED)
+            end
+          end
+
+          context "that is not valid JSON and is longer than 2000 characters" do
+            let(:unparseable_data) { "[" + "x" * 5000 }
+
+            it "errors the unparseable content with a message of at most 2003 characters, applies the valid change and reconfigures AppSec" do
+              expect(telemetry).to receive(:report).with(
+                an_instance_of(JSON::ParserError),
+                description: "AppSec: Failed to parse remote configuration",
+              )
+
+              receiver.call(repository, transaction)
+
+              expect(unparseable_content.apply_state).to eq(Datadog::Core::Remote::Configuration::Content::ApplyState::ERROR)
+              expect(unparseable_content.apply_error).to start_with("JSON::ParserError: ")
+              expect(unparseable_content.apply_error.delete_prefix("JSON::ParserError: ").length).to be <= 2003
+              expect(content.apply_state).to eq(Datadog::Core::Remote::Configuration::Content::ApplyState::ACKNOWLEDGED)
+            end
           end
         end
 
