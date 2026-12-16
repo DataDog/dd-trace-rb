@@ -157,6 +157,8 @@ module Datadog
             @miteruby_consumer_enabled = false
 
             if @worker_thread
+              # Once stopped, nothing tells which threads are still without the GVL, so the final export can't report them.
+              self.class._native_miteruby_report_suspended_threads if @miteruby_serializer
               self.class._native_stop(self, @worker_thread)
 
               @worker_thread.join

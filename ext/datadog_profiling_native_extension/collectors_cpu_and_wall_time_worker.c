@@ -276,8 +276,9 @@ static VALUE _native_simulate_handle_sampling_signal(DDTRACE_UNUSED VALUE self);
 static VALUE _native_miteruby_raw_events_queue_empty(DDTRACE_UNUSED VALUE self);
 static VALUE _native_miteruby_consumer_consume_loop(DDTRACE_UNUSED VALUE self);
 static VALUE _native_miteruby_reset_after_fork(DDTRACE_UNUSED VALUE self);
-static VALUE _native_miteruby_consumer_prepare_serialize(DDTRACE_UNUSED VALUE self, VALUE serializer_instance);
+static VALUE _native_miteruby_consumer_prepare_serialize(VALUE self, VALUE serializer_instance);
 static VALUE _native_miteruby_consumer_drain(DDTRACE_UNUSED VALUE self);
+static VALUE _native_miteruby_report_suspended_threads(DDTRACE_UNUSED VALUE self);
 static VALUE _native_miteruby_sample_event_publish_mask(DDTRACE_UNUSED VALUE self);
 static VALUE _native_miteruby_sample_event_publish_testing(DDTRACE_UNUSED VALUE self, VALUE thread, VALUE cpu_time);
 static VALUE _native_miteruby_read_sample_headers(DDTRACE_UNUSED VALUE self);
@@ -408,6 +409,7 @@ void collectors_cpu_and_wall_time_worker_init(VALUE profiling_module) {
   rb_define_singleton_method(collectors_cpu_and_wall_time_worker_class, "_native_prepare_serialize", _native_prepare_serialize, 1);
   rb_define_singleton_method(collectors_cpu_and_wall_time_worker_class, "_native_miteruby_consumer_consume_loop", _native_miteruby_consumer_consume_loop, 0);
   rb_define_singleton_method(collectors_cpu_and_wall_time_worker_class, "_native_miteruby_consumer_drain", _native_miteruby_consumer_drain, 0);
+  rb_define_singleton_method(collectors_cpu_and_wall_time_worker_class, "_native_miteruby_report_suspended_threads", _native_miteruby_report_suspended_threads, 0);
   rb_define_singleton_method(collectors_cpu_and_wall_time_worker_class, "_native_miteruby_reset_after_fork", _native_miteruby_reset_after_fork, 0);
   rb_define_singleton_method(collectors_cpu_and_wall_time_worker_class, "_native_miteruby_consumer_prepare_serialize", _native_miteruby_consumer_prepare_serialize, 1);
   rb_define_singleton_method(collectors_cpu_and_wall_time_worker_class, "_native_stop", _native_stop, 2);
@@ -1359,13 +1361,17 @@ static VALUE _native_miteruby_consumer_drain(DDTRACE_UNUSED VALUE self) {
   return Qnil;
 }
 
-static VALUE _native_miteruby_consumer_prepare_serialize(DDTRACE_UNUSED VALUE self, VALUE serializer_instance) {
+static VALUE _native_miteruby_report_suspended_threads(DDTRACE_UNUSED VALUE self) {
   // Before reporting suspended threads: a thread's earlier events must be interned before its newer ones.
   miteruby_consumer_drain();
 
   cpu_and_wall_time_worker_state *state = active_sampler_instance_state; // Read from global variable, see "sampler global state safety" note above
   if (state != NULL && state->miteruby_enabled && state->gvl_profiling_enabled) miteruby_report_suspended_threads(state);
+  return Qnil;
+}
 
+static VALUE _native_miteruby_consumer_prepare_serialize(VALUE self, VALUE serializer_instance) {
+  _native_miteruby_report_suspended_threads(self);
   miteruby_consumer_prepare_serialize(serializer_instance);
   return Qnil;
 }
