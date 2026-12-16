@@ -562,10 +562,10 @@ RSpec.describe Datadog::OpenFeature::Activation do
         expect(provider).to have_received(:configuration_changed).once.with(:lost)
       end
 
-      it "reports configuration lost before Remote Configuration starts" do
+      it "reports configuration lost before registering Remote Configuration" do
         settings.feature_flags.configuration_source = "remote_config"
         expect(provider).to receive(:configuration_changed).with(:lost).ordered
-        expect(remote).to receive(:start).ordered
+        expect(remote).to receive(:register).ordered
         activation.resume_from(handover)
 
         activation.startup!
