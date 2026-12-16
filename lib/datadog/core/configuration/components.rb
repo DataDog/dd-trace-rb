@@ -348,7 +348,7 @@ module Datadog
             )
 
             Utils::AtForkMonkeyPatch.at_fork_in_child(Components, :after_fork_in_child)
-            Utils::AtForkMonkeyPatch.at_fork_before_in_parent(Components, :before_fork_in_parent)
+            Utils::AtForkMonkeyPatch.before_fork(Components, :before_fork_in_parent)
           end
 
           # This agent_settings is intended for use within Core. If you require

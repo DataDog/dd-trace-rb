@@ -443,8 +443,8 @@ RSpec.describe Datadog::Core::Utils::AtForkMonkeyPatch do
     it_behaves_like "a process-lifetime method hook registration", :at_fork_in_child, :child
   end
 
-  describe "::at_fork_before_in_parent", :isolated_fork_registry do
-    it_behaves_like "a process-lifetime method hook registration", :at_fork_before_in_parent, :before
+  describe "::before_fork", :isolated_fork_registry do
+    it_behaves_like "a process-lifetime method hook registration", :before_fork, :before
   end
 
   describe "::run_at_fork_blocks", :isolated_fork_registry do

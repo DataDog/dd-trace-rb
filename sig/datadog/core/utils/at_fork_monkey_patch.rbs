@@ -26,7 +26,7 @@ module Datadog
 
         def self.at_fork_in_child: (Module klass, Symbol method_name) -> ^() -> void
 
-        def self.at_fork_before_in_parent: (Module klass, Symbol method_name) -> ^() -> void
+        def self.before_fork: (Module klass, Symbol method_name) -> ^() -> void
 
         def self.register_method_hook: (Symbol stage, Module klass, Symbol method_name) -> ^() -> void
 

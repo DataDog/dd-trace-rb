@@ -94,7 +94,7 @@ module Datadog
 
         # Registers the +method_name+ class method of +klass+ to run in the
         # parent process just before each fork.
-        def self.at_fork_before_in_parent(klass, method_name)
+        def self.before_fork(klass, method_name)
           register_method_hook(:before, klass, method_name)
         end
 
@@ -132,9 +132,8 @@ module Datadog
           blocks
         end
 
-        # Deregisters a block previously registered with {.at_fork_in_child}, {.at_fork_before_in_parent} or
-        # {.at_fork_blocks} for the given
-        # +stage+. It is a no-op (does not raise) when +block+ was never
+        # Deregisters a block previously registered with {.at_fork_in_child}, {.before_fork} or
+        # {.at_fork_blocks} for the given +stage+. It is a no-op (does not raise) when +block+ was never
         # registered (or was already removed). Raises +ArgumentError+ for an unknown stage.
         def self.remove_at_fork(stage, block)
           AT_FORK_REGISTRY_MUTEX.synchronize do
