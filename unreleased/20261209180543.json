@@ -1,0 +1,6 @@
+{
+  "type": "Changed",
+  "product": "Profiling",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6804",
+  "message": "Remove support for `opentelemetry-api` versions before 1.5 when correlating profile samples with OpenTelemetry spans using `DD_PROFILING_PREVIEW_OTEL_CONTEXT_ENABLED`."
+}

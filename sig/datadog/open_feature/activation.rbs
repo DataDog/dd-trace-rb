@@ -1,6 +1,8 @@
 module Datadog
   module OpenFeature
     class Activation
+      type handover = {uri: String, api_key: String?, configuration: String, etag: String?, providers: Array[Provider]}
+
       @settings: Core::Configuration::Settings
 
       @agent_settings: Core::Configuration::AgentSettings
@@ -25,6 +27,16 @@ module Datadog
 
       @remote_receivers: Array[Core::Remote::Dispatcher::Receiver]?
 
+      @agentless_uri: String?
+
+      @agentless_api_key: String?
+
+      @applied_configuration: String?
+
+      @applied_etag: String?
+
+      @handover: handover?
+
       @failure: String?
 
       @providers: Hash[Provider, bool]
@@ -34,6 +46,12 @@ module Datadog
       @delivery_started: bool
 
       @shutdown: bool
+
+      @configuration_lost: bool
+
+      @handover_lost: bool
+
+      @replacement: Activation?
 
       @mutex: Thread::Mutex
 
@@ -53,6 +71,8 @@ module Datadog
 
       def startup!: () -> void
 
+      def resume_from: (handover handover) -> void
+
       def start!: () -> Component?
 
       def activated?: () -> bool
@@ -63,7 +83,9 @@ module Datadog
 
       def deactivate: (Provider provider) -> void
 
-      def shutdown!: () -> void
+      def shutdown!: (?Activation? replacement) -> void
+
+      def handover_lost?: () -> bool
 
       private
 
@@ -84,6 +106,16 @@ module Datadog
       def report_flag_selection_not_sent: (Configuration::FlagSelection flag_selection) -> void
 
       def dropped_reason: (Configuration::FlagSelection flag_selection) -> String
+
+      def agentless_handover: () -> handover?
+
+      def resume_agentless: (Component component, Agentless::ConfigurationSource configuration_source) -> void
+
+      def report_configuration: (handover handover, Component::configuration_event event) -> void
+
+      def notify_providers: (Array[Provider] providers, Component::configuration_event event) -> void
+
+      def configuration_lost?: () -> bool
 
       def start_remote_configuration: () -> bool
 

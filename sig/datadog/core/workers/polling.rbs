@@ -12,7 +12,7 @@ module Datadog
 
         @enabled: bool
 
-        def stop: (?bool force_stop, ?Numeric timeout) -> bool
+        def stop: (?bool force_stop, ?(Integer | Float) timeout) -> bool
 
         def enabled?: () -> bool
 

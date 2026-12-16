@@ -26,6 +26,8 @@ module Datadog
 
       @worker: Exposures::Worker
 
+      @event_transport: Transport::Agentless?
+
       @exposure_logging_hook: Hooks::ExposureLoggingHook?
 
       @exposure_logging_hook_mutex: Thread::Mutex
@@ -73,19 +75,22 @@ module Datadog
         Core::Configuration::Settings settings,
         Core::Configuration::AgentSettings agent_settings,
         ?on_configuration_change: (^(configuration_event) -> void)?,
+        ?resolution: Configuration::Source::Resolution,
         logger: Core::Logger,
         telemetry: Core::Telemetry::Component
       ) -> void
 
       def shutdown!: () -> void
 
-      def reconfigure!: (String? configuration) -> void
+      def reconfigure!: (String? configuration, ?notify: bool) -> configuration_event?
 
       def exposure_logging_hook: () -> Hooks::ExposureLoggingHook?
 
       def debug_logging_hook: () -> Hooks::DebugLoggingHook?
 
-      def wait_for_configuration: () ?{ () -> bool } -> configuration_wait_result
+      def initialization_deadline: () -> Float
+
+      def wait_for_configuration: (?Float deadline) ?{ () -> bool } -> configuration_wait_result
 
       def wake_configuration_waiters: () -> void
 

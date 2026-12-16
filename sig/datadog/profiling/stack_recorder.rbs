@@ -40,7 +40,7 @@ module Datadog
 
       def self._native_serialize: (Datadog::Profiling::StackRecorder recorder_instance) -> ([:ok, serialized_profile_data] | [:error, ::String])
 
-      def serialize!: () -> String
+      def serialize!: () -> Datadog::Profiling::EncodedProfile
 
       def clear: () -> ::Time?
 
