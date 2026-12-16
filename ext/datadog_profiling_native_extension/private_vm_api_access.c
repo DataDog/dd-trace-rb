@@ -345,6 +345,7 @@ static VALUE self_test_thread_struct_in_thread(DDTRACE_UNUSED void *unused) {
   // Ruby's thread_memsize() includes the VM stack if `th->root_fiber` is NULL, and we want to avoid that to compare the sizes.
   // On Ruby < 4.1, rb_fiber_current() is enough as it sets `th->root_fiber` to the root Fiber.
   // Since 4.1 (https://github.com/ruby/ruby/commit/eaa83e505f) only a fiber switch sets that field, so we resume a new fiber to set the field.
+  // TODO for 4.1.0: we can remove this whole new Fiber and resume thanks to https://github.com/ruby/ruby/pull/20847.
   #ifdef ROOT_FIBER_REQUIRES_SWITCH
     VALUE noop_fiber = rb_fiber_new(noop_fiber_body, Qnil);
     rb_fiber_resume(noop_fiber, 0, NULL);
