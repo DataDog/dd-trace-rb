@@ -27,7 +27,7 @@ module Datadog
 
       @executed_on_line: bool?
 
-      @rate_limit: Integer
+      @rate_limit: (Float | Integer)
 
       @emitting_notified: bool
 
@@ -41,7 +41,7 @@ module Datadog
 	?max_capture_collection_size: Integer?, ?max_capture_string_length: Integer?,
 	?capture_expressions: Array[CaptureExpression],
 	?evaluate_at: Symbol?,
-	?rate_limit: Integer?) -> void
+	?rate_limit: (Float | Integer)?) -> void
 
       attr_reader condition: DI::EL::Expression?
 
@@ -73,6 +73,8 @@ module Datadog
 
       attr_reader template: String?
       attr_reader template_segments: Array[String | DI::EL::Expression]?
+      attr_reader rate_limit: Float | Integer
+
       attr_reader rate_limiter: Datadog::Core::RateLimiter
 
       attr_reader condition_evaluation_failed_rate_limiter: Datadog::Core::RateLimiter?
