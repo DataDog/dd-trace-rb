@@ -145,6 +145,8 @@ end
 
 have_func "malloc_stats"
 
+$defs << "-DROOT_FIBER_REQUIRES_SWITCH" if RUBY_VERSION >= "4.1"
+
 $defs << "-DHAVE_ZJIT_FRAME" if RUBY_VERSION >= "4.1"
 
 # On older Rubies, there was no primitive mutex and condition variable implemented in `thread_sync.rb` (internal)
