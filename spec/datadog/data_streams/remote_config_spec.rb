@@ -1,5 +1,6 @@
 require "spec_helper"
 require "datadog/tracing/contrib/waterdrop/middleware"
+require_relative "remote_config_flake_reproducer"
 
 RSpec.describe "Data Streams Monitoring remote configuration" do
   before { skip_if_libdatadog_not_supported }
