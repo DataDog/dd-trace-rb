@@ -297,6 +297,11 @@ RSpec.describe "Feature Flags agentless delivery across Datadog.configure", webm
     3.times { release << true }
     replacement&.join(5)
     initialization&.join(5)
+    # Provider#init stops waiting for its replacement lookup thread on timeout.
+    # The thread finishes after `replacement` releases the Datadog.configure lock.
+    Thread.list
+      .select { |thread| thread.name == "Datadog::OpenFeature::Provider#reactivate_until" }
+      .each { |lookup_thread| lookup_thread.join(5) }
   end
 
   it "does not repeat READY after a timed-out provider's READY handler moved it to another endpoint" do
