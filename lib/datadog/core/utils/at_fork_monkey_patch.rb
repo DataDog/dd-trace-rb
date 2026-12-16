@@ -89,6 +89,18 @@ module Datadog
         # This is a Module or Class to avoid the usual sharp edge we have with blocks -- they capture self,
         # and thus can leak the instance that does the registration if not handled correctly.
         def self.at_fork_in_child(klass, method_name)
+          register_method_hook(:child, klass, method_name)
+        end
+
+        # Registers the +method_name+ class method of +klass+ to run in the
+        # parent process just before each fork.
+        def self.at_fork_before_in_parent(klass, method_name)
+          register_method_hook(:before, klass, method_name)
+        end
+
+        # Registers the +method_name+ method of +klass+ as an ungrouped
+        # callback for +stage+ and returns the registered block.
+        def self.register_method_hook(stage, klass, method_name)
           raise ArgumentError, "Expected a class or module for a process-lifetime fork hook" unless klass.is_a?(Module)
 
           block = klass.method(method_name).to_proc #: ^() -> void
@@ -96,12 +108,13 @@ module Datadog
           AT_FORK_REGISTRY_MUTEX.synchronize do
             current = @at_fork_blocks
             @at_fork_blocks = current.merge(
-              child: (current.fetch(:child) + [Callback.new(block)]).freeze,
+              stage => (current.fetch(stage) + [Callback.new(block)]).freeze,
             ).freeze
           end
 
           block
         end
+        private_class_method :register_method_hook
 
         # Registers one before/parent/child callback triplet atomically relative
         # to the snapshots taken by fork dispatch.
@@ -119,7 +132,8 @@ module Datadog
           blocks
         end
 
-        # Deregisters a block previously registered with {.at_fork_in_child} or {.at_fork_blocks} for the given
+        # Deregisters a block previously registered with {.at_fork_in_child}, {.at_fork_before_in_parent} or
+        # {.at_fork_blocks} for the given
         # +stage+. It is a no-op (does not raise) when +block+ was never
         # registered (or was already removed). Raises +ArgumentError+ for an unknown stage.
         def self.remove_at_fork(stage, block)

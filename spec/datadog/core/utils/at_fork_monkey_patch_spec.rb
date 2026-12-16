@@ -422,22 +422,29 @@ RSpec.describe Datadog::Core::Utils::AtForkMonkeyPatch do
     end
   end
 
-  describe "::at_fork_in_child", :isolated_fork_registry do
-    it "registers the method only for the child stage" do
+  shared_examples "a process-lifetime method hook registration" do |registration, stage|
+    it "registers the method only for the #{stage} stage" do
       calls = []
-      klass = Class.new { define_singleton_method(:after_fork) { calls << :child } }
-      described_class.at_fork_in_child(klass, :after_fork)
+      klass = Class.new { define_singleton_method(:hook) { calls << stage } }
+      described_class.public_send(registration, klass, :hook)
       snapshot = described_class.snapshot_at_fork_blocks
 
-      expect(snapshot.fetch(:before)).to be_empty
-      expect(snapshot.fetch(:parent)).to be_empty
-      described_class.run_at_fork_blocks(:child, snapshot: snapshot)
-      expect(calls).to eq([:child])
+      ([:before, :parent, :child] - [stage]).each { |other_stage| expect(snapshot.fetch(other_stage)).to be_empty }
+      described_class.run_at_fork_blocks(stage, snapshot: snapshot)
+      expect(calls).to eq([stage])
     end
 
     it "rejects instance receivers for process-lifetime method hooks" do
-      expect { described_class.at_fork_in_child(Object.new, :itself) }.to raise_error(ArgumentError, /class or module/)
+      expect { described_class.public_send(registration, Object.new, :itself) }.to raise_error(ArgumentError, /class or module/)
     end
+  end
+
+  describe "::at_fork_in_child", :isolated_fork_registry do
+    it_behaves_like "a process-lifetime method hook registration", :at_fork_in_child, :child
+  end
+
+  describe "::at_fork_before_in_parent", :isolated_fork_registry do
+    it_behaves_like "a process-lifetime method hook registration", :at_fork_before_in_parent, :before
   end
 
   describe "::run_at_fork_blocks", :isolated_fork_registry do
