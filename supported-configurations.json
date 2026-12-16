@@ -312,7 +312,7 @@
       {
         "version": "A",
         "type": "string",
-        "default": null
+        "default": "http://localhost:8125"
       }
     ],
     "DD_DYNAMIC_INSTRUMENTATION_CAPTURE_TIMEOUT_MS": [
