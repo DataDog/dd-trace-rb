@@ -11,10 +11,8 @@ module Datadog
             # integer String, returning nil otherwise.
             def coerce_integer(value)
               case value
-              when Integer
-                value
-              when String
-                value.match?(/\A-?\d+\z/) ? value.to_i : nil
+              when Integer then value
+              when String then value.to_i if value.match?(/\A-?\d+\z/)
               end
             end
           end
