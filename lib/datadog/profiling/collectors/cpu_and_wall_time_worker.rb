@@ -301,7 +301,7 @@ module Datadog
           return unless @miteruby_fork_depth.zero?
           return @miteruby_consumer_thread if @miteruby_consumer_thread&.alive?
 
-          thread_name = "#{self.class.name}::MiterubyConsumer"
+          thread_name = "Datadog::Profiling::MiterubyConsumer"
           thread = Thread.new do
             Thread.current.name = thread_name
             self.class._native_miteruby_consumer_consume_loop
