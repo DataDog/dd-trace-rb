@@ -1,6 +1,8 @@
 module Datadog
   module OpenFeature
     class Activation
+      type handover = {uri: String, api_key: String?, configuration: String, etag: String?, providers: Array[Provider]}
+
       @settings: Core::Configuration::Settings
 
       @agent_settings: Core::Configuration::AgentSettings
@@ -11,6 +13,12 @@ module Datadog
 
       @telemetry: Core::Telemetry::Component
 
+      @flag_selection_reporter: FlagSelectionReporter
+
+      @claimed_flag_selection: Configuration::FlagSelection?
+
+      @flag_selection_dropped: bool
+
       @component: Component?
 
       @configuration_source: Agentless::ConfigurationSource?
@@ -18,6 +26,16 @@ module Datadog
       @delivery_source: String?
 
       @remote_receivers: Array[Core::Remote::Dispatcher::Receiver]?
+
+      @agentless_uri: String?
+
+      @agentless_api_key: String?
+
+      @applied_configuration: String?
+
+      @applied_etag: String?
+
+      @handover: handover?
 
       @failure: String?
 
@@ -28,6 +46,12 @@ module Datadog
       @delivery_started: bool
 
       @shutdown: bool
+
+      @configuration_lost: bool
+
+      @handover_lost: bool
+
+      @replacement: Activation?
 
       @mutex: Thread::Mutex
 
@@ -47,6 +71,8 @@ module Datadog
 
       def startup!: () -> void
 
+      def resume_from: (handover handover) -> void
+
       def start!: () -> Component?
 
       def activated?: () -> bool
@@ -57,7 +83,9 @@ module Datadog
 
       def deactivate: (Provider provider) -> void
 
-      def shutdown!: () -> void
+      def shutdown!: (?Activation? replacement) -> void
+
+      def handover_lost?: () -> bool
 
       private
 
@@ -65,11 +93,29 @@ module Datadog
 
       def open_feature_available?: () -> bool
 
-      def activate_delivery: (Configuration::Source::Resolution resolution) -> Component?
+      def activate_delivery: (Configuration::Source::Resolution resolution, Configuration::FlagSelection? flag_selection) -> Component?
 
-      def start_delivery: (String source) -> bool
+      def start_delivery: (String source, Configuration::FlagSelection? flag_selection) -> bool
 
-      def start_agentless: () -> bool
+      def start_agentless: (Configuration::FlagSelection? flag_selection) -> bool
+
+      def claim_flag_selection: (Configuration::FlagSelection? flag_selection, Configuration::AgentlessEndpoint? selected_endpoint) -> void
+
+      def report_joining_flag_selection: (Configuration::FlagSelection? flag_selection) -> void
+
+      def report_flag_selection_not_sent: (Configuration::FlagSelection flag_selection) -> void
+
+      def dropped_reason: (Configuration::FlagSelection flag_selection) -> String
+
+      def agentless_handover: () -> handover?
+
+      def resume_agentless: (Component component, Agentless::ConfigurationSource configuration_source) -> void
+
+      def report_configuration: (handover handover, Component::configuration_event event) -> void
+
+      def notify_providers: (Array[Provider] providers, Component::configuration_event event) -> void
+
+      def configuration_lost?: () -> bool
 
       def start_remote_configuration: () -> bool
 

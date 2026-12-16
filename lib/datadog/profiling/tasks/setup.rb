@@ -13,7 +13,7 @@ module Datadog
         def run
           ACTIVATE_EXTENSIONS_ONLY_ONCE.run do
             Datadog::Core::Utils::AtForkMonkeyPatch.apply!
-            setup_at_fork_hooks
+            Core::Utils::AtForkMonkeyPatch.at_fork_in_child(Setup, :restart_profiler)
           rescue StandardError, ScriptError => e
             Datadog.logger.warn do
               "Profiler extensions unavailable. Cause: #{e.class}: #{e.message} " \
@@ -23,20 +23,16 @@ module Datadog
           end
         end
 
-        private
-
-        def setup_at_fork_hooks
-          Datadog::Core::Utils::AtForkMonkeyPatch.at_fork(:child) do
-            # Restart profiler, if enabled
-            Profiling.start_if_enabled
-          rescue => e
-            Datadog.logger.warn do
-              "Error during post-fork hooks. Cause: #{e.class}: #{e.message} " \
+        def self.restart_profiler
+          Profiling.start_if_enabled
+        rescue => e
+          Datadog.logger.warn do
+            "Error during post-fork hooks. Cause: #{e.class}: #{e.message} " \
               "Location: #{Array(e.backtrace).first}"
-            end
-            Datadog::Core::Telemetry::Logger.report(e, description: "Error during post-fork hooks")
           end
+          Datadog::Core::Telemetry::Logger.report(e, description: "Error during post-fork hooks")
         end
+        private_class_method :restart_profiler
       end
     end
   end

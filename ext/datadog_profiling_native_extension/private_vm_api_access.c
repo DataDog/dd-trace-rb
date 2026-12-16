@@ -15,6 +15,7 @@
 // We can't do anything about warnings in VM headers, so we just use this technique to suppress them.
 // See https://nelkinda.com/blog/suppress-warnings-in-gcc-and-clang/#d11e364 for details.
 #pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wshadow"
 #pragma GCC diagnostic ignored "-Wunused-parameter"
 #pragma GCC diagnostic ignored "-Wattributes"
 #pragma GCC diagnostic ignored "-Wpragmas"
@@ -53,7 +54,6 @@
   #define DDTRACE_UNUSED
 #endif
 
-#define PRIVATE_VM_API_ACCESS_SKIP_RUBY_INCLUDES
 #include "private_vm_api_access.h"
 
 #ifdef HAVE_RUBY_RACTOR_H
@@ -315,6 +315,16 @@ VALUE thread_name_for(VALUE thread) {
   return thread_struct_from_object(thread)->name;
 }
 
+static VALUE noop_fiber_body(
+  DDTRACE_UNUSED VALUE _yielded_arg,
+  DDTRACE_UNUSED VALUE _callback_arg,
+  DDTRACE_UNUSED int _argc,
+  DDTRACE_UNUSED const VALUE *_argv,
+  DDTRACE_UNUSED VALUE _blockarg
+) {
+  return Qnil;
+}
+
 // This test validates the layout of the rb_thread_t structure. Because the fields we check are near the end of
 // the structure, if somehow we can't read the values we set, this probably means we're getting the structure wrong
 // and we should stop immediately (this includes covering the use of `stat_insn_usage` on Ruby <= 3.2).
@@ -326,8 +336,11 @@ static VALUE self_test_thread_struct_in_thread(DDTRACE_UNUSED void *unused) {
   VALUE thread = rb_thread_current();
   rb_thread_t *thread_struct = thread_struct_from_object(thread);
 
-  // Without a root fiber, Ruby includes the VM stack in the thread's reported size. Calling rb_fiber_current()
-  // creates the root fiber, so Ruby accounts for the stack under that fiber instead, leaving it out of thread size.
+  // Without a root fiber, Ruby includes the VM stack in the thread's reported size. Setting `th->root_fiber` makes
+  // Ruby account for the stack under that fiber instead, leaving it out of thread size.
+  // Ruby < 4.1 sets it in rb_fiber_current() (via root_fiber_alloc()). https://github.com/ruby/ruby/commit/eaa83e505f
+  // removed root_fiber_alloc(), so now only a fiber switch sets it, hence resuming a fiber that does nothing.
+  rb_fiber_resume(rb_fiber_new(noop_fiber_body, Qnil), 0, NULL);
   VALUE fiber = rb_fiber_current();
 
   // Check size first, when possible, to avoid out-of-bounds field reads if Ruby's structure is smaller than we expect.
@@ -415,8 +428,8 @@ void self_test_thread_struct(void) {
 // Copyright (C) 1993-2012 Yukihiro Matsumoto
 // to support our custom rb_profile_frames (see below)
 // Modifications:
-// * Support int first_lineno for Ruby 3.2.0+ (https://github.com/ruby/ruby/pull/6430)
 // * Validate iseq and pos before calling `rb_iseq_line_no` as a safety measure (see comment below for details)
+// * Empty out pc == NULL branch
 //
 // `node_id` gets used depending on Ruby VM compilation settings (USE_ISEQ_NODE_ID being defined).
 // To avoid getting false "unused argument" warnings in setups where it's not used, we need to do this weird dance
@@ -430,26 +443,7 @@ calc_pos(const rb_iseq_t *iseq, const VALUE *pc, int *lineno, int *node_id) {
   VM_ASSERT(ISEQ_BODY(iseq)->iseq_encoded);
   VM_ASSERT(ISEQ_BODY(iseq)->iseq_size);
   if (pc == NULL) {
-    if (ISEQ_BODY(iseq)->type == ISEQ_TYPE_TOP) {
-      VM_ASSERT(! ISEQ_BODY(iseq)->local_table);
-      VM_ASSERT(! ISEQ_BODY(iseq)->local_table_size);
-      return 0;
-    }
-    #ifndef NO_INT_FIRST_LINENO // Ruby 3.2+
-      if (lineno) {
-        *lineno = ISEQ_BODY(iseq)->location.first_lineno;
-      }
-    #else
-      if (lineno) {
-        *lineno = FIX2INT(ISEQ_BODY(iseq)->location.first_lineno);
-      }
-    #endif
-#ifdef USE_ISEQ_NODE_ID
-    if (node_id) {
-      *node_id = -1;
-    }
-#endif
-    return 1;
+    rb_bug("calc_pos: pc should never be NULL because for ddtrace_rb_profile_frames iseq && !pc is skipped");
   } else {
     ptrdiff_t n = pc - ISEQ_BODY(iseq)->iseq_encoded;
     VM_ASSERT(n <= ISEQ_BODY(iseq)->iseq_size);
@@ -1040,23 +1034,6 @@ void self_test_current_fiber_for(void) { } // Nothing to do
 // Also, those functions are static functions in vm_backtrace.c so not reusable.
 // There is also AFAIK no reasonable way to create a rb_backtrace_location_t from outside that file.
 
-// Return true if a given location is a C method or supposed to behave like one.
-static bool location_cfunc_p(const rb_callable_method_entry_t *cme) {
-  if (!cme) {
-    return false;
-  }
-
-  switch (cme->def->type) {
-    case VM_METHOD_TYPE_CFUNC:
-      return true;
-    // Upstream, but we don't want that behavior:
-    // case VM_METHOD_TYPE_ISEQ:
-    //   return is_internal_location(loc->cme->def->body.iseq.iseqptr);
-    default:
-      return false;
-  }
-}
-
 // RCLASS_SINGLETON_P() is only defined on Ruby 3.4+, so we have a copy for older versions
 static bool ddtrace_RCLASS_SINGLETON_P(VALUE klass) {
   return RB_TYPE_P(klass, T_CLASS) && FL_TEST_RAW(klass, FL_SINGLETON);
@@ -1085,7 +1062,7 @@ VALUE ddtrace_alloc_free_rb_mod_name(VALUE mod) {
 // Reading the field is what rb_mod_name() does (MRI: classname()), minus the cross-library call, which shows up in
 // profiles as we do this for every frame. See has_permanent_classpath() below for why RCLASS_EXT_PRIME.
 #if defined(RCLASS_EXT_PRIME) // 4.0+
-  VALUE name = RCLASS_EXT_PRIME(mod)->classpath;
+  VALUE name = RCLASSEXT_CLASSPATH(RCLASS_EXT_PRIME(mod));
 #elif defined(HAVE_PERMANENT_CLASSPATH) // 3.3 - 3.4
   VALUE name = RCLASS_EXT(mod)->classpath;
 #elif defined(NO_ALLOC_FREE_MOD_NAME) // 2.6 and older
@@ -1181,7 +1158,7 @@ static ssize_t calculate_iseq_label(VALUE owner, const rb_iseq_t *iseq, char *bu
     case ISEQ_TYPE_METHOD:
       return rb_gen_method_name(owner, ISEQ_BODY(iseq)->location.label, buf, buf_size);
 
-#ifdef ISEQ_TYPE_PLAIN /* 2.5 does not have it */
+#ifndef NO_ISEQ_TYPE_PLAIN
     case ISEQ_TYPE_PLAIN:
 #endif
     case ISEQ_TYPE_BLOCK: {
@@ -1223,9 +1200,17 @@ static ssize_t calculate_iseq_label(VALUE owner, const rb_iseq_t *iseq, char *bu
 }
 
 // MRI: location_label()
-// C methods don't have an iseq, only Ruby methods have
 ssize_t ddtrace_location_label(const rb_callable_method_entry_t *cme, const rb_iseq_t *iseq, char *buf, size_t buf_size) {
-  if (location_cfunc_p(cme)) {
+  // The upstream `location_label` uses `location_cfunc_p` instead of testing `iseq == NULL`, which checks cme->def->type.
+  // Between capturing the stack and naming its frames, a refinement can replace cme->def
+  // with a VM_METHOD_TYPE_REFINED definition. The captured frame is still a C frame with
+  // no ISEQ, so we use its captured frame kind rather than the method entry's current type.
+  //
+  // Upstream also names internal Ruby methods like C ones:
+  //   case VM_METHOD_TYPE_ISEQ:
+  //     return is_internal_location(loc->cme->def->body.iseq.iseqptr);
+  // but we don't want that behavior.
+  if (iseq == NULL) {
     VALUE method_name = rb_id2str(cme->def->original_id);
     if (method_name == Qfalse) {
       return NO_METHOD_NAME;
@@ -1239,7 +1224,8 @@ ssize_t ddtrace_location_label(const rb_callable_method_entry_t *cme, const rb_i
 
 // Returns a String or Qfalse (like rb_id2str())
 VALUE ddtrace_location_base_label(const rb_callable_method_entry_t *cme, const rb_iseq_t *iseq) {
-  if (location_cfunc_p(cme)) {
+  // We test `iseq == NULL` and not `location_cfunc_p` for the same reason as `ddtrace_location_label` above
+  if (iseq == NULL) {
     return rb_id2str(cme->def->original_id);
   } else {
     return rb_iseq_base_label(iseq);

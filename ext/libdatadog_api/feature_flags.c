@@ -16,6 +16,14 @@ static void configuration_free(void *ptr);
 static VALUE configuration_get_observe_full_evaluation_data(VALUE self);
 static VALUE configuration_get_assignment(
   VALUE self, VALUE flag_key, VALUE expected_type, VALUE context);
+#ifdef HAVE_DDOG_FFE_GET_ASSIGNMENT_WITH_OPTIONS
+static VALUE configuration_get_assignment_with_options(
+  VALUE self, VALUE flag_key, VALUE expected_type, VALUE context, VALUE experimentation_opt_out_immediate);
+#endif
+#ifdef HAVE_DDOG_FFE_GET_ASSIGNMENT_WITH_OPT_OUT_MODE
+static VALUE configuration_get_assignment_with_opt_out_mode(
+  VALUE self, VALUE flag_key, VALUE expected_type, VALUE context, VALUE experimentation_opt_out_mode);
+#endif
 
 static void resolution_details_free(void *ptr);
 static VALUE resolution_details_get_raw_value(VALUE self);
@@ -87,8 +95,37 @@ static inline VALUE str_from_borrow(ddog_ffe_BorrowedStr str) {
   return rb_str_new((const char *)str.ptr, str.len);
 }
 
+static VALUE evaluator_capabilities(DDTRACE_UNUSED VALUE self) {
+#ifdef HAVE_DDOG_FFE_ASSIGNMENT_GET_DEPENDENCY_RESULT
+  return rb_ary_new_from_args(1, rb_str_new_lit("dependent-flag-variant-key-v1"));
+#else
+  return rb_ary_new();
+#endif
+}
+
+static VALUE resolution_details_dependencies(VALUE self) {
+  VALUE dependencies = rb_ary_new();
+#ifdef HAVE_DDOG_FFE_ASSIGNMENT_GET_DEPENDENCY_RESULT
+  ddog_ffe_Handle_ResolutionDetails root =
+    (ddog_ffe_Handle_ResolutionDetails)rb_check_typeddata(self, &resolution_details_typed_data);
+  size_t count = ddog_ffe_assignment_get_dependency_count(root);
+  for (size_t index = 0; index < count; index++) {
+    VALUE key = str_from_borrow(ddog_ffe_assignment_get_dependency_key(root, index));
+    VALUE eligible = ddog_ffe_assignment_get_dependency_exposure_eligible(root, index) ? Qtrue : Qfalse;
+    VALUE result = TypedData_Wrap_Struct(resolution_details_class, &resolution_details_typed_data, NULL);
+    DATA_PTR(result) = ddog_ffe_assignment_get_dependency_result(root, index);
+    rb_ary_push(dependencies, rb_ary_new_from_args(3, key, result, eligible));
+  }
+#else
+  (void)self;
+#endif
+  RB_GC_GUARD(self);
+  return dependencies;
+}
+
 void feature_flags_init(VALUE core_module) {
   VALUE feature_flags_module = rb_define_module_under(core_module, "FeatureFlags");
+  rb_define_singleton_method(feature_flags_module, "evaluator_capabilities", evaluator_capabilities, 0);
 
   rb_gc_register_address(&feature_flags_error_class);
   feature_flags_error_class = rb_define_class_under(feature_flags_module, "Error", rb_eStandardError);
@@ -97,11 +134,18 @@ void feature_flags_init(VALUE core_module) {
   rb_undef_alloc_func(configuration_class);
   rb_define_singleton_method(configuration_class, "new", configuration_new, 1);
   rb_define_method(configuration_class, "get_assignment", configuration_get_assignment, 3);
+#ifdef HAVE_DDOG_FFE_GET_ASSIGNMENT_WITH_OPTIONS
+  rb_define_method(configuration_class, "get_assignment_with_options", configuration_get_assignment_with_options, 4);
+#endif
+#ifdef HAVE_DDOG_FFE_GET_ASSIGNMENT_WITH_OPT_OUT_MODE
+  rb_define_method(configuration_class, "get_assignment_with_opt_out_mode", configuration_get_assignment_with_opt_out_mode, 4);
+#endif
   rb_define_method(configuration_class, "observe_full_evaluation_data", configuration_get_observe_full_evaluation_data, 0);
 
   rb_gc_register_address(&resolution_details_class);
   resolution_details_class = rb_define_class_under(feature_flags_module, "ResolutionDetails", rb_cObject);
   rb_undef_alloc_func(resolution_details_class);
+  rb_define_method(resolution_details_class, "dependency_evaluations", resolution_details_dependencies, 0);
   rb_define_method(resolution_details_class, "raw_value", resolution_details_get_raw_value, 0);
   rb_define_method(resolution_details_class, "flag_type", resolution_details_get_flag_type, 0);
   rb_define_method(resolution_details_class, "variant", resolution_details_get_variant, 0);
@@ -194,6 +238,10 @@ static int evaluation_context_foreach_callback(VALUE key, VALUE value, VALUE arg
 
   ENFORCE_TYPE(key, T_STRING);
   const char *name = RSTRING_PTR(key);
+  // C strings must not turn a different attribute into a reserved key.
+  if (memchr(name, '\0', RSTRING_LEN(key)) != NULL) {
+    return ST_CONTINUE;
+  }
 
   // Extract targeting_key separately if present.
   //
@@ -334,6 +382,69 @@ static VALUE configuration_get_assignment(VALUE self, VALUE flag_key, VALUE expe
 
   return TypedData_Wrap_Struct(resolution_details_class, &resolution_details_typed_data, resolution_details);
 }
+
+#ifdef HAVE_DDOG_FFE_GET_ASSIGNMENT_WITH_OPTIONS
+static VALUE configuration_get_assignment_with_options(
+  VALUE self, VALUE flag_key, VALUE expected_type, VALUE context_hash, VALUE experimentation_opt_out_immediate
+) {
+  ENFORCE_TYPED_DATA(self, &configuration_data_type);
+  ENFORCE_TYPE(flag_key, T_STRING);
+  ENFORCE_TYPE(expected_type, T_SYMBOL);
+  ENFORCE_TYPE(context_hash, T_HASH);
+  if (experimentation_opt_out_immediate != Qtrue && experimentation_opt_out_immediate != Qfalse) {
+    rb_raise(rb_eTypeError, "experimentation_opt_out_immediate must be a boolean");
+  }
+
+  const ddog_ffe_Handle_Configuration config =
+    (ddog_ffe_Handle_Configuration)rb_check_typeddata(self, &configuration_data_type);
+  const ddog_ffe_ExpectedFlagType expected_ty = expected_type_from_value(expected_type);
+  ddog_ffe_Handle_EvaluationContext context = evaluation_context_from_hash(context_hash);
+  const struct ddog_ffe_EvaluationOptions options = {
+    .experimentation_opt_out_immediate = experimentation_opt_out_immediate == Qtrue
+  };
+  ddog_ffe_Handle_ResolutionDetails resolution_details = ddog_ffe_get_assignment_with_options(
+    config, RSTRING_PTR(flag_key), expected_ty, context, options
+  );
+  ddog_ffe_evaluation_context_drop(&context);
+
+  return TypedData_Wrap_Struct(resolution_details_class, &resolution_details_typed_data, resolution_details);
+}
+#endif
+
+#ifdef HAVE_DDOG_FFE_GET_ASSIGNMENT_WITH_OPT_OUT_MODE
+static VALUE configuration_get_assignment_with_opt_out_mode(
+  VALUE self, VALUE flag_key, VALUE expected_type, VALUE context_hash, VALUE experimentation_opt_out_mode
+) {
+  ENFORCE_TYPED_DATA(self, &configuration_data_type);
+  ENFORCE_TYPE(flag_key, T_STRING);
+  ENFORCE_TYPE(expected_type, T_SYMBOL);
+  ENFORCE_TYPE(context_hash, T_HASH);
+  ENFORCE_TYPE(experimentation_opt_out_mode, T_SYMBOL);
+
+  const ID mode_id = SYM2ID(experimentation_opt_out_mode);
+  enum ddog_ffe_ExperimentationOptOutMode mode;
+  if (mode_id == rb_intern("disabled")) {
+    mode = DDOG_FFE_EXPERIMENTATION_OPT_OUT_MODE_DISABLED;
+  } else if (mode_id == rb_intern("immediate")) {
+    mode = DDOG_FFE_EXPERIMENTATION_OPT_OUT_MODE_IMMEDIATE;
+  } else if (mode_id == rb_intern("future_experiments_only")) {
+    mode = DDOG_FFE_EXPERIMENTATION_OPT_OUT_MODE_FUTURE_EXPERIMENTS_ONLY;
+  } else {
+    rb_raise(rb_eArgError, "Unsupported experimentation opt-out mode");
+  }
+
+  const ddog_ffe_Handle_Configuration config =
+    (ddog_ffe_Handle_Configuration)rb_check_typeddata(self, &configuration_data_type);
+  const ddog_ffe_ExpectedFlagType expected_ty = expected_type_from_value(expected_type);
+  ddog_ffe_Handle_EvaluationContext context = evaluation_context_from_hash(context_hash);
+  ddog_ffe_Handle_ResolutionDetails resolution_details = ddog_ffe_get_assignment_with_opt_out_mode(
+    config, RSTRING_PTR(flag_key), expected_ty, context, mode
+  );
+  ddog_ffe_evaluation_context_drop(&context);
+
+  return TypedData_Wrap_Struct(resolution_details_class, &resolution_details_typed_data, resolution_details);
+}
+#endif
 
 static void resolution_details_free(void *ptr) {
   ddog_ffe_Handle_ResolutionDetails resolution_details = (ddog_ffe_Handle_ResolutionDetails)ptr;

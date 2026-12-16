@@ -230,6 +230,22 @@ RSpec.describe Datadog::Tracing::Contrib::ActiveRecord::Configuration::Resolver 
 
           it_behaves_like "a matching pattern"
         end
+
+        context "with an explicit makara role" do
+          let(:actual) do
+            {
+              makara_role: "master",
+            }
+          end
+
+          let(:matcher) do
+            {
+              makara_role: "master",
+            }
+          end
+
+          it_behaves_like "a matching pattern"
+        end
       end
     end
 

@@ -3,6 +3,7 @@ require "datadog/di/spec_helper"
 require "datadog/profiling/spec_helper"
 
 require "logger"
+require "weakref"
 
 require "datadog/core/configuration/components"
 require "datadog/core/diagnostics/environment_logger"
@@ -479,6 +480,7 @@ RSpec.describe Datadog::Core::Configuration::Components do
           {enabled: settings.runtime_metrics.enabled,
            services: [settings.service],
            experimental_runtime_id_enabled: settings.runtime_metrics.experimental_runtime_id_enabled,
+           class_count_enabled: settings.runtime_metrics.class_count_enabled,
            experimental_propagate_process_tags_enabled: settings.experimental_propagate_process_tags_enabled}
         end
         let(:options) { {} }
@@ -549,6 +551,20 @@ RSpec.describe Datadog::Core::Configuration::Components do
 
         it_behaves_like "new runtime metrics" do
           let(:options) { {experimental_runtime_id_enabled: experimental_runtime_id_enabled} }
+        end
+      end
+
+      context "with :class_count_enabled" do
+        let(:class_count_enabled) { double("class_count_enabled") }
+
+        before do
+          allow(settings.runtime_metrics)
+            .to receive(:class_count_enabled)
+            .and_return(class_count_enabled)
+        end
+
+        it_behaves_like "new runtime metrics" do
+          let(:options) { {class_count_enabled: class_count_enabled} }
         end
       end
     end
@@ -940,6 +956,161 @@ RSpec.describe Datadog::Core::Configuration::Components do
     end
   end
 
+  describe "#swap_data_streams" do
+    subject(:swap_data_streams) { components.swap_data_streams }
+
+    let(:processor) { instance_double(Datadog::DataStreams::Processor, stop: true, flush: nil) }
+
+    before do
+      components # built with the default disabled setting, before build_data_streams is stubbed
+      allow(described_class).to receive(:build_data_streams).and_return(processor)
+      allow(Datadog::Core::DDSketch).to receive(:supported?).and_return(true)
+    end
+
+    context "when the setting is enabled" do
+      before { settings.data_streams.enabled = true }
+
+      it "builds the processor once and retires nothing" do
+        components.swap_data_streams
+
+        expect(swap_data_streams).to be_nil
+        expect(described_class).to have_received(:build_data_streams).once
+        expect(components.data_streams).to be(processor)
+      end
+
+      context "when DDSketch is not supported" do
+        before { allow(Datadog::Core::DDSketch).to receive(:supported?).and_return(false) }
+
+        it "does not build the processor" do
+          expect(swap_data_streams).to be_nil
+          expect(described_class).not_to have_received(:build_data_streams)
+          expect(components.data_streams).to be_nil
+        end
+      end
+    end
+
+    context "when the setting is disabled and a processor is running" do
+      before do
+        settings.data_streams.enabled = true
+        components.swap_data_streams
+        settings.data_streams.enabled = false
+      end
+
+      it "detaches and returns the processor without stopping it" do
+        expect(swap_data_streams).to be(processor)
+        expect(components.data_streams).to be_nil
+        expect(processor).not_to have_received(:stop)
+      end
+
+      it "lets #stop_retired_data_streams stop then flush it" do
+        components.stop_retired_data_streams(swap_data_streams)
+
+        expect(processor).to have_received(:stop).with(true).ordered
+        expect(processor).to have_received(:flush).ordered
+      end
+
+      it "lets #shutdown! stop it when it was never stopped" do
+        swap_data_streams
+        allow(telemetry).to receive(:emit_closing!)
+        allow(telemetry).to receive(:shutdown!)
+        allow(components.runtime_metrics.metrics.statsd).to receive(:close)
+        allow(components.health_metrics.statsd).to receive(:close)
+
+        components.shutdown!
+
+        expect(processor).to have_received(:stop).with(true)
+      end
+
+      it "no longer stops it on #shutdown! once stopped" do
+        components.stop_retired_data_streams(swap_data_streams)
+        allow(telemetry).to receive(:emit_closing!)
+        allow(telemetry).to receive(:shutdown!)
+        allow(components.runtime_metrics.metrics.statsd).to receive(:close)
+        allow(components.health_metrics.statsd).to receive(:close)
+
+        components.shutdown!
+
+        expect(processor).to have_received(:stop).once
+      end
+    end
+
+    context "when the setting is disabled and there is no processor" do
+      it { expect(swap_data_streams).to be_nil }
+    end
+
+    context "when the settings have no data_streams (only datadog/core loaded)" do
+      before do
+        allow(settings).to receive(:respond_to?).and_call_original
+        allow(settings).to receive(:respond_to?).with(:data_streams).and_return(false)
+      end
+
+      it "does nothing" do
+        expect(swap_data_streams).to be_nil
+        expect(described_class).not_to have_received(:build_data_streams)
+      end
+    end
+
+    context "when reconciling fails" do
+      before do
+        settings.data_streams.enabled = true
+        allow(described_class).to receive(:build_data_streams).and_raise("boom")
+      end
+
+      it { expect(swap_data_streams).to be_nil }
+    end
+  end
+
+  describe "#stop_retired_data_streams" do
+    let(:processor) { instance_double(Datadog::DataStreams::Processor, stop: true) }
+
+    it "does not raise when flushing fails" do
+      allow(processor).to receive(:flush).and_raise("boom")
+
+      expect { components.stop_retired_data_streams(processor) }.not_to raise_error
+    end
+  end
+
+  describe ".reconfigure_data_streams" do
+    subject(:reconfigure_data_streams) { described_class.reconfigure_data_streams }
+
+    let(:processor) { instance_double(Datadog::DataStreams::Processor, stop: true, flush: nil) }
+
+    before do
+      components # built before Datadog.components is stubbed, as its construction reads the global logger
+      allow(Datadog).to receive(:components).with(allow_initialization: false).and_return(components)
+    end
+
+    it "selects the components and swaps the processor under the Components lock" do
+      expect(components).to receive(:swap_data_streams) do
+        expect(Datadog::Core::Configuration.const_get(:COMPONENTS_WRITE_LOCK)).to be_owned
+        nil
+      end
+
+      reconfigure_data_streams
+    end
+
+    it "stops the retired processor outside the Components lock" do
+      allow(components).to receive(:swap_data_streams).and_return(processor)
+      expect(processor).to receive(:stop).with(true) do
+        expect(Datadog::Core::Configuration.const_get(:COMPONENTS_WRITE_LOCK)).not_to be_owned
+      end
+
+      reconfigure_data_streams
+    end
+
+    it "does nothing when there are no components" do
+      allow(Datadog).to receive(:components).with(allow_initialization: false).and_return(nil)
+
+      expect(reconfigure_data_streams).to be_nil
+    end
+
+    it "does not raise when swapping fails" do
+      allow(components).to receive(:swap_data_streams).and_raise("boom")
+
+      expect { reconfigure_data_streams }.not_to raise_error
+    end
+  end
+
   describe "#after_fork" do
     subject(:after_fork) { components.after_fork }
 
@@ -1326,6 +1497,7 @@ RSpec.describe Datadog::Core::Configuration::Components do
     context "given a replacement" do
       shared_context "replacement" do
         let(:replacement) { instance_double(described_class) }
+        let(:replacement_open_feature_activation) { nil }
         let(:tracer) { instance_double(Datadog::Tracing::Tracer) }
         let(:profiler) { Datadog::Profiling.supported? ? instance_double(Datadog::Profiling::Profiler) : nil }
         let(:remote) { instance_double(Datadog::Core::Remote::Component) }
@@ -1345,13 +1517,20 @@ RSpec.describe Datadog::Core::Configuration::Components do
           allow(replacement).to receive(:runtime_metrics).and_return(runtime_metrics_worker)
           allow(replacement).to receive(:health_metrics).and_return(health_metrics)
           allow(replacement).to receive(:telemetry).and_return(telemetry)
+          allow(replacement).to receive(:open_feature_activation).and_return(replacement_open_feature_activation)
+          # A double is not a Components instance, so Ruby rejects the protected call on it.
+          replacement.singleton_class.send(:public, :open_feature_activation)
         end
       end
 
       context "when no components are reused" do
         include_context "replacement"
 
+        let(:replacement_open_feature_activation) { instance_double(Datadog::OpenFeature::Activation) }
+
         it "shuts down all components" do
+          expect(components.send(:open_feature_activation)).to receive(:shutdown!)
+            .with(replacement_open_feature_activation)
           expect(components.tracer).to receive(:shutdown!)
           expect(components.profiler).to receive(:shutdown!) unless components.profiler.nil?
           expect(components.appsec).to receive(:shutdown!) unless components.appsec.nil?
@@ -1453,6 +1632,18 @@ RSpec.describe Datadog::Core::Configuration::Components do
     before do
       skip "Fork not supported" unless Process.respond_to?(:fork)
       skip "Process.spawn not supported" unless Process.respond_to?(:spawn)
+    end
+
+    it "does not leak the first components via the AtForkMonkeyPatch" do
+      expect_in_fork do
+        first = Thread.new { WeakRef.new(described_class.new(settings)) }.value
+        # We've seen some flakiness with GC clearing things, so this is a tiny preemptive avoid-flakiness attempt
+        10.times do
+          GC.start
+          break unless first.weakref_alive?
+        end
+        expect(first).to_not be_weakref_alive
+      end
     end
 
     it "applies AtForkMonkeyPatch and SpawnMonkeyPatch when Components is initialized" do

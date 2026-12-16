@@ -158,10 +158,418 @@ RSpec.describe Datadog::OpenFeature::Provider do
 
   subject(:provider) { described_class.new }
 
+  describe "experimentation opt-out configuration" do
+    let(:provider) { described_class.new(experimentation_opt_out_mode: :disabled) }
+    let(:mode) { nil }
+    let(:environment_mode) { nil }
+    let(:native_supported) { true }
+    subject(:configured_provider) { described_class.new(experimentation_opt_out_mode: mode) }
+
+    before do
+      allow(Datadog::Core::FeatureFlags::Configuration).to receive(:method_defined?).and_call_original
+      allow(Datadog::Core::FeatureFlags::Configuration).to receive(:method_defined?)
+        .with(:get_assignment_with_options).and_return(native_supported)
+      allow(Datadog::Core::FeatureFlags::Configuration).to receive(:method_defined?)
+        .with(:get_assignment_with_opt_out_mode).and_return(native_supported)
+      allow(engine).to receive(:fetch_value).and_return(
+        Datadog::OpenFeature::ResolutionDetails.build_error(
+          value: false, error_code: "PROVIDER_NOT_READY", error_message: "Waiting for configuration",
+        ),
+      )
+    end
+
+    around do |example|
+      ClimateControl.modify("DD_FEATURE_FLAGS_EXPERIMENTATION_OPT_OUT_MODE" => environment_mode) { example.run }
+    end
+
+    [
+      [nil, nil, :disabled],
+      [nil, "", :disabled],
+      [nil, " disabled ", :disabled],
+      [nil, " IMMEDIATE ", :immediate],
+      [nil, " FUTURE_EXPERIMENTS_ONLY ", :future_experiments_only],
+      [:disabled, "immediate", :disabled],
+      [:immediate, "disabled", :immediate],
+      [:disabled, "unsupported", :disabled],
+      [:immediate, "unsupported", :immediate],
+      [:future_experiments_only, "unsupported", :future_experiments_only],
+      [:disabled, "future_experiments_only", :disabled],
+    ].each do |explicit_mode, env_mode, expected_mode|
+      context "with explicit #{explicit_mode.inspect} and environment #{env_mode.inspect}" do
+        let(:mode) { explicit_mode }
+        let(:environment_mode) { env_mode }
+
+        it "passes the resolved mode into evaluation" do
+          configured_provider.fetch_boolean_value(flag_key: "flag", default_value: false)
+          expect(engine).to have_received(:fetch_value).with(
+            "flag", default_value: false, expected_type: :boolean, evaluation_context: nil,
+            experimentation_opt_out_mode: expected_mode,
+          )
+        end
+      end
+    end
+
+    context "with an unsupported environment mode" do
+      let(:environment_mode) { "unsupported" }
+
+      it "rejects construction" do
+        expect { configured_provider }.to raise_error(ArgumentError, /disabled, immediate, or future_experiments_only/)
+      end
+    end
+
+    [:disabled, :immediate, :future_experiments_only].product([false, true]).each do |experiment_mode, telemetry_enabled|
+      context "with experimentation #{experiment_mode} and telemetry opt-out #{telemetry_enabled}" do
+        let(:mode) { experiment_mode }
+        let(:flag_eval_metrics_hook) { instance_double(Datadog::OpenFeature::Hooks::FlagEvalMetricsHook) }
+        let(:flag_eval_evp_hook) { instance_double(Datadog::OpenFeature::Hooks::FlagEvalEVPHook) }
+        let(:component) do
+          instance_double(
+            Datadog::OpenFeature::Component,
+            flag_eval_metrics_hook: flag_eval_metrics_hook,
+            flag_eval_evp_hook: flag_eval_evp_hook,
+            exposure_logging_hook: nil,
+            debug_logging_hook: nil,
+          )
+        end
+        let(:components) { instance_double(Datadog::Core::Configuration::Components, open_feature: component) }
+        subject(:configured_provider) do
+          described_class.new(
+            experimentation_opt_out_mode: mode,
+            enable_evaluation_telemetry_opt_out_parameter: telemetry_enabled,
+          )
+        end
+
+        before { allow(Datadog).to receive(:send).with(:components).and_return(components) }
+
+        it "keeps the controls independent" do
+          configured_provider.fetch_boolean_value(flag_key: "flag", default_value: false)
+          expect(engine).to have_received(:fetch_value).with(
+            "flag", default_value: false, expected_type: :boolean, evaluation_context: nil,
+            experimentation_opt_out_mode: experiment_mode,
+          )
+          if telemetry_enabled
+            expect(configured_provider.hooks.first).to be(flag_eval_metrics_hook)
+            expect(configured_provider.hooks.last).to be_a(Datadog::OpenFeature::Hooks::EvaluationTelemetryOptOutHook)
+          else
+            expect(configured_provider.hooks).to eq([flag_eval_metrics_hook, flag_eval_evp_hook])
+          end
+        end
+      end
+    end
+
+    context "with an unsupported explicit mode" do
+      let(:mode) { :unknown }
+
+      it "rejects construction" do
+        expect { configured_provider }.to raise_error(ArgumentError, /disabled, immediate, or future_experiments_only/)
+      end
+    end
+
+    context "when native support is unavailable" do
+      let(:native_supported) { false }
+      let(:mode) { :immediate }
+
+      it "rejects activation rather than permitting experiment enrollment" do
+        expect { configured_provider }.to raise_error(ArgumentError, /requires a libdatadog build/)
+      end
+
+      context "when disabled" do
+        let(:mode) { :disabled }
+
+        it { expect { configured_provider }.not_to raise_error }
+      end
+
+      context "with future mode" do
+        let(:mode) { :future_experiments_only }
+
+        it "rejects activation" do
+          expect { configured_provider }.to raise_error(ArgumentError, /requires a libdatadog build with opt-out modes/)
+        end
+      end
+    end
+
+    context "when only immediate native support is available" do
+      before do
+        allow(Datadog::Core::FeatureFlags::Configuration).to receive(:method_defined?)
+          .with(:get_assignment_with_opt_out_mode).and_return(false)
+      end
+
+      context "with immediate mode" do
+        let(:mode) { :immediate }
+
+        it { expect { configured_provider }.not_to raise_error }
+      end
+
+      context "with future mode" do
+        let(:mode) { :future_experiments_only }
+
+        it { expect { configured_provider }.to raise_error(ArgumentError, /requires a libdatadog build/) }
+      end
+    end
+
+    it "keeps the construction-time mode after configuration changes" do
+      configured_provider
+      Datadog.configuration.feature_flags.experimentation_opt_out_mode = "immediate"
+      configured_provider.fetch_boolean_value(flag_key: "flag", default_value: false)
+
+      expect(engine).to have_received(:fetch_value).with(
+        "flag", default_value: false, expected_type: :boolean, evaluation_context: nil,
+        experimentation_opt_out_mode: :disabled,
+      )
+    end
+
+    def activate_feature_flags
+      Datadog.configuration.feature_flags.enabled = true
+      Datadog.configuration.feature_flags.configuration_source = "agentless"
+      stub_const("Datadog::Core::LIBDATADOG_API_FAILURE", nil)
+    end
+
+    [:kill_switch, :offline, :unknown_source, :legacy_disabled, :unloaded_extension].each do |inactive_reason|
+      context "when initially inactive through #{inactive_reason}" do
+        let(:mode) { +"unsupported" }
+        let(:native_supported) { false }
+
+        before do
+          case inactive_reason
+          when :kill_switch
+            Datadog.configuration.feature_flags.enabled = false
+          when :offline, :unknown_source
+            Datadog.configuration.feature_flags.configuration_source = inactive_reason.to_s
+          when :legacy_disabled
+            Datadog.configuration.open_feature.enabled = false
+          when :unloaded_extension
+            stub_const("Datadog::Core::LIBDATADOG_API_FAILURE", "extension unavailable")
+          end
+        end
+
+        it "constructs without validating the unused policy or native support" do
+          expect { configured_provider }.not_to raise_error
+          expect(Datadog::Core::FeatureFlags::Configuration).not_to have_received(:method_defined?)
+        end
+
+        it "returns the existing default when no engine is available" do
+          allow(Datadog::OpenFeature).to receive(:engine).and_return(nil)
+          result = configured_provider.fetch_boolean_value(flag_key: "flag", default_value: false)
+
+          expect(result.value).to be(false)
+          expect(result.error_code).to eq("PROVIDER_FATAL")
+          expect(engine).not_to have_received(:fetch_value)
+        end
+
+        [nil, "2026-10-01T00:00:00Z"].each do |cutoff|
+          it "rejects a captured invalid policy before evaluation with cutoff #{cutoff.inspect}" do
+            configured_provider
+            activate_feature_flags
+            mode.replace("disabled")
+            Datadog.configuration.feature_flags.experimentation_opt_out_mode = "disabled"
+            context = if cutoff
+              ::OpenFeature::SDK::EvaluationContext.new(dd_experimentation_opt_out_at: cutoff)
+            end
+
+            result = configured_provider.fetch_boolean_value(
+              flag_key: "flag", default_value: false, evaluation_context: context,
+            )
+
+            expect(result.value).to be(false)
+            expect(result.error_code).to eq("GENERAL")
+            expect(result.error_message).to include("Experimentation opt-out mode must be")
+            expect(engine).not_to have_received(:fetch_value)
+            expect(result.flag_metadata).not_to include(Datadog::OpenFeature::Ext::METADATA_DO_LOG)
+          end
+        end
+
+        [:immediate, :future_experiments_only].each do |requested_mode|
+          context "with deferred #{requested_mode}" do
+            let(:mode) { requested_mode }
+
+            it "rejects missing native support without caching a disabled fallback" do
+              configured_provider
+              activate_feature_flags
+              result = configured_provider.fetch_boolean_value(flag_key: "flag", default_value: false)
+              expect(result.value).to be(false)
+              expect(result.error_code).to eq("GENERAL")
+              expect(result.error_message).to include("requires a libdatadog build")
+              expect(engine).not_to have_received(:fetch_value)
+
+              allow(Datadog::Core::FeatureFlags::Configuration).to receive(:method_defined?).and_return(true)
+              configured_provider.fetch_boolean_value(flag_key: "flag", default_value: false)
+              expect(engine).to have_received(:fetch_value).with(
+                "flag", default_value: false, expected_type: :boolean, evaluation_context: nil,
+                experimentation_opt_out_mode: requested_mode,
+              )
+            end
+          end
+        end
+
+        context "with an explicit disabled override" do
+          let(:mode) { :disabled }
+          let(:environment_mode) { "unsupported" }
+
+          it "keeps the override without requiring native opt-out support" do
+            configured_provider
+            activate_feature_flags
+            configured_provider.fetch_boolean_value(flag_key: "flag", default_value: false)
+            expect(engine).to have_received(:fetch_value).with(
+              "flag", default_value: false, expected_type: :boolean, evaluation_context: nil,
+              experimentation_opt_out_mode: :disabled,
+            )
+          end
+        end
+      end
+    end
+  end
+
+  describe "invalid opt-out containers" do
+    let(:provider) { described_class.new(experimentation_opt_out_mode: :disabled) }
+    let(:configured_provider) { described_class.new(experimentation_opt_out_mode: :immediate) }
+    let(:configuration) do
+      instance_double(Datadog::Core::FeatureFlags::Configuration, observe_full_evaluation_data: false)
+    end
+
+    before do
+      allow(Datadog::Core::FeatureFlags::Configuration).to receive(:method_defined?).and_call_original
+      allow(Datadog::Core::FeatureFlags::Configuration).to receive(:method_defined?)
+        .with(:get_assignment_with_options).and_return(true)
+      allow(Datadog::Core::FeatureFlags::Configuration).to receive(:new).and_return(configuration)
+      engine.reconfigure!('{"flags":{}}')
+    end
+
+    [[], {"timestamp" => "2026-10-19T12:00:00Z"}].each do |value|
+      it "rejects #{value.class} before conversion to native attributes" do
+        context = ::OpenFeature::SDK::EvaluationContext.new(
+          targeting_key: "subject", dd_experimentation_opt_out_at: value,
+        )
+        expect(configuration).not_to receive(:get_assignment)
+
+        result = configured_provider.fetch_boolean_value(flag_key: "flag", default_value: false, evaluation_context: context)
+
+        expect(result.value).to be(false)
+        expect(result.error_code).to eq("INVALID_CONTEXT")
+        expect(result.error_message).to include(
+          "dd_experimentation_opt_out_at", "RFC3339", "supply a valid timestamp", "omit the attribute",
+        )
+        expect(context.fields["dd_experimentation_opt_out_at"]).to eq(value)
+      end
+    end
+  end
+
+  describe "native opt-out string boundaries" do
+    let(:provider) do
+      unless Datadog::Core::FeatureFlags::Configuration.method_defined?(:get_assignment_with_opt_out_mode)
+        skip "Requires a libdatadog build with opt-out modes"
+      end
+
+      described_class.new(experimentation_opt_out_mode: mode)
+    end
+    let(:mode) { :disabled }
+
+    let(:flag_configuration) do
+      JSON.generate(
+        "createdAt" => "2026-01-01T00:00:00Z", "environment" => {"name" => "test"},
+        "flags" => {"feature" => {
+          "key" => "feature", "enabled" => true, "variationType" => "STRING",
+          "variations" => {
+            "experiment" => {"key" => "experiment", "value" => "experiment"},
+            "ordinary" => {"key" => "ordinary", "value" => "ordinary"},
+          },
+          "allocations" => [
+            {"key" => "experiment", "doLog" => true, "randomizationActivatedAt" => "2025-01-01T00:00:00Z",
+             "splits" => [{"variationKey" => "experiment", "shards" => []}]},
+            {"key" => "ordinary", "doLog" => false, "splits" => [{"variationKey" => "ordinary", "shards" => []}]},
+          ],
+        }},
+      )
+    end
+
+    before { engine.reconfigure!(flag_configuration) }
+
+    [:disabled, :immediate, :future_experiments_only].each do |selected_mode|
+      context "in #{selected_mode} mode" do
+        let(:mode) { selected_mode }
+
+        ["\xFF".b, (+"\xFF").force_encoding(Encoding::UTF_8),
+          "2026-10-01T00:00:00Z".encode(Encoding::UTF_16LE),
+          "2026-\u00a010-01T00:00:00Z"].each do |timestamp|
+          it "rejects invalid native timestamp bytes #{timestamp.inspect} only when enabled" do
+            context = ::OpenFeature::SDK::EvaluationContext.new(
+              "targeting_key" => "subject", "dd_experimentation_opt_out_at" => timestamp,
+            )
+            result = provider.fetch_string_value(flag_key: "feature", default_value: "default", evaluation_context: context)
+            expect(result.value).to eq((mode == :disabled) ? "experiment" : "default")
+            expect(result.error_code).to eq((mode == :disabled) ? nil : "INVALID_CONTEXT")
+            expect(context.fields["dd_experimentation_opt_out_at"].encoding).to eq(timestamp.encoding)
+          end
+        end
+
+        ["2026-10-01T00:00:00Z".b, "2026-10-01T00:00:00Z"].each do |timestamp|
+          it "preserves valid native timestamp bytes #{timestamp.inspect}" do
+            context = ::OpenFeature::SDK::EvaluationContext.new(
+              "targeting_key" => "subject", "dd_experimentation_opt_out_at" => timestamp,
+            )
+            result = provider.fetch_string_value(flag_key: "feature", default_value: "default", evaluation_context: context)
+            expect(result.value).to eq((mode == :immediate) ? "ordinary" : "experiment")
+            expect(result.error_code).to be_nil
+            expect(context.fields["dd_experimentation_opt_out_at"].encoding).to eq(timestamp.encoding)
+          end
+        end
+
+        it "does not alias an attribute containing NUL to the opt-out key" do
+          context = ::OpenFeature::SDK::EvaluationContext.new(
+            "targeting_key" => "subject", "dd_experimentation_opt_out_at\0suffix" => "invalid",
+          )
+          result = provider.fetch_string_value(flag_key: "feature", default_value: "default", evaluation_context: context)
+          expect(result.value).to eq("experiment")
+          expect(result.error_code).to be_nil
+        end
+      end
+    end
+
+    [:immediate, :future_experiments_only].product([:explicit, :configuration]).each do |requested_mode, source|
+      context "when #{requested_mode} is captured from #{source} while offline" do
+        let(:mode) { (source == :explicit) ? requested_mode.to_s.dup : nil }
+        let(:setting) { requested_mode.to_s.dup }
+        let(:provider) do
+          unless Datadog::Core::FeatureFlags::Configuration.method_defined?(:get_assignment_with_opt_out_mode)
+            skip "Requires a libdatadog build with opt-out modes"
+          end
+
+          Datadog.configuration.feature_flags.configuration_source = "offline"
+          Datadog.configuration.feature_flags.experimentation_opt_out_mode = setting
+          described_class.new(experimentation_opt_out_mode: mode)
+        end
+
+        it "preserves the requested policy through activation and configuration arrival" do
+          waiting_engine = Datadog::OpenFeature::EvaluationEngine.new(telemetry: telemetry, logger: logger)
+          allow(Datadog::OpenFeature).to receive(:engine).and_return(waiting_engine)
+          provider
+          setting.replace("disabled")
+          mode&.replace("disabled")
+          Datadog.configuration.feature_flags.configuration_source = "agentless"
+          Datadog.configuration.feature_flags.experimentation_opt_out_mode = "disabled"
+          context = ::OpenFeature::SDK::EvaluationContext.new(
+            targeting_key: "subject", dd_experimentation_opt_out_at: "2024-01-01T00:00:00Z",
+          )
+
+          result = provider.fetch_string_value(flag_key: "feature", default_value: "default", evaluation_context: context)
+          expect(result.value).to eq("default")
+          expect(result.error_code).to eq("PROVIDER_NOT_READY")
+
+          waiting_engine.reconfigure!(flag_configuration)
+          result = provider.fetch_string_value(flag_key: "feature", default_value: "default", evaluation_context: context)
+
+          expect(result.value).to eq("ordinary")
+          expect(result.error_code).to be_nil
+          expect(result.flag_metadata).not_to include(Datadog::OpenFeature::Ext::METADATA_DO_LOG)
+        end
+      end
+    end
+  end
+
   describe "initialization" do
     let(:component) do
       instance_double(
         Datadog::OpenFeature::Component,
+        initialization_deadline: 30.0,
         wait_for_configuration: wait_result,
         configuration_received?: false,
         wake_configuration_waiters: nil,
@@ -191,6 +599,77 @@ RSpec.describe Datadog::OpenFeature::Provider do
 
       expect(Datadog::OpenFeature).to have_received(:activate_provider).with(provider)
       expect(component).to have_received(:wait_for_configuration)
+    end
+
+    context "when Datadog.configure replaces the component during initialization" do
+      let(:replacement) do
+        instance_double(
+          Datadog::OpenFeature::Component,
+          initialization_deadline: 90.0,
+          configuration_received?: false,
+          wake_configuration_waiters: nil,
+        )
+      end
+
+      it "waits on the replacement until the original deadline" do
+        deadlines = []
+        allow(component).to receive(:wait_for_configuration) do |deadline|
+          deadlines << deadline
+          Datadog::OpenFeature::Component::CONFIGURATION_SHUTDOWN
+        end
+        allow(replacement).to receive(:wait_for_configuration) do |deadline|
+          deadlines << deadline
+          Datadog::OpenFeature::Component::CONFIGURATION_READY
+        end
+        allow(Datadog::Core::Utils::Time).to receive(:get_time).and_return(10.0)
+        allow(Datadog::OpenFeature).to receive(:reactivate_provider).with(provider).and_return(replacement)
+
+        expect { provider.init }.not_to raise_error
+
+        expect(deadlines).to eq([30.0, 30.0])
+      end
+
+      it "keeps a lookup error that arrives after the timeout inside the lookup thread" do
+        lookup = Queue.new
+        lookup_threads = Queue.new
+        allow(component).to receive(:wait_for_configuration)
+          .and_return(Datadog::OpenFeature::Component::CONFIGURATION_SHUTDOWN)
+        allow(Datadog::Core::Utils::Time).to receive(:get_time).and_return(29.95)
+        allow(Datadog::OpenFeature).to receive(:reactivate_provider).with(provider) do
+          lookup_threads << Thread.current
+          lookup.pop
+          raise "late lookup failure"
+        end
+
+        expect { provider.init }.to raise_error(RuntimeError, /timed out/)
+        lookup << true
+
+        expect { Timeout.timeout(5) { lookup_threads.pop }.join(5) }.not_to raise_error
+      end
+
+      it "raises a lookup error to an initialization still waiting for it" do
+        allow(component).to receive(:wait_for_configuration)
+          .and_return(Datadog::OpenFeature::Component::CONFIGURATION_SHUTDOWN)
+        allow(Datadog::Core::Utils::Time).to receive(:get_time).and_return(10.0)
+        allow(Datadog::OpenFeature).to receive(:reactivate_provider).with(provider).and_raise("lookup failure")
+
+        expect { provider.init }.to raise_error(RuntimeError, "lookup failure")
+      end
+
+      it "times out when the replacement lookup outlasts the deadline" do
+        lookup = Queue.new
+        allow(component).to receive(:wait_for_configuration)
+          .and_return(Datadog::OpenFeature::Component::CONFIGURATION_SHUTDOWN)
+        allow(replacement).to receive(:wait_for_configuration)
+        allow(Datadog::Core::Utils::Time).to receive(:get_time).and_return(29.95)
+        allow(Datadog::OpenFeature).to receive(:reactivate_provider).with(provider) { lookup.pop }
+
+        expect { provider.init }
+          .to raise_error(RuntimeError, "Feature Flags provider initialization timed out while waiting for configuration")
+        expect(replacement).not_to have_received(:wait_for_configuration)
+      ensure
+        lookup << replacement
+      end
     end
 
     describe "openfeature-sdk hook support" do
@@ -1073,6 +1552,92 @@ RSpec.describe Datadog::OpenFeature::Provider do
     end
   end
 
+  context "serial ID metadata" do
+    let(:metadata) { {"existing" => "kept"}.freeze }
+    let(:serial_id) { 12345 }
+    let(:span_enrichment_hook) { instance_double(Datadog::OpenFeature::Hooks::SpanEnrichmentHook) }
+    let(:component) { instance_double(Datadog::OpenFeature::Component, span_enrichment_hook: span_enrichment_hook) }
+    let(:components) { instance_double(Datadog::Core::Configuration::Components, open_feature: component) }
+    let(:details) do
+      Datadog::OpenFeature::ResolutionDetails.new(
+        value: "enabled", reason: "STATIC", variant: "enabled",
+        flag_metadata: metadata, serial_id: serial_id, log?: false, error?: false,
+      )
+    end
+
+    before do
+      allow(engine).to receive(:fetch_value).and_return(details)
+      allow(Datadog).to receive(:send).with(:components).and_return(components)
+      allow(Datadog::Tracing).to receive(:active_trace).and_return(nil)
+    end
+
+    subject(:evaluation_details) { provider.fetch_string_value(flag_key: "flag", default_value: "default") }
+
+    it "includes the serial ID without requiring an active span or mutating existing metadata" do
+      expect(evaluation_details.flag_metadata).to include("existing" => "kept", "__dd_split_serial_id" => 12345)
+      expect(metadata).to eq("existing" => "kept")
+    end
+
+    [12345, 0, nil].each do |selected_serial_id|
+      context "when the hook lookup fails with serial ID #{selected_serial_id.inspect}" do
+        let(:serial_id) { selected_serial_id }
+
+        it "preserves the successful flag assignment" do
+          expect(component).to receive(:span_enrichment_hook).once.and_raise(StandardError, "lookup failed")
+
+          expect(evaluation_details.value).to eq("enabled")
+          expect(evaluation_details.variant).to eq("enabled")
+          expect(evaluation_details.reason).to eq("STATIC")
+          expect(evaluation_details.error_code).to be_nil
+          expect(evaluation_details.flag_metadata).to include("existing" => "kept")
+          expect(evaluation_details.flag_metadata).not_to have_key("__dd_split_serial_id")
+          expect(metadata).to eq("existing" => "kept")
+        end
+      end
+    end
+
+    context "when evaluation telemetry is disabled" do
+      let(:provider) { described_class.new(evaluation_telemetry_enabled: false) }
+
+      it "does not look up the hook or add span enrichment metadata" do
+        expect(provider).not_to receive(:span_enrichment_hook)
+        expect(evaluation_details.flag_metadata).not_to have_key("__dd_split_serial_id")
+      end
+    end
+
+    context "when the serial ID is zero" do
+      let(:serial_id) { 0 }
+
+      it "preserves zero" do
+        expect(evaluation_details.flag_metadata["__dd_split_serial_id"]).to eq(0)
+      end
+    end
+
+    context "when the serial ID is missing" do
+      let(:serial_id) { nil }
+
+      it "omits the serial ID key" do
+        expect(evaluation_details.flag_metadata).not_to have_key("__dd_split_serial_id")
+      end
+    end
+
+    context "when the engine metadata is nil" do
+      let(:metadata) { nil }
+
+      it "creates metadata with the serial ID" do
+        expect(evaluation_details.flag_metadata["__dd_split_serial_id"]).to eq(12345)
+      end
+    end
+
+    context "when span enrichment is disabled" do
+      let(:span_enrichment_hook) { nil }
+
+      it "does not add a serial ID" do
+        expect(evaluation_details.flag_metadata).not_to have_key("__dd_split_serial_id")
+      end
+    end
+  end
+
   # Provider stamps 'dd.eval.timestamp_ms' into flag metadata at eval entry, which the
   # EVP hook reads for first/last_evaluation.
   context "eval-time metadata stamping" do
@@ -1126,6 +1691,205 @@ RSpec.describe Datadog::OpenFeature::Provider do
 
       expect(res.flag_metadata["dd.eval.timestamp_ms"]).to eq(1_700_000_000_000)
       expect(res.error_message).to eq("missing")
+    end
+  end
+end
+
+RSpec.describe Datadog::OpenFeature::Provider, "prerequisite observations" do
+  subject(:record) { provider.send(:record_dependency_evaluations, result, evaluation_context, 1234) }
+
+  let(:provider) { described_class.new(enable_evaluation_telemetry_opt_out_parameter: false) }
+  let(:evaluation_context) { nil }
+  let(:evp_hook) { instance_double(Datadog::OpenFeature::Hooks::FlagEvalEVPHook, capture: nil) }
+  let(:metrics_hook) { instance_double(Datadog::OpenFeature::Hooks::FlagEvalMetricsHook, capture: nil) }
+  let(:component) do
+    instance_double(Datadog::OpenFeature::Component, flag_eval_evp_hook: evp_hook, flag_eval_metrics_hook: metrics_hook, debug_logging_hook: nil)
+  end
+  let(:components) { instance_double(Datadog::Core::Configuration::Components, open_feature: component) }
+  let(:dependency) do
+    Datadog::OpenFeature::ResolutionDetails.new(
+      value: true, variant: "on", reason: "STATIC", allocation_key: "parent-allocation",
+      flag_metadata: {Datadog::OpenFeature::Ext::METADATA_OBSERVE_FULL_EVALUATION_DATA => false},
+    )
+  end
+  let(:result) do
+    Datadog::OpenFeature::ResolutionDetails.new(dependency_evaluations: [["parent", dependency, false]])
+  end
+
+  before do
+    allow(Datadog).to receive(:send).and_call_original
+    allow(Datadog).to receive(:send).with(:components).and_return(components)
+  end
+
+  it "records reached prerequisites even when their exposure is ineligible" do
+    record
+    expect(evp_hook).to have_received(:capture) do |key, context, details|
+      expect(key).to eq("parent")
+      expect(context).to be_nil
+      expect(details.variant).to eq("on")
+      expect(details.flag_metadata).to include("dd.eval.timestamp_ms" => 1234,
+        Datadog::OpenFeature::Ext::METADATA_OBSERVE_FULL_EVALUATION_DATA => false)
+    end
+    expect(metrics_hook).to have_received(:capture).with("parent", kind_of(OpenFeature::SDK::EvaluationDetails))
+  end
+
+  context "when the subject opts out of evaluation telemetry" do
+    let(:provider) { described_class.new(enable_evaluation_telemetry_opt_out_parameter: true) }
+    let(:evaluation_context) do
+      OpenFeature::SDK::EvaluationContext.new(
+        targeting_key: "subject", dd_evaluation_telemetry_opt_out: true,
+      )
+    end
+
+    it "suppresses prerequisite events and records metrics with the caller context" do
+      record
+
+      expect(evp_hook).not_to have_received(:capture)
+      expect(metrics_hook).to have_received(:capture)
+        .with("parent", kind_of(OpenFeature::SDK::EvaluationDetails))
+    end
+
+    it "preserves prerequisite errors in the metric" do
+      dependency.error_code = "FLAG_NOT_FOUND"
+      dependency.error_message = "missing prerequisite"
+      dependency.reason = "ERROR"
+      dependency[:error?] = true
+
+      record
+
+      expect(metrics_hook).to have_received(:capture) do |_key, details|
+        expect(details.error_code).to eq("FLAG_NOT_FOUND")
+        expect(details.reason).to eq("ERROR")
+      end
+    end
+  end
+
+  [[true, false], [true, nil], [false, true]].each do |parameter_enabled, opt_out_value|
+    context "with opt-out parameter #{parameter_enabled} and subject value #{opt_out_value.inspect}" do
+      let(:provider) { described_class.new(enable_evaluation_telemetry_opt_out_parameter: parameter_enabled) }
+      let(:evaluation_context) do
+        OpenFeature::SDK::EvaluationContext.new(
+          targeting_key: "subject", dd_evaluation_telemetry_opt_out: opt_out_value,
+        )
+      end
+
+      it "records prerequisite events and metrics with the caller context" do
+        record
+
+        expect(evp_hook).to have_received(:capture)
+          .with("parent", evaluation_context, kind_of(OpenFeature::SDK::EvaluationDetails)).once
+        expect(metrics_hook).to have_received(:capture)
+          .with("parent", kind_of(OpenFeature::SDK::EvaluationDetails)).once
+      end
+    end
+  end
+
+  context "when evaluation telemetry is disabled" do
+    let(:provider) do
+      described_class.new(
+        enable_evaluation_telemetry_opt_out_parameter: true,
+        evaluation_telemetry_enabled: false,
+      )
+    end
+
+    it "records no prerequisite observations" do
+      record
+
+      expect(evp_hook).not_to have_received(:capture)
+      expect(metrics_hook).not_to have_received(:capture)
+    end
+  end
+
+  it "preserves prerequisite errors" do
+    dependency.error_code = "FLAG_NOT_FOUND"
+    dependency.error_message = "missing prerequisite"
+    dependency.reason = "ERROR"
+    dependency[:error?] = true
+    record
+    expect(metrics_hook).to have_received(:capture) do |_key, details|
+      expect(details.error_code).to eq("FLAG_NOT_FOUND")
+      expect(details.reason).to eq("ERROR")
+    end
+  end
+
+  it "does not let telemetry failures escape" do
+    allow(evp_hook).to receive(:capture).and_raise(StandardError)
+    expect { record }.not_to raise_error
+  end
+
+  ["EVP", "metrics"].each do |sink|
+    it "continues other observations after a prerequisite #{sink} capture fails" do
+      result.dependency_evaluations << ["other-parent", dependency, true]
+      failing_hook = (sink == "EVP") ? evp_hook : metrics_hook
+      allow(failing_hook).to receive(:capture).with("parent", any_args).and_raise(StandardError)
+
+      record
+
+      expect(evp_hook).to have_received(:capture).with("parent", nil, kind_of(OpenFeature::SDK::EvaluationDetails))
+      expect(metrics_hook).to have_received(:capture).with("parent", kind_of(OpenFeature::SDK::EvaluationDetails))
+      expect(evp_hook).to have_received(:capture).with("other-parent", nil, kind_of(OpenFeature::SDK::EvaluationDetails))
+      expect(metrics_hook).to have_received(:capture).with("other-parent", kind_of(OpenFeature::SDK::EvaluationDetails))
+    end
+  end
+
+  context "with a nested JSON prerequisite" do
+    let(:engine) { Datadog::OpenFeature::EvaluationEngine.new(telemetry: telemetry, logger: logger) }
+    let(:reporter) { instance_double(Datadog::OpenFeature::Exposures::Reporter, record: false) }
+    let(:telemetry) { instance_double(Datadog::Core::Telemetry::Component, report: nil) }
+    let(:logger) { instance_double(Datadog::Core::Logger, debug: nil, debug?: false) }
+    let(:evaluation_context) { OpenFeature::SDK::EvaluationContext.new(targeting_key: "subject") }
+    let(:configuration_json) do
+      configuration = JSON.parse(File.read(File.expand_path("../../fixtures/ffe/dependent_flags.json", __dir__)))
+      parent = configuration.fetch("flags").fetch("parent")
+      parent["variationType"] = "JSON"
+      nested_value = true
+      101.times { nested_value = {"nested" => nested_value} }
+      parent.fetch("variations").fetch("on")["value"] = nested_value
+      parent.fetch("variations").fetch("off")["value"] = {}
+      parent.fetch("allocations").fetch(0).fetch("splits").fetch(0)["serialId"] = 42
+      configuration["observeFullEvaluationData"] = true
+      JSON.generate(configuration, max_nesting: false)
+    end
+
+    before do
+      skip "requires the prerequisite-aware native library" unless Datadog::Core::FeatureFlags.evaluator_capabilities.include?("dependent-flag-variant-key-v1")
+      allow(Datadog::OpenFeature).to receive(:engine).and_return(engine)
+      allow(component).to receive(:span_enrichment_hook).and_return(nil)
+      allow(component).to receive(:exposure_logging_hook).and_return(
+        Datadog::OpenFeature::Hooks::ExposureLoggingHook.new(reporter, telemetry: telemetry, logger: logger),
+      )
+      engine.reconfigure!(configuration_json)
+    end
+
+    it "preserves the native root assignment, prerequisite observations, and eligible exposures" do
+      details = ::OpenFeature::SDK::Client.new(provider: provider).fetch_boolean_details(
+        flag_key: "root", default_value: false, evaluation_context: evaluation_context,
+      )
+
+      expect(details.value).to be(true)
+      expect(details.variant).to eq("on")
+      expect(details.reason).to eq("TARGETING_MATCH")
+      expect(details.error_code).to be_nil
+      expect(evp_hook).to have_received(:capture) do |key, context, observation|
+        expect(key).to eq("parent")
+        expect(context).to eq(evaluation_context)
+        expect(observation.variant).to eq("on")
+        expect(observation.error_code).to be_nil
+        expect(observation.flag_metadata).to include(
+          "__dd_allocation_key" => "parent-allocation",
+          "__dd_observe_full_evaluation_data" => true,
+        )
+      end
+      expect(metrics_hook).to have_received(:capture).with("parent", kind_of(OpenFeature::SDK::EvaluationDetails))
+      expect(reporter).to have_received(:record).with(
+        flag_key: "parent", allocation_key: "parent-allocation", variant: "on", serial_id: 42,
+        context: evaluation_context, features: {},
+      )
+      expect(reporter).to have_received(:record).with(
+        flag_key: "root", allocation_key: "root-allocation", variant: "on", serial_id: nil,
+        context: evaluation_context, features: {},
+      )
+      expect(telemetry).not_to have_received(:report)
     end
   end
 end

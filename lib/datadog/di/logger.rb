@@ -37,6 +37,16 @@ module Datadog
         nil
       end
 
+      # Writes the given message or the block's message to the target
+      # logger at error level.
+      #
+      # @param message [String, nil] message written when no block is given
+      # @return [void]
+      def error(message = nil, &block)
+        target.error(message, &block)
+        nil
+      end
+
       # Writes the block's message to the target logger at debug level when
       # the trace-logging gate resolved at construction is enabled.
       #
