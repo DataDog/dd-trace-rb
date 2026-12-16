@@ -1753,10 +1753,6 @@ RSpec.describe Datadog::Core::Configuration::Components do
     subject(:build_statsd) { described_class.build_statsd(logger) }
 
     let(:statsd) { instance_double(::Datadog::Statsd) }
-    # This suite runs against dogstatsd-ruby 5.7.1 and, through the
-    # dogstatsd-ruby4 CI appraisal, 4.8.3, whose constructor accepts
-    # no single_thread option, so the expected options follow the
-    # installed version.
     let(:single_thread_options) do
       version = Datadog::Core::Metrics::Dogstatsd.installed_version
       Datadog::Core::Metrics::Dogstatsd.single_thread_supported?(version) ? {single_thread: true} : {}
@@ -2000,8 +1996,6 @@ RSpec.describe Datadog::Core::Configuration::Components do
       components = described_class.new(Datadog::Core::Configuration::Settings.new)
       allow(Datadog).to receive(:components).with(allow_initialization: false).and_return(components)
       expect(components).to receive(:before_fork).once
-      # The child exits at once; the components of this test have no
-      # child state to restart.
       allow(components).to receive(:after_fork)
 
       pid = fork { exit!(0) }
