@@ -1,0 +1,6 @@
+{
+  "type": "Changed",
+  "product": "Profiling",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6821",
+  "message": "Gracefully skip building the profiler when matching Ruby headers are unavailable."
+}

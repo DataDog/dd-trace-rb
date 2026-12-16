@@ -37,7 +37,7 @@ RSpec.describe Datadog::AppSec::SecurityEvent do
     context "when WAF result is an error" do
       subject(:event) { described_class.new(waf_result, trace: trace, span: span) }
       let(:waf_result) do
-        Datadog::AppSec::SecurityEngine::Result::Error.new(duration_ext_ns: 0, input_truncated: false)
+        Datadog::AppSec::SecurityEngine::Result::Error.new(error_code: -1, duration_ext_ns: 0, input_truncated: false)
       end
 
       it { expect(event).not_to be_keep }

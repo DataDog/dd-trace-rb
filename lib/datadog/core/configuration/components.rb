@@ -90,6 +90,7 @@ module Datadog
             options[:statsd] = settings.runtime_metrics.statsd unless settings.runtime_metrics.statsd.nil?
             options[:services] = [settings.service] unless settings.service.nil?
             options[:experimental_runtime_id_enabled] = settings.runtime_metrics.experimental_runtime_id_enabled
+            options[:class_count_enabled] = settings.runtime_metrics.class_count_enabled
             options[:experimental_propagate_process_tags_enabled] = settings.experimental_propagate_process_tags_enabled
 
             Core::Runtime::Metrics.new(logger: logger, telemetry: telemetry, **options)
@@ -164,6 +165,11 @@ module Datadog
               current.rebuild_profiler if current&.profiler_outdated?
             end
           end
+
+          def after_fork_in_child
+            # Reconfiguration can replace components after registration, so dispatch to the latest instance in the child.
+            Datadog.send(:components, allow_initialization: false)&.after_fork
+          end
         end
 
         attr_reader \
@@ -200,11 +206,7 @@ module Datadog
               env_provider: Core::Environment::Identity.method(:runtime_propagation_envs),
             )
 
-            # Register callback that calls Components.after_fork
-            Utils::AtForkMonkeyPatch.at_fork(:child) do
-              # Access via global to avoid capturing 'self'
-              Datadog.send(:components, allow_initialization: false)&.after_fork
-            end
+            Utils::AtForkMonkeyPatch.at_fork_in_child(Components, :after_fork_in_child)
           end
 
           # This agent_settings is intended for use within Core. If you require
@@ -364,7 +366,7 @@ module Datadog
           symbol_database&.shutdown!
 
           begin
-            @open_feature_activation.shutdown!
+            @open_feature_activation.shutdown!(replacement&.open_feature_activation)
           rescue => e
             # Feature Flags is optional and must never interrupt library shutdown.
             description = "Feature Flags delivery failed to shut down"
@@ -492,9 +494,11 @@ module Datadog
           profiling_settings_values != @profiler_settings_values
         end
 
-        private
+        protected
 
         attr_reader :open_feature_activation
+
+        private
 
         # Values of every profiling setting, including nested groups.
         def profiling_settings_values(settings_object = settings.profiling)

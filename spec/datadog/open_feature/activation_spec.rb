@@ -39,7 +39,7 @@ RSpec.describe Datadog::OpenFeature::Activation do
     )
   end
   let(:configuration_source) do
-    instance_double(Datadog::OpenFeature::Agentless::ConfigurationSource, start: true, stop: true)
+    instance_double(Datadog::OpenFeature::Agentless::ConfigurationSource, start: true, stop: true, api_key: "secret")
   end
 
   before do
@@ -141,9 +141,98 @@ RSpec.describe Datadog::OpenFeature::Activation do
       end
       activation.activate(provider)
 
-      apply.call("ufc-payload")
+      apply.call("ufc-payload", "v1")
 
-      expect(component).to have_received(:reconfigure!).with("ufc-payload")
+      expect(component).to have_received(:reconfigure!).with("ufc-payload", notify: false)
+    end
+
+    it "saves an accepted payload and its ETag before notifying providers" do
+      apply = nil
+      allow(Datadog::OpenFeature::Agentless::ConfigurationSource).to receive(:build) do |_settings, **options|
+        apply = options.fetch(:apply)
+        configuration_source
+      end
+      allow(component).to receive(:reconfigure!).and_return(:changed)
+      handovers = []
+      allow(provider).to receive(:configuration_changed).with(:changed) do
+        handovers << activation.send(:agentless_handover)
+      end
+      activation.activate(provider)
+
+      apply.call("ufc-payload", "v2")
+
+      expect(handovers).to eq(
+        [
+          {
+            uri: "https://example.test/config",
+            api_key: "secret",
+            configuration: "ufc-payload",
+            etag: "v2",
+            providers: [provider],
+          },
+        ],
+      )
+    end
+
+    it "stops notifying providers once a handler shuts the activation down" do
+      apply = nil
+      allow(Datadog::OpenFeature::Agentless::ConfigurationSource).to receive(:build) do |_settings, **options|
+        apply = options.fetch(:apply)
+        configuration_source
+      end
+      allow(component).to receive(:reconfigure!).and_return(:ready)
+      allow(component).to receive(:configuration_received?).and_return(true)
+      second_provider_events = []
+      allow(provider).to receive(:configuration_changed)
+      allow(provider).to receive(:configuration_changed).with(:ready) { activation.shutdown! }
+      allow(second_provider).to receive(:configuration_changed) { |event| second_provider_events << event }
+      activation.activate(provider)
+      activation.activate(second_provider)
+
+      apply.call("ufc-payload", "v1")
+
+      expect(second_provider_events).to eq([:lost])
+    end
+
+    context "when a handler hands the configuration over" do
+      let(:replacement) { instance_double(described_class, resume_from: nil, handover_lost?: handover_lost) }
+      let(:handover_lost) { false }
+      let(:apply) do
+        apply = nil
+        allow(Datadog::OpenFeature::Agentless::ConfigurationSource).to receive(:build) do |_settings, **options|
+          apply = options.fetch(:apply)
+          configuration_source
+        end
+        activation.activate(provider)
+        activation.activate(second_provider)
+        apply
+      end
+
+      before do
+        # A double is not an Activation, so Ruby rejects the protected call on it.
+        replacement.singleton_class.send(:public, :handover_lost?)
+        allow(component).to receive(:reconfigure!).and_return(:changed)
+        allow(component).to receive(:configuration_received?).and_return(true)
+        allow(provider).to receive(:configuration_changed).with(:changed) { activation.shutdown!(replacement) }
+        allow(second_provider).to receive(:configuration_changed)
+      end
+
+      it "keeps notifying providers" do
+        apply.call("ufc-payload", "v2")
+
+        expect(replacement).to have_received(:resume_from).with(hash_including(configuration: "ufc-payload"))
+        expect(second_provider).to have_received(:configuration_changed).once.with(:changed)
+      end
+
+      context "and the replacement rejects it" do
+        let(:handover_lost) { true }
+
+        it "stops notifying providers" do
+          apply.call("ufc-payload", "v2")
+
+          expect(second_provider).not_to have_received(:configuration_changed)
+        end
+      end
     end
 
     it "starts agentless delivery with debug logging enabled" do
@@ -220,7 +309,7 @@ RSpec.describe Datadog::OpenFeature::Activation do
         expect(activation.start!).to be(component)
 
         expect(remote).to have_received(:register).with(
-          capabilities: [1 << 46],
+          capabilities: Datadog::OpenFeature::Remote.capabilities,
           products: ["FFE_FLAGS"],
           receivers: [instance_of(Datadog::Core::Remote::Dispatcher::Receiver)],
         ).once
@@ -404,6 +493,89 @@ RSpec.describe Datadog::OpenFeature::Activation do
       end
     end
 
+    context "with a handover from the replaced activation" do
+      let(:handover) do
+        {uri: "https://example.test/config", api_key: "secret", configuration: "ufc", etag: "v1", providers: [provider]}
+      end
+
+      before do
+        allow(provider).to receive(:configuration_changed)
+        allow(configuration_source).to receive(:etag=)
+        allow(configuration_source).to receive(:before_first_poll=)
+        allow(Datadog::OpenFeature).to receive(:reattach).with(activation) { activation.activate(provider) }
+      end
+
+      it "resumes agentless delivery from the handed-over configuration" do
+        activation.resume_from(handover)
+        activation.startup!
+
+        expect(component).to have_received(:reconfigure!).with("ufc", notify: false)
+        expect(configuration_source).to have_received(:etag=).with("v1")
+      end
+
+      it "reports configuration ready to handed-over providers from the poller before its first poll" do
+        before_first_poll = nil
+        allow(configuration_source).to receive(:before_first_poll=) { |callback| before_first_poll = callback }
+        activation.resume_from(handover)
+        activation.startup!
+
+        expect(provider).not_to have_received(:configuration_changed)
+        before_first_poll.call
+        expect(provider).to have_received(:configuration_changed).with(:ready).once
+      end
+
+      it "stops reporting configuration ready once a handler shuts the activation down" do
+        before_first_poll = nil
+        allow(configuration_source).to receive(:before_first_poll=) { |callback| before_first_poll = callback }
+        allow(component).to receive(:configuration_received?).and_return(true)
+        allow(second_provider).to receive(:configuration_changed)
+        allow(provider).to receive(:configuration_changed).with(:ready) { activation.shutdown! }
+        activation.resume_from(handover.merge(providers: [provider, second_provider]))
+        activation.startup!
+
+        before_first_poll.call
+
+        expect(second_provider).not_to have_received(:configuration_changed).with(:ready)
+      end
+
+      it "reports configuration lost when the engine rejects the handed-over configuration" do
+        allow(component).to receive(:reconfigure!).with("ufc", notify: false)
+          .and_raise(Datadog::OpenFeature::EvaluationEngine::ReconfigurationError, "rejected")
+        activation.resume_from(handover)
+        activation.startup!
+
+        expect(configuration_source).not_to have_received(:etag=)
+        expect(configuration_source).not_to have_received(:before_first_poll=)
+        expect(provider).to have_received(:configuration_changed).once.with(:lost)
+      end
+
+      it "reports configuration lost when the API key changed" do
+        activation.resume_from(handover.merge(api_key: "previous"))
+        activation.startup!
+
+        expect(component).not_to have_received(:reconfigure!)
+        expect(provider).to have_received(:configuration_changed).with(:lost).once
+      end
+
+      it "reports only configuration lost when the agentless poller does not start" do
+        allow(configuration_source).to receive(:start).and_return(false)
+        activation.resume_from(handover)
+        activation.startup!
+
+        expect(provider).not_to have_received(:configuration_changed).with(:ready)
+        expect(provider).to have_received(:configuration_changed).once.with(:lost)
+      end
+
+      it "reports configuration lost before Remote Configuration starts" do
+        settings.feature_flags.configuration_source = "remote_config"
+        expect(provider).to receive(:configuration_changed).with(:lost).ordered
+        expect(remote).to receive(:start).ordered
+        activation.resume_from(handover)
+
+        activation.startup!
+      end
+    end
+
     context "when provider reattachment raises" do
       let(:error) { RuntimeError.new("reattachment failed") }
 
@@ -473,6 +645,23 @@ RSpec.describe Datadog::OpenFeature::Activation do
 
       expect(configuration_source).to have_received(:stop).once
       expect(component).to have_received(:shutdown!).once
+    end
+
+    it "releases the saved payload once the handover is taken" do
+      apply = nil
+      allow(Datadog::OpenFeature::Agentless::ConfigurationSource).to receive(:build) do |_settings, **options|
+        apply = options.fetch(:apply)
+        configuration_source
+      end
+      allow(component).to receive(:configuration_received?).and_return(true)
+      replacement = instance_double(described_class, resume_from: nil)
+      activation.activate(provider)
+      apply.call("ufc-payload", "v1")
+
+      activation.shutdown!(replacement)
+
+      expect(replacement).to have_received(:resume_from).with(hash_including(configuration: "ufc-payload"))
+      expect(activation.send(:agentless_handover)).to be_nil
     end
 
     it "prevents activation after shutdown" do
@@ -566,7 +755,7 @@ RSpec.describe Datadog::OpenFeature::Activation do
 
     it "allows a later provider to activate fresh delivery" do
       replacement_component = instance_double(Datadog::OpenFeature::Component, shutdown!: nil)
-      replacement_source = instance_double(Datadog::OpenFeature::Agentless::ConfigurationSource, start: true)
+      replacement_source = instance_double(Datadog::OpenFeature::Agentless::ConfigurationSource, start: true, api_key: nil)
       allow(Datadog::OpenFeature::Component).to receive(:build).and_return(component, replacement_component)
       allow(Datadog::OpenFeature::Agentless::ConfigurationSource)
         .to receive(:build).and_return(configuration_source, replacement_source)

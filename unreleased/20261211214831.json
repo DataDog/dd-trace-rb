@@ -1,0 +1,6 @@
+{
+  "type": "Fixed",
+  "product": "Open Feature",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6817",
+  "message": "Fix feature flags losing their values with agentless delivery, the default, or the OpenFeature provider failing to start, when `Datadog.configure` runs again, as Rails does during boot."
+}
