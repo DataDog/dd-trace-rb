@@ -1,0 +1,6 @@
+{
+  "type": "Changed",
+  "product": "Open Feature",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6816",
+  "message": "Deliver `remote_config` flags, also selected by `DD_EXPERIMENTAL_FLAGGING_PROVIDER_ENABLED=true`, on the first request through Datadog's Rack middleware, as before 2.46.0; non-Rack processes such as job workers get none: use `agentless`."
+}

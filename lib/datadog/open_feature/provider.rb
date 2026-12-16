@@ -111,7 +111,9 @@ module Datadog
         @flag_selection = Configuration::FlagSelection.canonicalize(flag_selection)
         @metadata = ::OpenFeature::SDK::Provider::ProviderMetadata.new(name: NAME).freeze
         @initialization_mutex = Mutex.new
+        @initialization_condition = ConditionVariable.new
         @initializing = false
+        @ready_recovery_pending = false
         @initialization_thread = nil
         @awaiting_ready_after_fork = false
         @initialization_failed = false
@@ -137,6 +139,7 @@ module Datadog
           @initialization_failed = false
           @provider_error_observed = false
           @ready_pending = false
+          @ready_recovery_pending = false
           @ready_dispatch_claimed = false
           @stale_emitted = false
           @stale_pending = false
@@ -179,10 +182,16 @@ module Datadog
 
         case wait_result
         when Component::CONFIGURATION_READY
-          @initialization_mutex.synchronize { @initializing = false } unless ready_handler_installed
+          end_initialization unless ready_handler_installed
           Datadog.logger.debug { "Feature Flags: provider initialized successfully" }
         when Component::CONFIGURATION_TIMEOUT
           message = "Feature Flags provider initialization timed out while waiting for configuration"
+          if remote_configuration_not_polling?
+            message += ": Remote Configuration polling starts with the first request through Datadog's Rack " \
+              "middleware. With set_provider, the provider becomes ready when the flags arrive; raise " \
+              "initialization_timeout_ms if the first request comes later, or use the agentless configuration " \
+              "source in processes that serve no request"
+          end
           Datadog.logger.error(message)
           fail_initialization(component, message)
         else
@@ -211,6 +220,8 @@ module Datadog
 
           @shutdown = true
           @initializing = false
+          @ready_recovery_pending = false
+          @initialization_condition.broadcast
           @initialization_thread = nil
           error_handler = @error_handler
           initialization_ready_handler = @initialization_ready_handler
@@ -303,9 +314,16 @@ module Datadog
 
       def after_fork(component)
         handler = @initialization_mutex.synchronize do
-          return if @shutdown || !@initializing || @initialization_thread&.alive?
+          return if @shutdown || @initialization_thread&.alive?
+          # A timed-out provider recovers through the SDK's PROVIDER_ERROR, which the parent dispatches.
+          awaiting_error_dispatch = @initialization_failed && !@provider_error_observed
+          return unless @initializing || awaiting_error_dispatch
 
           @initializing = false
+          @initialization_failed = false
+          @ready_pending = false
+          @ready_recovery_pending = false
+          @initialization_condition.broadcast
           @initialization_thread = nil
           @waiting_component = nil
           @awaiting_ready_after_fork = true
@@ -318,6 +336,43 @@ module Datadog
           @configuration&.remove_handler(::OpenFeature::SDK::ProviderEvent::PROVIDER_READY, handler)
         end
         configuration_changed(Component::CONFIGURATION_READY) if component&.configuration_received?
+      end
+
+      # Initialization ends after the SDK marks the provider ready, or when it fails or is cancelled.
+      # A timed-out provider that received flags still owes the SDK the READY that recovers it.
+      def wait_for_initialization(timeout_seconds)
+        deadline = Core::Utils::Time.get_time + timeout_seconds
+        @initialization_mutex.synchronize do
+          while @initializing || @ready_recovery_pending
+            remaining = deadline - Core::Utils::Time.get_time
+            return false unless remaining.positive?
+
+            @initialization_condition.wait(@initialization_mutex, remaining)
+          end
+        end
+        true
+      end
+
+      def end_ready_recovery
+        @initialization_mutex.synchronize do
+          @ready_recovery_pending = false
+          @initialization_condition.broadcast
+        end
+      end
+
+      def end_initialization
+        @initialization_mutex.synchronize do
+          @initializing = false
+          @initialization_condition.broadcast
+        end
+      end
+
+      def remote_configuration_not_polling?
+        components = Datadog.send(:components, allow_initialization: false)
+        return false unless components
+
+        components.send(:open_feature_activation)&.delivery_source == Configuration::Source::REMOTE_CONFIG &&
+          !components.remote&.started?
       end
 
       # Datadog.configure holds its lock while the replacement starts, so a stalled startup must not hold
@@ -357,12 +412,14 @@ module Datadog
           @initialization_ready_handler = nil
           @stale_pending = false
           @initializing = false
+          @initialization_condition.broadcast
           @initialization_thread = nil
           if @shutdown
             [true, handler]
           else
             @initialization_failed = true
             @ready_pending ||= !!component&.configuration_received?
+            @ready_recovery_pending = @ready_pending
             [false, handler]
           end
         end
@@ -379,7 +436,10 @@ module Datadog
 
       def cancel_initialization_if_shutdown!
         cancelled = @initialization_mutex.synchronize do
-          @initializing = false if @shutdown
+          if @shutdown
+            @initializing = false
+            @initialization_condition.broadcast
+          end
           @shutdown
         end
         raise INITIALIZATION_CANCELLED_MESSAGE if cancelled
@@ -440,7 +500,10 @@ module Datadog
             end
           end
         end
-        emit_claimed_ready if emit_ready
+        return unless emit_ready
+
+        emit_claimed_ready
+        end_ready_recovery
       end
 
       def provider_ready(_details)
@@ -452,6 +515,7 @@ module Datadog
           handler = @initialization_ready_handler
           @initialization_ready_handler = nil
           @initializing = false
+          @initialization_condition.broadcast
           @initialization_thread = nil
           if @stale_pending && !@shutdown
             @stale_pending = false
@@ -482,6 +546,7 @@ module Datadog
             elsif @initialization_failed && !@provider_error_observed
               @stale_emitted = false
               @ready_pending = true
+              @ready_recovery_pending = true
               nil
             elsif @stale_emitted
               @stale_emitted = false
@@ -499,6 +564,8 @@ module Datadog
             ::OpenFeature::SDK::ProviderEvent::PROVIDER_CONFIGURATION_CHANGED
           elsif event == Component::CONFIGURATION_LOST
             @ready_pending = false
+            @ready_recovery_pending = false
+            @initialization_condition.broadcast
             if @initializing
               @stale_pending = true
               nil

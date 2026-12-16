@@ -19,7 +19,11 @@ module Datadog
 
       @initialization_mutex: Thread::Mutex
 
+      @initialization_condition: Thread::ConditionVariable
+
       @initializing: bool
+
+      @ready_recovery_pending: bool
 
       @initialization_thread: Thread?
 
@@ -124,6 +128,14 @@ module Datadog
       def warn_if_hooks_unsupported: () -> void
 
       def after_fork: (Component? component) -> void
+
+      def wait_for_initialization: (Float | Integer timeout_seconds) -> bool
+
+      def end_ready_recovery: () -> void
+
+      def end_initialization: () -> void
+
+      def remote_configuration_not_polling?: () -> bool
 
       def fail_initialization: (Component? component, String message) -> bot
 
