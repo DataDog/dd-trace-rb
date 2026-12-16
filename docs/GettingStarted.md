@@ -2853,7 +2853,9 @@ To configure your application for metrics collection:
 1. [Configure your Datadog Agent for StatsD](https://docs.datadoghq.com/developers/dogstatsd/#setup)
 2. Add `gem 'dogstatsd-ruby', '~> 5.3'` to your Gemfile
 
-When `dogstatsd-ruby` is available, the tracer creates a `Datadog::Statsd` client for each configuration, connected to `DD_AGENT_HOST` (default `127.0.0.1`) and `DD_METRIC_AGENT_PORT` (default `8125`), and the tracer's metrics share it unless you configure a client for a feature. Before a process forks, the tracer flushes its `Datadog::Statsd` clients, so a forked child sends none of the metrics of its parent. When `Datadog::Statsd.new` raises, for example with `dogstatsd-ruby` 5.7.0 and later for an invalid `DD_CARDINALITY` value, `Datadog.configure` raises the same exception.
+When `dogstatsd-ruby` is available, the tracer creates a `Datadog::Statsd` client for each configuration, connected by default to `DD_AGENT_HOST` (default `127.0.0.1`) and `DD_METRIC_AGENT_PORT` (default `8125`), and the tracer's metrics share it unless you configure a client for a feature. Before a process forks, the tracer flushes its `Datadog::Statsd` clients, so a forked child sends none of the metrics of its parent. When `Datadog::Statsd.new` raises, for example with `dogstatsd-ruby` 5.7.0 and later for an invalid `DD_CARDINALITY` value, `Datadog.configure` raises the same exception.
+
+When the tracer's metrics must be sent over a Unix Domain Socket, or to a host and port that differ from the trace Agent, set `DD_DOGSTATSD_URL` to `unix://PATH` or `udp://HOST[:PORT]` (for example `unix:///var/run/datadog/dsd.socket` or `udp://127.0.0.1:8125`; the port defaults to 8125), or set `DD_DOGSTATSD_SOCKET` to a UDS path. `DD_DOGSTATSD_URL` takes priority over `DD_DOGSTATSD_SOCKET`, and a `DD_DOGSTATSD_URL` in any other form is ignored with a warning. Both apply only when neither `DD_AGENT_HOST` nor `DD_METRIC_AGENT_PORT` is set; setting either of those keeps host/port resolution. This is how workloads instrumented by the Datadog Admission Controller send metrics to the local DogStatsD socket without an explicit `DD_AGENT_HOST`.
 
 #### For application runtime
 
@@ -2889,8 +2891,6 @@ end
 ```
 
 See the [Dogstatsd documentation](https://www.rubydoc.info/github/DataDog/dogstatsd-ruby/master/frames) for more details about configuring `Datadog::Statsd`.
-
-When runtime metrics must be sent over a Unix Domain Socket, or to a host and port that differ from the trace Agent, set `DD_DOGSTATSD_URL` to `unix://PATH` or `udp://HOST[:PORT]` (for example `unix:///var/run/datadog/dsd.socket` or `udp://127.0.0.1:8125`; the port defaults to 8125), or set `DD_DOGSTATSD_SOCKET` to a UDS path. `DD_DOGSTATSD_URL` takes priority over `DD_DOGSTATSD_SOCKET`, and a `DD_DOGSTATSD_URL` in any other form is ignored with a warning. Both apply only when neither `DD_AGENT_HOST` nor `DD_METRIC_AGENT_PORT` is set; setting either of those keeps host/port resolution. This is how workloads instrumented by the Datadog Admission Controller reach the local DogStatsD socket without an explicit `DD_AGENT_HOST`.
 
 The stats are VM specific and will include:
 

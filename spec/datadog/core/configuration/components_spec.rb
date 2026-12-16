@@ -92,7 +92,7 @@ RSpec.describe Datadog::Core::Configuration::Components do
         logger: logger,
       ).and_return([profiler, environment_logger_extra])
 
-      expect(described_class).to receive(:build_statsd).and_return(statsd)
+      expect(described_class).to receive(:build_statsd).with(logger).and_return(statsd)
 
       expect(described_class).to receive(:build_runtime_metrics_worker)
         .with(settings, logger, telemetry, statsd: statsd)
@@ -1750,7 +1750,7 @@ RSpec.describe Datadog::Core::Configuration::Components do
   end
 
   describe "::build_statsd" do
-    subject(:build_statsd) { described_class.build_statsd }
+    subject(:build_statsd) { described_class.build_statsd(logger) }
 
     let(:statsd) { instance_double(::Datadog::Statsd) }
     # This suite runs against dogstatsd-ruby 5.7.1 and, through the
@@ -1761,29 +1761,171 @@ RSpec.describe Datadog::Core::Configuration::Components do
       version = Datadog::Core::Metrics::Dogstatsd.installed_version
       Datadog::Core::Metrics::Dogstatsd.single_thread_supported?(version) ? {single_thread: true} : {}
     end
+    let(:dogstatsd_url) { nil }
+    let(:dogstatsd_socket) { nil }
+    let(:dogstatsd_port) { nil }
+    let(:agent_host) { nil }
+    let(:metric_agent_port) { nil }
 
-    it "builds a client for the agent endpoint" do
-      expect(Datadog::Statsd).to receive(:new)
-        .with(
-          Datadog::Core::Metrics::Dogstatsd.default_hostname,
-          Datadog::Core::Metrics::Dogstatsd.default_port,
-          **single_thread_options,
-        )
-        .and_return(statsd)
-
-      is_expected.to be statsd
+    around do |example|
+      ClimateControl.modify(
+        Datadog::Core::Configuration::Ext::Metrics::ENV_DOGSTATSD_URL => dogstatsd_url,
+        Datadog::Core::Configuration::Ext::Metrics::ENV_DOGSTATSD_SOCKET => dogstatsd_socket,
+        "DD_DOGSTATSD_PORT" => dogstatsd_port,
+        Datadog::Core::Configuration::Ext::Agent::ENV_DEFAULT_HOST => agent_host,
+        Datadog::Core::Configuration::Ext::Metrics::ENV_DEFAULT_PORT => metric_agent_port,
+      ) do
+        example.run
+      end
     end
 
-    context "with DD_AGENT_HOST and DD_METRIC_AGENT_PORT" do
-      with_env "DD_AGENT_HOST" => "dogstatsd.example", "DD_METRIC_AGENT_PORT" => "18125"
+    before do
+      allow(logger).to receive(:warn)
+      allow(Datadog::Statsd).to receive(:new).and_return(statsd)
+    end
 
-      it "builds the client for that endpoint" do
+    shared_examples "a UDP client" do |host, port|
+      it "returns a client that sends to #{host}:#{port}" do
+        expect(Datadog::Statsd).to receive(:new).with(host, port, **single_thread_options).and_return(statsd)
+
+        is_expected.to be statsd
+      end
+    end
+
+    shared_examples "a Unix domain socket client" do |socket_path|
+      it "returns a client that sends to the #{socket_path} socket" do
         expect(Datadog::Statsd).to receive(:new)
-          .with("dogstatsd.example", 18125, **single_thread_options)
+          .with(nil, nil, socket_path: socket_path, **single_thread_options)
           .and_return(statsd)
 
         is_expected.to be statsd
       end
+    end
+
+    context "without DogStatsD environment variables" do
+      it_behaves_like "a UDP client", "127.0.0.1", 8125
+    end
+
+    context "with DD_AGENT_HOST and DD_METRIC_AGENT_PORT" do
+      let(:agent_host) { "dogstatsd.example" }
+      let(:metric_agent_port) { "18125" }
+
+      it_behaves_like "a UDP client", "dogstatsd.example", 18125
+    end
+
+    context "when DD_DOGSTATSD_URL is a unix:// URL" do
+      let(:dogstatsd_url) { "unix:///var/run/datadog/dsd.socket" }
+
+      it_behaves_like "a Unix domain socket client", "/var/run/datadog/dsd.socket"
+
+      context "and DD_DOGSTATSD_SOCKET and DD_DOGSTATSD_PORT are also set" do
+        let(:dogstatsd_socket) { "/var/run/other/dsd.socket" }
+        let(:dogstatsd_port) { "9125" }
+
+        it_behaves_like "a Unix domain socket client", "/var/run/datadog/dsd.socket"
+      end
+
+      context "and DD_AGENT_HOST is also set" do
+        let(:agent_host) { "agent-host" }
+
+        it_behaves_like "a UDP client", "agent-host", 8125
+      end
+
+      context "and DD_METRIC_AGENT_PORT is also set" do
+        let(:metric_agent_port) { "9125" }
+
+        it_behaves_like "a UDP client", "127.0.0.1", 9125
+      end
+    end
+
+    context "when DD_DOGSTATSD_URL is a udp:// URL with a port" do
+      let(:dogstatsd_url) { "udp://dogstatsd-host:9125" }
+
+      it_behaves_like "a UDP client", "dogstatsd-host", 9125
+    end
+
+    context "when DD_DOGSTATSD_URL is a udp:// URL with port 65535" do
+      let(:dogstatsd_url) { "udp://dogstatsd-host:65535" }
+
+      it_behaves_like "a UDP client", "dogstatsd-host", 65_535
+    end
+
+    context "when DD_DOGSTATSD_URL is a udp:// URL without a port" do
+      let(:dogstatsd_url) { "udp://dogstatsd-host" }
+
+      it_behaves_like "a UDP client", "dogstatsd-host", 8125
+    end
+
+    {
+      "a URL with an unsupported scheme" => "http://dogstatsd-host:8125",
+      "a unix:// URL without a path" => "unix://",
+      "a udp:// URL without a host" => "udp://",
+      "a udp:// URL with a non-numeric port" => "udp://dogstatsd-host:port",
+      "a URL with an unsupported scheme and credentials" => "http://user:secret@dogstatsd-host:8125",
+      "a udp:// URL with port 0" => "udp://dogstatsd-host:0",
+      "a udp:// URL with a port above 65535" => "udp://dogstatsd-host:70000",
+      "a udp:// URL with a path" => "udp://dogstatsd-host:8125/metrics",
+      "a udp:// URL with a query" => "udp://dogstatsd-host:8125?key=value",
+      "a udp:// URL with a fragment" => "udp://dogstatsd-host:8125#fragment",
+      "a udp:// URL with user information" => "udp://user:secret@dogstatsd-host:8125",
+      "a udp:// URL with empty user information" => "udp://@dogstatsd-host:8125",
+      "a udp:// URL with an empty port" => "udp://dogstatsd-host:",
+    }.each do |url_description, url|
+      context "when DD_DOGSTATSD_URL is #{url_description}" do
+        let(:dogstatsd_url) { url }
+
+        it "logs a warning that names DD_DOGSTATSD_URL and omits its value" do
+          expect(logger).to receive(:warn).with(
+            "Ignoring invalid DD_DOGSTATSD_URL: expected udp://HOST[:PORT] or unix://PATH.",
+          )
+
+          build_statsd
+        end
+
+        it_behaves_like "a UDP client", "127.0.0.1", 8125
+
+        context "and DD_DOGSTATSD_SOCKET is set" do
+          let(:dogstatsd_socket) { "/var/run/datadog/dsd.socket" }
+
+          it_behaves_like "a Unix domain socket client", "/var/run/datadog/dsd.socket"
+        end
+      end
+    end
+
+    context "when DD_DOGSTATSD_URL is empty" do
+      let(:dogstatsd_url) { "" }
+
+      it "logs no warning" do
+        expect(logger).to_not receive(:warn)
+
+        build_statsd
+      end
+
+      it_behaves_like "a UDP client", "127.0.0.1", 8125
+
+      context "and DD_DOGSTATSD_SOCKET is set" do
+        let(:dogstatsd_socket) { "/var/run/datadog/dsd.socket" }
+
+        it_behaves_like "a Unix domain socket client", "/var/run/datadog/dsd.socket"
+      end
+    end
+
+    context "when DD_DOGSTATSD_SOCKET is set" do
+      let(:dogstatsd_socket) { "/var/run/datadog/dsd.socket" }
+
+      it_behaves_like "a Unix domain socket client", "/var/run/datadog/dsd.socket"
+
+      context "and DD_AGENT_HOST is also set" do
+        let(:agent_host) { "agent-host" }
+
+        it_behaves_like "a UDP client", "agent-host", 8125
+      end
+    end
+
+    context "when DD_DOGSTATSD_SOCKET is empty" do
+      let(:dogstatsd_socket) { "" }
+
+      it_behaves_like "a UDP client", "127.0.0.1", 8125
     end
 
     context "when the client constructor raises" do

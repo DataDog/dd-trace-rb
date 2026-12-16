@@ -4,9 +4,15 @@ module Datadog
       class Components
         PATCH_ONLY_ONCE: Core::Utils::OnlyOnce
 
+        DOGSTATSD_UDP_URL_PREFIX: "udp://"
+
+        DOGSTATSD_UNIX_URL_PREFIX: "unix://"
+
+        DOGSTATSD_UDP_PORTS: Range[Integer]
+
         def self.build_health_metrics: (Settings settings, Core::Logger logger, Core::Telemetry::Component telemetry, statsd: Datadog::Statsd?) -> Diagnostics::Health::Metrics
 
-        def self.build_statsd: () -> Datadog::Statsd?
+        def self.build_statsd: (Core::Logger logger) -> Datadog::Statsd?
 
         def self.enable_symbol_database?: (Settings settings, Datadog::DI::Component? dynamic_instrumentation) -> bool
 
@@ -29,6 +35,14 @@ module Datadog
         def self.after_fork_in_child: () -> void
 
         def self.before_fork_in_parent: () -> void
+
+        private def self.dogstatsd_env_client: (Hash[Symbol, bool] options, Core::Logger logger) -> Datadog::Statsd?
+
+        private def self.dogstatsd_url_client: (String dogstatsd_url, Hash[Symbol, bool] options, Core::Logger logger) -> Datadog::Statsd?
+
+        private def self.parse_udp_uri: (String udp_url) -> URI::Generic?
+
+        private def self.uds_statsd_client: (String socket_path, Hash[Symbol, bool] options) -> Datadog::Statsd
 
         attr_reader settings: Settings
 
