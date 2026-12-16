@@ -280,7 +280,7 @@ Datadog::RubyCoreSource.define_singleton_method(:with_cppflags) do |newflags, &b
   super("#{Shellwords.escape(newflags)} #{$CPPFLAGS}", &block)
 end
 
-Datadog::RubyCoreSource
+result = Datadog::RubyCoreSource
   .create_makefile_with_core(
     proc do
       headers_available =
@@ -290,17 +290,22 @@ Datadog::RubyCoreSource
         (RUBY_VERSION < "3" || have_header("ractor_core.h") && have_header("internal/class.h", "vm_core.h"))
 
       if headers_available
-        # Warn on unused parameters to functions. Use `DDTRACE_UNUSED` to mark things as known-to-not-be-used.
-        # This is added as late as possible because in some Rubies we support (e.g. 3.3), adding this flag before
-        # checking if internal VM headers are available causes those checks to fail because of this warning (and not
-        # because the headers are not available.)
-        append_cflags "-Wunused-parameter"
+        # Enable these warnings last so -Werror doesn't make the header checks fail on warnings
+        # in Ruby's private headers.
+        append_cflags "-Wunused-parameter" # Use `DDTRACE_UNUSED` to mark things as known-to-not-be-used.
+        append_cflags "-Wshadow"
       end
 
       headers_available
     end,
     EXTENSION_NAME,
   )
+
+if result == :no_matching_headers
+  skip_building_extension!(Datadog::Profiling::NativeExtensionHelpers::Supported::NO_MATCHING_HEADERS)
+elsif result != true
+  skip_building_extension!(Datadog::Profiling::NativeExtensionHelpers::Supported::FAILED_TO_CREATE_MAKEFILE)
+end
 
 # rubocop:enable Style/GlobalVars
 # rubocop:enable Style/StderrPuts

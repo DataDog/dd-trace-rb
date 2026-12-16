@@ -41,7 +41,7 @@ module Datadog
 
           attr_writer fork_policy: fork_policy
 
-          def join: (?Numeric? timeout) -> bool
+          def join: (?(Integer | Float)? timeout) -> bool
 
           def terminate: () -> bool
 

@@ -476,10 +476,9 @@
     ],
     "DD_EXPERIMENTAL_NATIVE_TRANSPORT_ENABLED": [
       {
-        "__comment": "Default is true on CRuby 4.0.0 and later",
-        "version": "A",
+        "version": "B",
         "type": "boolean",
-        "default": "false"
+        "default": "true"
       }
     ],
     "DD_EXPERIMENTAL_PROPAGATE_PROCESS_TAGS_ENABLED": [
@@ -801,6 +800,13 @@
         "version": "A",
         "type": "decimal",
         "default": "1.0"
+      }
+    ],
+    "DD_RUNTIME_METRICS_CLASS_COUNT_ENABLED": [
+      {
+        "version": "A",
+        "type": "boolean",
+        "default": "false"
       }
     ],
     "DD_RUNTIME_METRICS_ENABLED": [
