@@ -46,9 +46,7 @@ module Datadog
         private_constant :DOGSTATSD_UDP_URL_PREFIX, :DOGSTATSD_UNIX_URL_PREFIX, :DOGSTATSD_UDP_PORTS
 
         class << self
-          # Builds the health metrics client, which submits through the
-          # +health_metrics.statsd+ setting when it is set and through
-          # +statsd+ otherwise.
+          # Builds the health metrics client.
           #
           # @param settings [Configuration::Settings]
           # @param logger [Core::Logger]
@@ -65,11 +63,6 @@ module Datadog
           # Builds the DogStatsD client that the components share, or
           # returns nil when the installed dogstatsd-ruby is missing or
           # fails the {Core::Metrics::Dogstatsd.supported?} gate.
-          #
-          # The client sends to the endpoint that DD_DOGSTATSD_URL or
-          # DD_DOGSTATSD_SOCKET names when neither DD_AGENT_HOST nor
-          # DD_METRIC_AGENT_PORT is set, and to the agent host and port
-          # otherwise.
           #
           # @param logger [Core::Logger] receives the warning for an invalid DD_DOGSTATSD_URL
           # @return [Datadog::Statsd, nil]
@@ -126,9 +119,7 @@ module Datadog
             logger
           end
 
-          # Builds the runtime metrics client, which submits through the
-          # +runtime_metrics.statsd+ setting when it is set and through
-          # +statsd+ otherwise.
+          # Builds the runtime metrics client.
           #
           # @param settings [Configuration::Settings]
           # @param logger [Core::Logger]
@@ -145,8 +136,7 @@ module Datadog
             Core::Runtime::Metrics.new(logger: logger, telemetry: telemetry, **options)
           end
 
-          # Builds the runtime metrics worker around the client of
-          # {.build_runtime_metrics}.
+          # Builds the runtime metrics worker.
           #
           # @param settings [Configuration::Settings]
           # @param logger [Core::Logger]
@@ -460,9 +450,7 @@ module Datadog
           end
         end
 
-        # The DogStatsD clients that the components submit through: the
-        # client that {.build_statsd} built and the customer-supplied
-        # clients of runtime metrics and health metrics.
+        # Returns the DogStatsD clients that the components submit through.
         #
         # @return [Array<Datadog::Statsd>]
         def statsd_clients
