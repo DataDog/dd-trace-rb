@@ -366,7 +366,7 @@ module Datadog
           symbol_database&.shutdown!
 
           begin
-            @open_feature_activation.shutdown!
+            @open_feature_activation.shutdown!(replacement&.open_feature_activation)
           rescue => e
             # Feature Flags is optional and must never interrupt library shutdown.
             description = "Feature Flags delivery failed to shut down"
@@ -494,9 +494,11 @@ module Datadog
           profiling_settings_values != @profiler_settings_values
         end
 
-        private
+        protected
 
         attr_reader :open_feature_activation
+
+        private
 
         # Values of every profiling setting, including nested groups.
         def profiling_settings_values(settings_object = settings.profiling)
