@@ -77,8 +77,6 @@ module Datadog
             version = Core::Metrics::Dogstatsd.installed_version
             return unless Core::Metrics::Dogstatsd.supported?(version)
 
-            # dogstatsd-ruby is an optional dependency, loaded only when it
-            # is installed.
             require "datadog/statsd"
 
             options = Core::Metrics::Dogstatsd.single_thread_supported?(version) ? {single_thread: true} : {}
