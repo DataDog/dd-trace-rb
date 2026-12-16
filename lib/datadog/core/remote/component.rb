@@ -6,6 +6,7 @@ require_relative "client"
 require_relative "transport/http"
 require_relative "../remote"
 require_relative "negotiation"
+require_relative "../utils/truncation"
 
 module Datadog
   module Core
@@ -46,7 +47,7 @@ module Datadog
             rescue Client::SyncError => e
               # Transient errors due to network or agent. Logged the error but not via telemetry
               logger.error do
-                "remote worker client sync error: #{e.class}: #{e.message} location: #{Array(e.backtrace).first}. skipping sync"
+                "remote worker client sync error: #{Core::Utils::Truncation.describe_exception(e)} location: #{Array(e.backtrace).first}. skipping sync"
               end
             rescue => e
               # In case of unexpected errors, reset the negotiation object
@@ -56,7 +57,7 @@ module Datadog
 
               # Transient errors due to network or agent. Logged the error but not via telemetry
               logger.error do
-                "remote worker error: #{e.class}: #{e.message} location: #{Array(e.backtrace).first}. " \
+                "remote worker error: #{Core::Utils::Truncation.describe_exception(e)} location: #{Array(e.backtrace).first}. " \
                 "resetting client state"
               end
 

@@ -559,6 +559,29 @@ RSpec.describe Datadog::Tracing::Remote do
       end
     end
 
+    context "when one config has malformed JSON longer than 2003 characters" do
+      let(:bad) do
+        Datadog::Core::Remote::Configuration::Content.parse(
+          {
+            path: "datadog/1/APM_TRACING/bad/lib_config",
+            content: "{" + "x" * 5000,
+          },
+        )
+      end
+      let(:contents) { [bad] }
+
+      it "errors the content with the parse error truncated to its first and last 1000 characters" do
+        expect(Datadog.send(:components).telemetry).to receive(:report)
+          .with(kind_of(JSON::ParserError), description: "Failed to parse APM_TRACING remote config")
+
+        remote.merge_and_apply_configs(repository)
+
+        expect(bad.apply_state).to eq(3)
+        expect(bad.apply_error).to start_with("JSON::ParserError: ")
+        expect(bad.apply_error).not_to include("x" * 2001)
+      end
+    end
+
     context "when one config is valid JSON but not a JSON object" do
       let(:good) do
         build_content("good", {"service_target" => {"service" => "*", "env" => "*"},

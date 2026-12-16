@@ -193,6 +193,35 @@ RSpec.describe Datadog::DI::ProbeBuilder do
       end
     end
 
+    context "when an entry without a type is longer than 2003 characters" do
+      let(:rc_probe_spec) do
+        {"id" => "3ecfd456-2d7c-4359-a51f-d4cc44141ffe", "where" => {"typeName" => "x" * 5000}}
+      end
+
+      it "raises ArgumentError reporting the entry truncated to its first and last 1000 characters" do
+        expect { probe }.to raise_error(ArgumentError) do |error|
+          expect(error.message).to start_with("Malformed remote configuration entry for probe: KeyError: ")
+          expect(error.message).not_to include("x" * 2001)
+        end
+      end
+    end
+
+    context "when an entry with a malformed condition specification is longer than 2003 characters" do
+      let(:rc_probe_spec) do
+        {"id" => "3ecfd456-2d7c-4359-a51f-d4cc44141ffe",
+         "type" => "LOG_PROBE",
+         "when" => {"dsl" => "true"},
+         "where" => {"typeName" => "x" * 5000}}
+      end
+
+      it "raises ArgumentError reporting the entry truncated to its first and last 1000 characters" do
+        expect { probe }.to raise_error(ArgumentError) do |error|
+          expect(error.message).to start_with("Malformed condition specification for probe: ")
+          expect(error.message).not_to include("x" * 2001)
+        end
+      end
+    end
+
     context "empty input" do
       let(:rc_probe_spec) { {} }
 

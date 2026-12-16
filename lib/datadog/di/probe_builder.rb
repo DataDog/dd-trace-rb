@@ -7,6 +7,7 @@ require_relative "capture_expression"
 require_relative "capture_limits"
 require_relative "el"
 require_relative "../core/remote/configuration/error"
+require_relative "../core/utils/truncation"
 
 module Datadog
   module DI
@@ -50,7 +51,7 @@ module Datadog
         type_symbol = PROBE_TYPES[type] or raise ArgumentError, "Unrecognized probe type: #{type}"
         cond = if cond_spec = config["when"]
           unless cond_spec["dsl"] && cond_spec["json"]
-            raise ArgumentError, "Malformed condition specification for probe: #{config}"
+            raise ArgumentError, "Malformed condition specification for probe: #{Core::Utils::Truncation.truncate_error_value(config.to_s)}"
           end
           compiled, regexps = EL::Compiler.new.compile(cond_spec["json"])
           EL::Expression.new(cond_spec["dsl"], compiled, regexps: regexps)
@@ -86,7 +87,7 @@ module Datadog
           condition: cond,
         )
       rescue KeyError => exc
-        raise ArgumentError, "Malformed remote configuration entry for probe: #{exc.class}: #{exc.message}: #{config}"
+        raise ArgumentError, "Malformed remote configuration entry for probe: #{Core::Utils::Truncation.describe_exception(exc)}: #{Core::Utils::Truncation.truncate_error_value(config.to_s)}"
       end
 
       # Returns the id of a probe specification in remote configuration

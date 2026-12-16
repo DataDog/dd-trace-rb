@@ -2,6 +2,7 @@
 
 require_relative "../core/remote/dispatcher"
 require_relative "evaluator_capabilities"
+require_relative "../core/utils/truncation"
 
 module Datadog
   module OpenFeature
@@ -52,7 +53,7 @@ module Datadog
                   component.reconfigure!(read_content(content))
                   content.applied
                 rescue EvaluationEngine::ReconfigurationError => e
-                  content.errored("Error applying OpenFeature configuration: #{e.class}: #{e.message}")
+                  content.errored("Error applying OpenFeature configuration: #{Core::Utils::Truncation.describe_exception(e)}")
                 end
               when :delete
                 # NOTE: For now, we treat deletion as clearing the configuration

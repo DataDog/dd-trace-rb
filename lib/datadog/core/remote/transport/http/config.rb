@@ -161,7 +161,7 @@ module Datadog
               # When value decoding fails
               class DecodeError < ConfigError
                 def initialize(key, value)
-                  message = "could not decode key #{key.inspect}: #{value.inspect}"
+                  message = "could not decode key #{key.inspect}: #{Core::Utils::Truncation.truncate_error_value(value.inspect)}"
 
                   super(message)
                 end
@@ -170,7 +170,7 @@ module Datadog
               # When value parsing fails
               class ParseError < ConfigError
                 def initialize(key, value)
-                  message = "could not parse key #{key.inspect}: #{value.inspect}"
+                  message = "could not parse key #{key.inspect}: #{Core::Utils::Truncation.truncate_error_value(value.inspect)}"
 
                   super(message)
                 end

@@ -3,6 +3,7 @@
 require_relative "../core/ddsketch"
 require_relative "../core/remote/dispatcher"
 require_relative "../core/remote/configuration/error"
+require_relative "../core/utils/truncation"
 require_relative "configuration/dynamic"
 
 module Datadog
@@ -86,12 +87,12 @@ module Datadog
               end
               parsed << [content, config]
             rescue => e
-              Datadog.logger.debug { "APM_TRACING RC: skipping unparseable config: #{e.class}: #{e.message}" }
+              Datadog.logger.debug { "APM_TRACING RC: skipping unparseable config: #{Core::Utils::Truncation.describe_exception(e)}" }
               Datadog.send(:components, allow_initialization: false)&.telemetry&.report(
                 e,
                 description: "Failed to parse APM_TRACING remote config",
               )
-              content.errored("#{e.class}: #{e.message}: #{Array(e.backtrace).join("\n")}")
+              content.errored(Core::Utils::Truncation.describe_exception_with_backtrace(e))
               unparseable_contents << content
             end
           end
@@ -138,13 +139,13 @@ module Datadog
           parsed.each { |content, _config| content.applied }
           nil
         rescue => e
-          Datadog.logger.debug { "APM_TRACING RC: failed to apply configs: #{e.class}: #{e.message}" }
+          Datadog.logger.debug { "APM_TRACING RC: failed to apply configs: #{Core::Utils::Truncation.describe_exception(e)}" }
           Datadog.send(:components, allow_initialization: false)&.telemetry&.report(
             e,
             description: "Failed to apply APM_TRACING remote configs",
           )
           parsed&.each do |content, _config|
-            content.errored("#{e.class}: #{e.message}: #{Array(e.backtrace).join("\n")}")
+            content.errored(Core::Utils::Truncation.describe_exception_with_backtrace(e))
           end
           nil
         end

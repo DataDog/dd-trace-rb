@@ -100,7 +100,7 @@ module Datadog
                 rescue JSON::ParserError, Core::Remote::Configuration::Error => e
                   # Raising here would abort the remaining changes in this
                   # batch and the reconfiguration below.
-                  error_message = "#{e.class}: #{Core::Utils::Truncation.truncate_in_middle(e.message, 1000, 1000)}"
+                  error_message = Core::Utils::Truncation.describe_exception(e)
                   Datadog.logger.debug { "AppSec: skipping unparseable remote configuration at #{change.path}: #{error_message}" }
                   telemetry.report(e, description: "AppSec: Failed to parse remote configuration")
                   content.errored(error_message)
