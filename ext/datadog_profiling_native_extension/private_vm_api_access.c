@@ -338,10 +338,13 @@ static VALUE self_test_thread_struct_in_thread(DDTRACE_UNUSED void *unused) {
   VALUE thread = rb_thread_current();
   rb_thread_t *thread_struct = thread_struct_from_object(thread);
 
-  // Without a root fiber, Ruby includes the VM stack in the thread's reported size. Setting `th->root_fiber` makes
-  // Ruby account for the stack under that fiber instead, leaving it out of thread size.
-  // Ruby < 4.1 sets it in rb_fiber_current() (via root_fiber_alloc()). https://github.com/ruby/ruby/commit/eaa83e505f
-  // removed root_fiber_alloc(), so now only a fiber switch sets it, hence resuming a fiber that does nothing.
+  // Check the size of the rb_thread_t struct first, when possible, to avoid out-of-bounds field reads if the runtime
+  // rb_thread_t is smaller than we expect. For a new thread with `th->root_fiber` set + no thread-local keys,
+  // we expect the reported size to be exactly the same as `rb_thread_t`.
+
+  // Ruby's thread_memsize() includes the VM stack if `th->root_fiber` is NULL, and we want to avoid that to compare the sizes.
+  // On Ruby < 4.1, rb_fiber_current() is enough as it sets `th->root_fiber` to the root Fiber.
+  // Since 4.1 (https://github.com/ruby/ruby/commit/eaa83e505f) only a fiber switch sets that field, so we resume a new fiber to set the field.
   #ifdef ROOT_FIBER_REQUIRES_SWITCH
     VALUE noop_fiber = rb_fiber_new(noop_fiber_body, Qnil);
     rb_fiber_resume(noop_fiber, 0, NULL);
@@ -349,9 +352,6 @@ static VALUE self_test_thread_struct_in_thread(DDTRACE_UNUSED void *unused) {
   #endif
   VALUE fiber = rb_fiber_current();
 
-  // Check size first, when possible, to avoid out-of-bounds field reads if Ruby's structure is smaller than we expect.
-  // For a new thread with a root fiber + no thread-local keys, we expect the reported size to be exactly the
-  // same as `rb_thread_t`
   if (RARRAY_LEN(rb_funcall(thread, rb_intern("keys"), 0)) == 0) {
     size_t actual_size = private_vm_api_global.thread_data_type->function.dsize(thread_struct);
     if (actual_size != sizeof(rb_thread_t)) {
