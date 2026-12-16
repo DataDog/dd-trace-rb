@@ -76,6 +76,10 @@
 #define THREAD_INVOKE_LOCATION_LIMIT_CHARS 512
 #define MISSING_TRACER_CONTEXT_KEY 0
 
+// Every sample has thread id and thread name. Traced samples also have local root span id and span id, allocation
+// samples ruby vm type and allocation class, and cpu/wall-time samples state.
+#define SAMPLE_MAX_LABELS 7
+
 // Used as markers in the code
 #define OTEL_CURRENT_SPAN_KEY_NOT_EXTRACTED INT2FIX(1)
 #define OTEL_CURRENT_SPAN_KEY_EXTRACTION_NEEDED INT2FIX(2)
@@ -1082,15 +1086,7 @@ static void trigger_sample_for_thread(
   ddog_CharSlice *class_name,
   bool is_gvl_waiting_state
 ) {
-  enum {
-    max_label_count =
-      1 + // thread id
-      1 + // thread name
-      2 + // ruby vm type and allocation class
-      1 + // state (only set for cpu/wall-time samples)
-      2   // local root span id and span id
-  };
-  ddog_prof_Label labels[max_label_count];
+  ddog_prof_Label labels[SAMPLE_MAX_LABELS];
   size_t label_pos = 0;
 
   labels[label_pos++] = (ddog_prof_Label) {
@@ -1170,12 +1166,12 @@ static void trigger_sample_for_thread(
     };
   }
 
-  // The number of times `label_pos++` shows up in this function needs to match `max_label_count`. To avoid "oops I
-  // forgot to update max_label_count" in the future, we've also added this validation.
+  // The number of times `label_pos++` shows up in this function needs to match `SAMPLE_MAX_LABELS`. To avoid "oops I
+  // forgot to update SAMPLE_MAX_LABELS" in the future, we've also added this validation.
   // @ivoanjo: I wonder if C compilers are smart enough to statically prove this check never triggers unless someone
   // changes the code erroneously and remove it entirely?
-  if (label_pos > max_label_count) {
-    raise_error(rb_eRuntimeError, "BUG: Unexpected label_pos (%zu) > max_label_count (%zu)", label_pos, (size_t) max_label_count);
+  if (label_pos > SAMPLE_MAX_LABELS) {
+    raise_error(rb_eRuntimeError, "BUG: Unexpected label_pos (%zu) > SAMPLE_MAX_LABELS (%d)", label_pos, SAMPLE_MAX_LABELS);
   }
 
   ddog_prof_Slice_Label slice_labels = {.ptr = labels, .len = label_pos};
