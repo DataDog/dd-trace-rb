@@ -288,6 +288,7 @@ RSpec.describe Datadog::DI::ProbeNotifierWorker do
           expect(thread).to receive(:join).with(0.5).ordered.and_return(nil)
           expect(thread).to receive(:kill).ordered.and_call_original
           expect(thread).to receive(:join).with(0.5).ordered.and_call_original
+          expect_lazy_log(logger, :debug, /did not stop within/)
 
           worker.stop(0.5)
 
