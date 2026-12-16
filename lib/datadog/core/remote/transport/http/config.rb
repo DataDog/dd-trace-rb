@@ -27,7 +27,7 @@ module Datadog
                 begin
                   payload = JSON.parse(http_response.payload, symbolize_names: true)
                 rescue JSON::ParserError => e
-                  raise ParseError.new(:roots, e)
+                  raise ParseError.new(:payload, e)
                 end
 
                 raise TypeError.new(payload, field: "payload", expected_type: Hash) unless payload.is_a?(Hash)

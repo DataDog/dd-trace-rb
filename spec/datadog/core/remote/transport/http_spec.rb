@@ -235,7 +235,7 @@ RSpec.describe Datadog::Core::Remote::Transport::HTTP do
 
         it "reports the parse error in the internal error response truncated to its first and last 1000 characters" do
           expect(response).to have_attributes(internal_error?: true)
-          expect(response.to_s).to include("could not parse key :roots: #<JSON::ParserError")
+          expect(response.to_s).to include("could not parse key :payload: #<JSON::ParserError")
           expect(response.to_s).not_to include("x" * 2001)
         end
       end
