@@ -3,6 +3,7 @@ require "datadog/di/spec_helper"
 require "datadog/profiling/spec_helper"
 
 require "logger"
+require "weakref"
 
 require "datadog/core/configuration/components"
 require "datadog/core/diagnostics/environment_logger"
@@ -479,6 +480,7 @@ RSpec.describe Datadog::Core::Configuration::Components do
           {enabled: settings.runtime_metrics.enabled,
            services: [settings.service],
            experimental_runtime_id_enabled: settings.runtime_metrics.experimental_runtime_id_enabled,
+           class_count_enabled: settings.runtime_metrics.class_count_enabled,
            experimental_propagate_process_tags_enabled: settings.experimental_propagate_process_tags_enabled}
         end
         let(:options) { {} }
@@ -549,6 +551,20 @@ RSpec.describe Datadog::Core::Configuration::Components do
 
         it_behaves_like "new runtime metrics" do
           let(:options) { {experimental_runtime_id_enabled: experimental_runtime_id_enabled} }
+        end
+      end
+
+      context "with :class_count_enabled" do
+        let(:class_count_enabled) { double("class_count_enabled") }
+
+        before do
+          allow(settings.runtime_metrics)
+            .to receive(:class_count_enabled)
+            .and_return(class_count_enabled)
+        end
+
+        it_behaves_like "new runtime metrics" do
+          let(:options) { {class_count_enabled: class_count_enabled} }
         end
       end
     end
@@ -1481,6 +1497,7 @@ RSpec.describe Datadog::Core::Configuration::Components do
     context "given a replacement" do
       shared_context "replacement" do
         let(:replacement) { instance_double(described_class) }
+        let(:replacement_open_feature_activation) { nil }
         let(:tracer) { instance_double(Datadog::Tracing::Tracer) }
         let(:profiler) { Datadog::Profiling.supported? ? instance_double(Datadog::Profiling::Profiler) : nil }
         let(:remote) { instance_double(Datadog::Core::Remote::Component) }
@@ -1500,13 +1517,20 @@ RSpec.describe Datadog::Core::Configuration::Components do
           allow(replacement).to receive(:runtime_metrics).and_return(runtime_metrics_worker)
           allow(replacement).to receive(:health_metrics).and_return(health_metrics)
           allow(replacement).to receive(:telemetry).and_return(telemetry)
+          allow(replacement).to receive(:open_feature_activation).and_return(replacement_open_feature_activation)
+          # A double is not a Components instance, so Ruby rejects the protected call on it.
+          replacement.singleton_class.send(:public, :open_feature_activation)
         end
       end
 
       context "when no components are reused" do
         include_context "replacement"
 
+        let(:replacement_open_feature_activation) { instance_double(Datadog::OpenFeature::Activation) }
+
         it "shuts down all components" do
+          expect(components.send(:open_feature_activation)).to receive(:shutdown!)
+            .with(replacement_open_feature_activation)
           expect(components.tracer).to receive(:shutdown!)
           expect(components.profiler).to receive(:shutdown!) unless components.profiler.nil?
           expect(components.appsec).to receive(:shutdown!) unless components.appsec.nil?
@@ -1608,6 +1632,18 @@ RSpec.describe Datadog::Core::Configuration::Components do
     before do
       skip "Fork not supported" unless Process.respond_to?(:fork)
       skip "Process.spawn not supported" unless Process.respond_to?(:spawn)
+    end
+
+    it "does not leak the first components via the AtForkMonkeyPatch" do
+      expect_in_fork do
+        first = Thread.new { WeakRef.new(described_class.new(settings)) }.value
+        # We've seen some flakiness with GC clearing things, so this is a tiny preemptive avoid-flakiness attempt
+        10.times do
+          GC.start
+          break unless first.weakref_alive?
+        end
+        expect(first).to_not be_weakref_alive
+      end
     end
 
     it "applies AtForkMonkeyPatch and SpawnMonkeyPatch when Components is initialized" do

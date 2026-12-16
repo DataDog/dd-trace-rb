@@ -1,0 +1,6 @@
+{
+  "type": "Fixed",
+  "product": "Open Feature",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6400",
+  "message": "Fix missing split serial IDs for flag evaluations that do not generate exposures when span enrichment is enabled."
+}

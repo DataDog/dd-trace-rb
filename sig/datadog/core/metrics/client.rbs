@@ -60,6 +60,20 @@ module Datadog
 
         private
 
+        DOGSTATSD_UDP_URL_PREFIX: "udp://"
+
+        DOGSTATSD_UNIX_URL_PREFIX: "unix://"
+
+        DOGSTATSD_UDP_PORTS: Range[Integer]
+
+        def dogstatsd_env_client: (Hash[Symbol, bool] options) -> Datadog::Statsd?
+
+        def dogstatsd_url_client: (String dogstatsd_url, Hash[Symbol, bool] options) -> Datadog::Statsd?
+
+        def parse_udp_uri: (String udp_url) -> URI::Generic?
+
+        def uds_statsd_client: (String socket_path, Hash[Symbol, bool] options) -> Datadog::Statsd
+
         def dogstatsd_version: () -> Gem::Version?
 
         IGNORED_STATSD_ONLY_ONCE: untyped
