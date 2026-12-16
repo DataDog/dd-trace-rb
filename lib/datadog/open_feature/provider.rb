@@ -153,9 +153,29 @@ module Datadog
 
           @waiting_component = component
         end
+        # A replacement component keeps this deadline, so Datadog.configure does not extend or shorten initialization.
+        initialization_deadline = component.initialization_deadline
         # Shutdown publishes this flag through the component lock; taking our mutex here would invert lock order.
-        wait_result = component.wait_for_configuration { @shutdown }
+        wait_result = component.wait_for_configuration(initialization_deadline) { @shutdown }
         cancel_initialization_if_shutdown!
+        # Datadog.configure replaces the component tree, so keep waiting on the replacement.
+        while wait_result == Component::CONFIGURATION_SHUTDOWN
+          replacement = reactivate_until(initialization_deadline)
+          if replacement == Component::CONFIGURATION_TIMEOUT
+            wait_result = Component::CONFIGURATION_TIMEOUT
+            break
+          end
+          break unless replacement && !replacement.equal?(component)
+
+          component = replacement #: Component
+          @initialization_mutex.synchronize do
+            raise INITIALIZATION_CANCELLED_MESSAGE if @shutdown
+
+            @waiting_component = component
+          end
+          wait_result = component.wait_for_configuration(initialization_deadline) { @shutdown }
+          cancel_initialization_if_shutdown!
+        end
 
         case wait_result
         when Component::CONFIGURATION_READY
@@ -300,6 +320,29 @@ module Datadog
         configuration_changed(Component::CONFIGURATION_READY) if component&.configuration_received?
       end
 
+      # Datadog.configure holds its lock while the replacement starts, so a stalled startup must not hold
+      # initialization past its deadline. A lookup that times out finishes on its own once the lock is released.
+      def reactivate_until(deadline)
+        remaining = deadline - Core::Utils::Time.get_time
+        return Component::CONFIGURATION_TIMEOUT unless remaining.positive?
+
+        lookup = Thread.new do
+          OpenFeature.reactivate_provider(self)
+        # A lookup that fails after the timeout has no caller, and Thread.abort_on_exception would re-raise its
+        # error in the main thread.
+        rescue => e
+          e
+        end
+        lookup.name = "Datadog::OpenFeature::Provider#reactivate_until"
+        lookup.report_on_exception = false
+        return Component::CONFIGURATION_TIMEOUT unless lookup.join(remaining)
+
+        result = lookup.value
+        raise result if result.is_a?(StandardError)
+
+        result
+      end
+
       def fail_initialization(component, message)
         prepare_initialization_failure(component)
         cancel_initialization_if_shutdown!
@@ -397,7 +440,7 @@ module Datadog
             end
           end
         end
-        emit_state_event(::OpenFeature::SDK::ProviderEvent::PROVIDER_READY) if emit_ready
+        emit_claimed_ready if emit_ready
       end
 
       def provider_ready(_details)
@@ -423,6 +466,7 @@ module Datadog
       end
 
       def configuration_changed(event)
+        ready_claimed = false
         event_type = @initialization_mutex.synchronize do
           if @shutdown
             nil
@@ -445,11 +489,11 @@ module Datadog
             elsif @initialization_failed
               if @provider_error_observed && !@ready_dispatch_claimed
                 @ready_dispatch_claimed = true
-                ::OpenFeature::SDK::ProviderEvent::PROVIDER_READY
+                ready_claimed = true
               else
                 @ready_pending = true
-                nil
               end
+              nil
             end
           elsif event == Component::CONFIGURATION_CHANGED && !@initializing
             ::OpenFeature::SDK::ProviderEvent::PROVIDER_CONFIGURATION_CHANGED
@@ -465,7 +509,28 @@ module Datadog
           end
         end
 
-        emit_state_event(event_type) if event_type
+        if ready_claimed
+          emit_claimed_ready
+        elsif event_type
+          emit_state_event(event_type)
+        end
+      end
+
+      # Datadog.configure can kill the poller before the SDK records READY, so the claim is released for the
+      # replacement's READY. A delivered READY keeps it, even after its handlers moved the provider to STALE.
+      def emit_claimed_ready
+        dispatched = false
+        begin
+          emit_state_event(::OpenFeature::SDK::ProviderEvent::PROVIDER_READY)
+          dispatched = true
+        ensure
+          if !dispatched && @configuration&.send(:provider_state, self) == ::OpenFeature::SDK::ProviderState::ERROR
+            @initialization_mutex.synchronize do
+              @ready_dispatch_claimed = false
+              @ready_pending = true
+            end
+          end
+        end
       end
 
       def emit_state_event(event_type)
