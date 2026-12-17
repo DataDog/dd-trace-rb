@@ -69,7 +69,7 @@ module Datadog
               active_span.set_tag("_dd.appsec.user.collection_mode", "sdk")
 
               ::Datadog::AppSec::Instrumentation.gateway.push(
-                "identity.sdk_set_user",
+                "identity.authenticated_request",
                 {framework: "sdk", user_id: id, user_login: others[:login], session_id: session_id},
               )
             end
