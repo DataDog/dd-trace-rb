@@ -7,7 +7,7 @@
 
 #ifndef HAVE_DDOG_HTTP_CLIENT_NEW
 
-// libdatadog in use does not ship the native HTTP client: the Ruby class is simply not defined.
+// libdatadog lacks the native HTTP client: the Ruby class is not defined.
 void http_client_init(DDTRACE_UNUSED VALUE core_module) { }
 
 #else
@@ -15,18 +15,12 @@ void http_client_init(DDTRACE_UNUSED VALUE core_module) { }
 #include <datadog/http-client.h>
 #include <datadog/shared-runtime.h>
 
-// Native HTTP client used by `Datadog::Core::Transport::HTTP::Adapters::Native`.
-
 typedef struct {
   ddog_HttpClient *client;
 } http_client_t;
 
-// One tokio runtime shared by every native HTTP client in the process. Created lazily by the first
-// client, under the GVL, and kept until the process exits: each client holds its own reference to it, so
-// it is never freed here.
-//
-// Unlike the trace exporter, which has a single instance and so owns its runtime, this one must be paused
-// and restarted around forks by the process-wide hooks below, not by each client.
+// One tokio runtime shared by all clients, created lazily under the GVL and never freed (each client holds its own
+// reference). Unlike the trace exporter's, it is paused around forks by the process-wide hooks below, not by each client.
 static const ddog_ForkSafeRuntime *shared_runtime = NULL;
 
 static void check_shared_runtime_error(const char *context, ddog_SharedRuntimeFFIError *err);
@@ -80,7 +74,7 @@ static VALUE error_code_symbol(ddog_HttpClientErrorCode code) {
   return ID2SYM(rb_intern_const("unknown"));
 }
 
-// Copies the message into `buffer` and frees the error, so it can then be used in a call that raises.
+// Frees `error` after copying its message, so it can be used in a call that raises.
 static ddog_HttpClientErrorCode copy_error_and_free(ddog_HttpClientError *error, char *buffer, size_t capacity) {
   ddog_HttpClientErrorCode code = error->code;
   snprintf(buffer, capacity, "%s", error->message != NULL ? error->message : "(unknown error)");
@@ -108,10 +102,6 @@ static VALUE hash_get(VALUE hash, const char *key) {
   return rb_hash_aref(hash, ID2SYM(rb_intern(key)));
 }
 
-// ========================================================================
-// Client#_native_new
-// ========================================================================
-
 static VALUE _native_new(DDTRACE_UNUSED VALUE _klass, VALUE config) {
   ENFORCE_TYPE(config, T_HASH);
 
@@ -126,8 +116,7 @@ static VALUE _native_new(DDTRACE_UNUSED VALUE _klass, VALUE config) {
   long timeout = FIX2LONG(timeout_ms);
   if (timeout <= 0) raise_error(rb_eArgError, "timeout_ms must be greater than zero");
 
-  // Everything that can raise has been done; from here on, the wrapper owns the native resources
-  // (the zeroed wrapper is safe to free at any point).
+  // From here the wrapper owns the native resources; a zeroed one is safe to free.
   http_client_t *wrapper;
   VALUE self = TypedData_Make_Struct(http_client_class, http_client_t, &http_client_typed_data, wrapper);
 
@@ -139,7 +128,7 @@ static VALUE _native_new(DDTRACE_UNUSED VALUE _klass, VALUE config) {
     .base_url = char_slice_from_ruby_string(base_url),
     .timeout_ms = (uint64_t) timeout,
     .unix_socket_path = NIL_P(unix_socket_path) ? DDOG_CHARSLICE_C("") : char_slice_from_ruby_string(unix_socket_path),
-    // Agent traffic is a handful of requests every few seconds: see `HttpClientBuilder::periodic`.
+    // Agent traffic is a few requests every few seconds (see `HttpClientBuilder::periodic`).
     .periodic = true,
   };
 
@@ -154,10 +143,6 @@ static VALUE _native_new(DDTRACE_UNUSED VALUE _klass, VALUE config) {
 
   return self;
 }
-
-// ========================================================================
-// Client#_native_send
-// ========================================================================
 
 typedef struct {
   const ddog_HttpClient *client;
@@ -175,11 +160,9 @@ static void *send_without_gvl(void *data) {
   return NULL;
 }
 
-// Called by Ruby (from another thread) while we're blocked in `send_without_gvl`, e.g. on `Thread#kill` or
-// `Timeout`. Cancelling makes the native send return promptly with the `cancelled` error.
-//
-// Ruby clears the unblock function under the same lock it's called with before `rb_thread_call_without_gvl2`
-// returns, so the token is still alive here.
+// Called from another thread on `Thread#kill` or `Timeout`: cancels the send, which returns the `cancelled` error.
+// The token is still alive because Ruby clears the unblock function, under the same lock, before
+// `rb_thread_call_without_gvl2` returns.
 static void interrupt_send(void *cancel_token) {
   (void) ddog_http_cancel_token_cancel((const ddog_HttpCancellationToken *) cancel_token);
 }
@@ -189,7 +172,7 @@ static VALUE process_pending_interruptions(DDTRACE_UNUSED VALUE _) {
   return Qnil;
 }
 
-// Checks for a pending Ruby exception without raising it, so we can clean up first.
+// Checks for a pending exception without raising it, so we can clean up first.
 __attribute__((warn_unused_result))
 static int check_if_pending_exception(void) {
   int pending_exception;
@@ -212,14 +195,23 @@ static ddog_HttpMethod method_from_verb(VALUE verb) {
   raise_error(rb_eArgError, "Unknown HTTP verb: %+"PRIsVALUE, verb);
 }
 
-// The request borrows its bytes while the GVL is released, and in that time other Ruby threads can mutate the
-// original strings, or the GC can move them (short strings live inside the object slot, which compaction may
-// relocate). So nothing points into Ruby strings: the whole request (the header and part arrays, and the bytes
-// of every string) is copied into one temporary buffer owned by Ruby (`rb_alloc_tmp_buffer`; it is freed by the
-// GC if an exception interrupts us, and by `release_prepared_request` otherwise).
+// While the GVL is released, other threads can mutate the original strings, and compaction can move short (embedded)
+// ones and memory-protect their heap pages, which makes reading them without the GVL crash (Ruby Bug #20169). So
+// nothing points into those: short strings and the header and part arrays are copied into one Ruby temporary buffer
+// (malloc memory).
+//
+// Long strings, which are never embedded, are borrowed through a private duplicate that only we reference. It shares
+// the buffer (copy-on-write) and keeps it alive. It must not be the caller's own object: if that is frozen, another
+// thread can deduplicate it (`-str`), which detaches it from its shared buffer and lets the buffer be freed.
+//
+// `release_prepared_request` frees the temporary buffer (the GC does, if an exception interrupts us). The borrowed
+// strings are only kept reachable until then, and are left to the GC.
+#define BORROW_THRESHOLD 4096 // Well above the largest embedded string (about 640 bytes)
+
 typedef struct {
   ddog_HttpRequest request;
   VALUE buffer;
+  VALUE borrowed;
 } prepared_request;
 
 static size_t string_length(VALUE string) {
@@ -227,8 +219,18 @@ static size_t string_length(VALUE string) {
   return (size_t) RSTRING_LEN(string);
 }
 
-static size_t optional_string_length(VALUE string) {
-  return NIL_P(string) ? 0 : string_length(string);
+static bool is_borrowed(VALUE string) {
+  return RSTRING_LEN(string) >= BORROW_THRESHOLD;
+}
+
+// Bytes of the temporary buffer that `string` needs.
+static size_t copied_size(VALUE string) {
+  size_t length = string_length(string);
+  return is_borrowed(string) ? 0 : length;
+}
+
+static size_t optional_copied_size(VALUE string) {
+  return NIL_P(string) ? 0 : copied_size(string);
 }
 
 static size_t checked_add(size_t a, size_t b) {
@@ -236,32 +238,41 @@ static size_t checked_add(size_t a, size_t b) {
   return a + b;
 }
 
-// Copies the bytes of `string` at `*cursor` and returns where they are. Strings are measured before copying and
-// no Ruby code runs in between, so running out of room means a broken invariant.
-static const char *copy_string(char **cursor, const char *end, VALUE string) {
-  size_t length = (size_t) RSTRING_LEN(string);
-  if ((size_t) (end - *cursor) < length) raise_error(rb_eRuntimeError, "The request changed while it was being prepared");
+// Returns bytes that stay valid and unchanged until `release_prepared_request`: copied at `*cursor`, or borrowed.
+// Strings were measured before copying and no Ruby code runs in between, so running out of room is a broken invariant.
+static const char *stable_bytes(prepared_request *prepared, char **cursor, const char *end, VALUE string, size_t *length) {
+  if (is_borrowed(string)) {
+    VALUE duplicate = rb_str_dup(string);
+    rb_ary_push(prepared->borrowed, duplicate);
+    *length = (size_t) RSTRING_LEN(duplicate);
+    return RSTRING_PTR(duplicate);
+  }
+
+  *length = (size_t) RSTRING_LEN(string);
+  if ((size_t) (end - *cursor) < *length) raise_error(rb_eRuntimeError, "The request changed while it was being prepared");
   char *destination = *cursor;
-  if (length > 0) memcpy(destination, RSTRING_PTR(string), length);
-  *cursor += length;
+  if (*length > 0) memcpy(destination, RSTRING_PTR(string), *length);
+  *cursor += *length;
   return destination;
 }
 
-static ddog_CharSlice copy_text(char **cursor, const char *end, VALUE string) {
-  const char *ptr = copy_string(cursor, end, string);
-  return (ddog_CharSlice) {.ptr = ptr, .len = (uintptr_t) RSTRING_LEN(string)};
+static ddog_CharSlice stable_text(prepared_request *prepared, char **cursor, const char *end, VALUE string) {
+  size_t length;
+  const char *ptr = stable_bytes(prepared, cursor, end, string, &length);
+  return (ddog_CharSlice) {.ptr = ptr, .len = (uintptr_t) length};
 }
 
-static ddog_CharSlice copy_optional_text(char **cursor, const char *end, VALUE string) {
-  return NIL_P(string) ? DDOG_CHARSLICE_C("") : copy_text(cursor, end, string);
+static ddog_CharSlice stable_optional_text(prepared_request *prepared, char **cursor, const char *end, VALUE string) {
+  return NIL_P(string) ? DDOG_CHARSLICE_C("") : stable_text(prepared, cursor, end, string);
 }
 
-static ddog_ByteSlice copy_bytes(char **cursor, const char *end, VALUE string) {
-  const char *ptr = copy_string(cursor, end, string);
-  return (ddog_ByteSlice) {.ptr = (const uint8_t *) ptr, .len = (uintptr_t) RSTRING_LEN(string)};
+static ddog_ByteSlice stable_data(prepared_request *prepared, char **cursor, const char *end, VALUE string) {
+  size_t length;
+  const char *ptr = stable_bytes(prepared, cursor, end, string, &length);
+  return (ddog_ByteSlice) {.ptr = (const uint8_t *) ptr, .len = (uintptr_t) length};
 }
 
-// Fills `prepared` from the Ruby request hash. It can raise at any point: the buffer is then reclaimed by the GC.
+// Can raise at any point: the GC then reclaims the buffer and the borrowed strings.
 static void prepare_request(VALUE request, prepared_request *prepared) {
   ENFORCE_TYPE(request, T_HASH);
 
@@ -282,30 +293,30 @@ static void prepare_request(VALUE request, prepared_request *prepared) {
   }
 
   prepared->buffer = 0;
+  prepared->borrowed = rb_ary_new();
   prepared->request = (ddog_HttpRequest) {.method = method_from_verb(verb)};
 
-  // First pass: validate everything and measure how many bytes of strings we need.
-  size_t strings_size = string_length(path);
-  strings_size = checked_add(strings_size, optional_string_length(body));
+  size_t strings_size = copied_size(path);
+  strings_size = checked_add(strings_size, optional_copied_size(body));
 
   for (long i = 0; i < headers_count; i++) {
     VALUE pair = rb_ary_entry(headers, i);
     ENFORCE_TYPE(pair, T_ARRAY);
     if (RARRAY_LEN(pair) != 2) raise_error(rb_eArgError, "Each header must be a [name, value] pair");
-    strings_size = checked_add(strings_size, string_length(rb_ary_entry(pair, 0)));
-    strings_size = checked_add(strings_size, string_length(rb_ary_entry(pair, 1)));
+    strings_size = checked_add(strings_size, copied_size(rb_ary_entry(pair, 0)));
+    strings_size = checked_add(strings_size, copied_size(rb_ary_entry(pair, 1)));
   }
 
   for (long i = 0; i < parts_count; i++) {
     VALUE part = rb_ary_entry(multipart, i);
     ENFORCE_TYPE(part, T_HASH);
-    strings_size = checked_add(strings_size, string_length(hash_get(part, "name")));
-    strings_size = checked_add(strings_size, string_length(hash_get(part, "data")));
-    strings_size = checked_add(strings_size, optional_string_length(hash_get(part, "filename")));
-    strings_size = checked_add(strings_size, optional_string_length(hash_get(part, "content_type")));
+    strings_size = checked_add(strings_size, copied_size(hash_get(part, "name")));
+    strings_size = checked_add(strings_size, copied_size(hash_get(part, "data")));
+    strings_size = checked_add(strings_size, optional_copied_size(hash_get(part, "filename")));
+    strings_size = checked_add(strings_size, optional_copied_size(hash_get(part, "content_type")));
   }
 
-  // Layout: [headers][parts][string bytes]. The structs come first so that they are suitably aligned.
+  // Layout: [headers][parts][string bytes], so the structs are suitably aligned.
   size_t headers_size = (size_t) headers_count * sizeof(ddog_HttpHeader);
   size_t parts_size = (size_t) parts_count * sizeof(ddog_HttpMultipartPart);
   size_t total_size = checked_add(checked_add(headers_size, parts_size), strings_size);
@@ -316,27 +327,26 @@ static void prepare_request(VALUE request, prepared_request *prepared) {
   char *cursor = buffer + headers_size + parts_size;
   const char *end = buffer + total_size;
 
-  // Second pass: copy.
-  prepared->request.url = copy_text(&cursor, end, path);
+  prepared->request.url = stable_text(prepared, &cursor, end, path);
 
   for (long i = 0; i < headers_count; i++) {
     VALUE pair = rb_ary_entry(headers, i);
     native_headers[i] = (ddog_HttpHeader) {
-      .name = copy_text(&cursor, end, rb_ary_entry(pair, 0)),
-      .value = copy_text(&cursor, end, rb_ary_entry(pair, 1)),
+      .name = stable_text(prepared, &cursor, end, rb_ary_entry(pair, 0)),
+      .value = stable_text(prepared, &cursor, end, rb_ary_entry(pair, 1)),
     };
   }
   prepared->request.headers = (ddog_Slice_HttpHeader) {.ptr = native_headers, .len = (uintptr_t) headers_count};
 
-  if (!NIL_P(body)) prepared->request.body = copy_bytes(&cursor, end, body);
+  if (!NIL_P(body)) prepared->request.body = stable_data(prepared, &cursor, end, body);
 
   for (long i = 0; i < parts_count; i++) {
     VALUE part = rb_ary_entry(multipart, i);
     native_parts[i] = (ddog_HttpMultipartPart) {
-      .name = copy_text(&cursor, end, hash_get(part, "name")),
-      .data = copy_bytes(&cursor, end, hash_get(part, "data")),
-      .filename = copy_optional_text(&cursor, end, hash_get(part, "filename")),
-      .content_type = copy_optional_text(&cursor, end, hash_get(part, "content_type")),
+      .name = stable_text(prepared, &cursor, end, hash_get(part, "name")),
+      .data = stable_data(prepared, &cursor, end, hash_get(part, "data")),
+      .filename = stable_optional_text(prepared, &cursor, end, hash_get(part, "filename")),
+      .content_type = stable_optional_text(prepared, &cursor, end, hash_get(part, "content_type")),
     };
   }
   prepared->request.multipart = (ddog_Slice_HttpMultipartPart) {.ptr = native_parts, .len = (uintptr_t) parts_count};
@@ -344,6 +354,7 @@ static void prepare_request(VALUE request, prepared_request *prepared) {
 
 static void release_prepared_request(prepared_request *prepared) {
   rb_free_tmp_buffer(&prepared->buffer);
+  RB_GC_GUARD(prepared->borrowed);
 }
 
 static VALUE headers_array_from_response(const ddog_HttpResponse *response) {
@@ -393,18 +404,15 @@ static VALUE perform_send(const http_client_t *wrapper, prepared_request *prepar
     .send_ran = false,
   };
 
-  // Release the Global VM Lock while the request is pending. We use rb_thread_call_without_gvl2 because, unlike
-  // rb_thread_call_without_gvl, it never raises: we do our own exception checking, and only re-raise
-  // (`rb_jump_tag`) once everything was cleaned up.
-  //
-  // An interrupt may make it return before running our code, so we retry, unless the interrupt was caused by
-  // a pending exception (e.g. `Thread#kill`).
+  // Release the GVL while the request is pending. `rb_thread_call_without_gvl2` never raises, so we clean up before
+  // re-raising (`rb_jump_tag`). An interrupt can make it return before our code ran: we retry, unless a pending
+  // exception (e.g. `Thread#kill`) caused it.
   int pending_exception = 0;
 
   while (!args.send_ran && !pending_exception) {
     rb_thread_call_without_gvl2(send_without_gvl, &args, interrupt_send, cancel_token);
 
-    // To make sure we don't leak memory, we never check for pending exceptions if send ran
+    // Never check for exceptions once send ran: the response would leak.
     if (!args.send_ran) pending_exception = check_if_pending_exception();
   }
 
@@ -412,12 +420,11 @@ static VALUE perform_send(const http_client_t *wrapper, prepared_request *prepar
   release_prepared_request(prepared);
 
   if (pending_exception) {
-    // Nothing was created by a send that didn't run. This does not return.
+    // A send that didn't run created nothing. Does not return.
     rb_jump_tag(pending_exception);
   }
 
   if (args.error != NULL) {
-    // The message is copied out before the error is freed, so that creating the Ruby objects cannot leak it.
     char buf[MAX_RAISE_MESSAGE_SIZE];
     ddog_HttpClientErrorCode code = copy_error_and_free(args.error, buf, sizeof(buf));
     return rb_ary_new_from_args(3, error_symbol, error_code_symbol(code), rb_utf8_str_new_cstr(buf));
@@ -438,10 +445,6 @@ static VALUE _native_send(VALUE self, VALUE request) {
   return result;
 }
 
-// ========================================================================
-// Client#_native_close and fork-safety hooks
-// ========================================================================
-
 // There must be no send in flight when closing: the Ruby adapter has to serialize them.
 static VALUE _native_close(VALUE self) {
   http_client_t *wrapper;
@@ -450,8 +453,8 @@ static VALUE _native_close(VALUE self) {
   return Qnil;
 }
 
-// Fork hooks. They act on the process-wide runtime, and do nothing if no client was ever created.
-// The Ruby side must call them once per fork (not once per client), and make sure no send is in flight.
+// Fork hooks act on the process-wide runtime and do nothing if no client was ever created. The Ruby side calls
+// them once per fork, with no send in flight.
 static VALUE _native_before_fork(DDTRACE_UNUSED VALUE _klass) {
   if (shared_runtime == NULL) return Qnil;
   check_shared_runtime_error("Failed to prepare for fork", ddog_shared_runtime_before_fork(shared_runtime));
@@ -469,6 +472,7 @@ static VALUE _native_after_fork_in_child(DDTRACE_UNUSED VALUE _klass) {
   check_shared_runtime_error("Failed to restore after fork in child", ddog_shared_runtime_after_fork_child(shared_runtime));
   return Qnil;
 }
+
 void http_client_init(VALUE core_module) {
   ok_symbol = ID2SYM(rb_intern_const("ok"));
   error_symbol = ID2SYM(rb_intern_const("error"));
@@ -476,7 +480,7 @@ void http_client_init(VALUE core_module) {
   VALUE transport_module = rb_define_module_under(core_module, "Transport");
   VALUE http_module = rb_define_module_under(transport_module, "HTTP");
   VALUE adapters_module = rb_define_module_under(http_module, "Adapters");
-  // The adapter itself is defined in Ruby (adapters/native.rb); both sides agree on `Object` as its superclass.
+  // The adapter is defined in Ruby (adapters/native.rb); both sides use `Object` as superclass.
   VALUE native_class = rb_define_class_under(adapters_module, "Native", rb_cObject);
 
   http_client_class = rb_define_class_under(native_class, "Client", rb_cObject);

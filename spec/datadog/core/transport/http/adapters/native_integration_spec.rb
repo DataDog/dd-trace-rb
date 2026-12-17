@@ -29,12 +29,15 @@ RSpec.describe Datadog::Core::Transport::HTTP::Adapters::Native, :native_http do
   # * `/echo`: 200 with a JSON description of the request;
   # * `/status/<code>`: that status, with the body "status <code>";
   # * `/binary`: every byte value, in order;
-  # * `/hold`: tells the parent that it arrived (through a pipe), and never answers.
+  # * `/hold`: tells the parent that it arrived (through a pipe), and never answers;
+  # * `/pause`: tells the parent that it arrived, waits for `release`, then reads the body and answers 200 with the
+  #   number of "Q" bytes in it.
   class NativeHttpMockAgent # rubocop:disable Lint/ConstantDefinitionInBlock
     attr_reader :port, :socket_path
 
     def initialize(unix: false)
       @arrived_read, @arrived_write = IO.pipe
+      @release_read, @release_write = IO.pipe
 
       if unix
         @socket_path = File.join(Dir.mktmpdir("native-http"), "agent.sock")
@@ -46,6 +49,7 @@ RSpec.describe Datadog::Core::Transport::HTTP::Adapters::Native, :native_http do
 
       @pid = fork do
         @arrived_read.close
+        @release_write.close
         held = []
         loop do
           client = begin
@@ -59,6 +63,7 @@ RSpec.describe Datadog::Core::Transport::HTTP::Adapters::Native, :native_http do
 
       server.close
       @arrived_write.close
+      @release_read.close
     end
 
     def base_url
@@ -72,9 +77,14 @@ RSpec.describe Datadog::Core::Transport::HTTP::Adapters::Native, :native_http do
       @arrived_read.read(1)
     end
 
+    def release
+      @release_write.write("x")
+    end
+
     def stop
       NativeTransportForkIsolation.reap_process(@pid)
       @arrived_read.close
+      @release_write.close unless @release_write.closed?
       FileUtils.rm_rf(File.dirname(@socket_path)) if @socket_path
     end
 
@@ -89,14 +99,20 @@ RSpec.describe Datadog::Core::Transport::HTTP::Adapters::Native, :native_http do
         name, value = line.chomp.split(": ", 2)
         headers[name.downcase] = value
       end
+      verb, path, = request_line.split(" ")
+      if path == "/pause"
+        @arrived_write.write("x")
+        @release_read.read(1)
+      end
       body = headers["content-length"] ? client.read(headers["content-length"].to_i) : +""
 
-      verb, path, = request_line.split(" ")
       case path
       when %r{\A/status/(\d+)}
         respond(client, Regexp.last_match(1).to_i, "status #{Regexp.last_match(1)}", "Content-Type" => "text/plain")
       when "/binary"
         respond(client, 200, (0..255).map(&:chr).join.b, "Content-Type" => "application/octet-stream")
+      when "/pause"
+        respond(client, 200, JSON.generate(q: body.count("Q")), "Content-Type" => "application/json")
       when "/hold"
         held << client # never answered, and kept open
         @arrived_write.write("x")
@@ -389,6 +405,90 @@ RSpec.describe Datadog::Core::Transport::HTTP::Adapters::Native, :native_http do
         expect(thread_count - before).to be < 5
       ensure
         adapters.each(&:close)
+      end
+    end
+  end
+
+  describe "the strings of a request in flight" do
+    before { skip "Fork not supported on this platform" unless Process.respond_to?(:fork) }
+
+    let(:verb) { :post }
+    let(:timeout) { 30 }
+
+    # In a child, because a regression can crash the process instead of failing the example.
+    def expect_in_child
+      agent
+      env
+      child = fork do
+        exit!(begin
+          yield ? 0 : 2
+        rescue => e
+          warn("child failed: #{e.class}: #{e.message}")
+          3
+        end)
+      end
+
+      _, status = Timeout.timeout(60) { Process.wait2(child) }
+      expect(status.exitstatus).to eq(0), "the child ended with #{status.inspect}"
+    end
+
+    # Longer than glibc's largest dynamic mmap threshold (32 MiB), so that freeing its buffer unmaps it.
+    def frozen_body_sharing_its_buffer
+      ("Q" * 34_000_000).byteslice(1, 33_999_999).freeze
+    end
+
+    # Holds the request in flight while another thread detaches the string from its shared buffer and the GC frees it.
+    # It can only fail once libdatadog reads the request until the send ends, and not just while it copies it.
+    def detach_and_collect_during_the_send(request, target)
+      sender = Thread.new { adapter.__send__(:send_request, request) }
+      agent.wait_for_hold
+
+      deduplicated = -target # Detaches the string from the buffer it shared.
+      GC.start
+      filler = Array.new(16) { "Z" * 1_000_000 }
+      agent.release
+
+      status, code, _headers, payload = sender.value
+      status == :ok && code == 200 && deduplicated.frozen? && filler.size == 16 &&
+        JSON.parse(payload)["q"].between?(33_999_999, 34_000_100)
+    end
+
+    it "keeps the body valid while another thread deduplicates it" do
+      expect_in_child do
+        body = frozen_body_sharing_its_buffer
+        request = {verb: :post, path: "/pause", headers: [], body: body, multipart: []}
+
+        detach_and_collect_during_the_send(request, body)
+      end
+    end
+
+    it "keeps a multipart attachment valid while another thread deduplicates it" do
+      expect_in_child do
+        attachment = frozen_body_sharing_its_buffer
+        parts = [{name: "attachment", data: attachment, filename: "a", content_type: "application/octet-stream"}]
+        request = {verb: :post, path: "/pause", headers: [], body: nil, multipart: parts}
+
+        detach_and_collect_during_the_send(request, attachment)
+      end
+    end
+
+    it "keeps short strings valid while another thread compacts the heap" do
+      skip "GC.compact is not supported" unless GC.respond_to?(:compact)
+
+      expect_in_child do
+        env.path = "/echo"
+        env.headers = Array.new(20) { |i| ["X-Header-#{i}", "value-#{i}"] }.to_h
+        compacting = true
+        compactor = Thread.new do
+          GC.compact while compacting && Thread.pass
+        rescue NotImplementedError
+          nil
+        end
+
+        results = Array.new(50) { adapter.call(env).ok? }
+        compacting = false
+        compactor.join
+        results.all?
       end
     end
   end
