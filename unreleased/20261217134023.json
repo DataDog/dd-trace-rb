@@ -1,0 +1,6 @@
+{
+  "type": "Fixed",
+  "product": "SSI",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6841",
+  "message": "Fix application `at_exit` handlers running in an extra process when injection fails to copy the Gemfile or lockfile."
+}

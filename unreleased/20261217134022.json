@@ -1,0 +1,6 @@
+{
+  "type": "Fixed",
+  "product": "SSI",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6841",
+  "message": "Stop rewriting `datadog.gemfile` each time a process starts with `BUNDLE_GEMFILE` pinned to it, which made the file grow by two blank lines on every start."
+}
