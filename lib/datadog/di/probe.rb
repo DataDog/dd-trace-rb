@@ -209,20 +209,27 @@ module Datadog
       # probe rate limit for the errors).
       attr_reader :condition_evaluation_failed_rate_limiter
 
-      # The metric kind of a metric probe, one of METRIC_KINDS; nil for
-      # log probes.
+      # The metric kind of a metric probe, one of {METRIC_KINDS}, or nil for
+      # a log probe.
+      #
+      # @return [Symbol, nil]
       attr_reader :metric_kind
 
-      # The user-specified metric name of a metric probe; nil for log
-      # probes.
+      # The user-specified metric name of a metric probe, or nil for a log
+      # probe.
+      #
+      # @return [String, nil]
       attr_reader :metric_name
 
-      # The compiled value expression of a metric probe, or nil when the
-      # metric probe emits a constant value.
+      # The compiled value expression of a metric probe, or nil for a log
+      # probe and for a metric probe that emits a constant value.
+      #
+      # @return [EL::Expression, nil]
       attr_reader :metric_value
 
-      # User-specified tags of a metric probe, as verbatim key:value
-      # strings.
+      # The user-specified tags of a metric probe, as unparsed strings.
+      #
+      # @return [Array<String>]
       attr_reader :tags
 
       # Consumes one token from the probe's own rate limiter and reports
