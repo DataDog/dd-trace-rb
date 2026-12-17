@@ -530,11 +530,10 @@ module Datadog
       end
 
       def hook(probe, responder)
-        # Unlike Java, .NET, and Python, which bundle a statsd client, the
-        # Ruby tracer does not depend on dogstatsd-ruby; when the customer's
-        # application does not carry a compatible one, metric probes fail at
-        # installation with an ERROR status naming the dependency instead of
-        # installing probes that can never emit.
+        # The Ruby tracer does not depend on dogstatsd-ruby; when the
+        # customer's application does not carry a compatible one, metric
+        # probes fail at installation with an ERROR status naming the
+        # dependency instead of installing probes that cannot submit points.
         if probe.type == :metric && !metric_emitter.available?
           exc = Error::MetricEmissionUnavailable.new("metric probes are unavailable: #{metric_emitter.unavailable_reason}")
           # The DI component is built on every tracer boot that meets the DI
@@ -977,11 +976,9 @@ module Datadog
       # method's return value and exceptions pass through unchanged.
       #
       # The probe created last runs outermost, because each method probe
-      # prepends its own module; Java runs log probes outside metric probes,
-      # and Python and PHP run the probe created first outermost. Metric
-      # emission passes no rate limiter and no coordinated sampling, as in
-      # the other tracers. The condition of a metric probe is not evaluated,
-      # as in Java, .NET and PHP; Python evaluates it.
+      # prepends its own module. Metric emission passes no rate limiter and
+      # no coordinated sampling. The condition of a metric probe is not
+      # evaluated.
       #
       # @param args [Array] positional arguments passed to the probed method
       # @param kwargs [Hash{Symbol => Object}] keyword arguments passed to the probed method
@@ -1005,9 +1002,7 @@ module Datadog
           DI.leave_probe
           yield
         else
-          # A call that raises reports a point too, with @exception set, as
-          # in Python, .NET and PHP; Java reports a point for a raising call
-          # only when the value expression reads @duration.
+          # A call that raises reports a point too, with @exception set.
           di_duration = Process.clock_gettime(Process::CLOCK_THREAD_CPUTIME_ID) - di_start_time
 
           DI.leave_probe
@@ -1284,13 +1279,12 @@ module Datadog
       end
 
       # Evaluates the probe's metric value expression and records the value
-      # for one firing; a probe without a value expression records 1, as in
-      # Python and PHP, whatever its kind. A value expression that fails, or
-      # whose result the coercion rejects, records nothing.
+      # for one execution; a probe without a value expression records 1,
+      # whatever its kind. A value expression that fails, or whose result
+      # the coercion rejects, records nothing.
       #
-      # The value expression reads names and types that the redaction of
-      # the tracer covers as any other value, as in Java; Python fails such a
-      # reference and .NET evaluates it over a redaction placeholder.
+      # The value expression can read the names and types that the tracer
+      # redacts in snapshots.
       #
       # @param probe [Probe] the metric probe being fired
       # @param context [Context, nil] evaluation context, present when the
@@ -1318,11 +1312,9 @@ module Datadog
 
       # Coerces the evaluated metric value expression result to a numeric
       # dogstatsd value. Integer and Float pass through unchanged, also for
-      # COUNT probes: Python and PHP truncate a Float of a COUNT probe and
-      # Java rejects it, while dogstatsd count deltas accept non-integers.
+      # COUNT probes, because dogstatsd count deltas accept non-integers.
       # Any other result, booleans included, is an evaluation error, as is a
-      # value that is not finite, which the agent drops or rejects; Python
-      # also rejects such values, and Java, .NET and PHP submit them.
+      # value that is not finite, which the agent drops or rejects.
       #
       # @param value [Object] the evaluated expression result
       # @return [Integer, Float] the metric value
@@ -1343,8 +1335,7 @@ module Datadog
 
       # Logs and reports to telemetry a metric value expression that failed
       # to evaluate or whose result the coercion rejected. The Live Debugger
-      # receives no report of the failure; Python, .NET and PHP send an
-      # evaluation error snapshot, and Java reports no run-time failure.
+      # receives no report of the failure.
       #
       # @param probe [Probe] the metric probe being fired
       # @param exc [Exception] the exception raised during evaluation or coercion
