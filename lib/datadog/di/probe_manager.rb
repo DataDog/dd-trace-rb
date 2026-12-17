@@ -301,11 +301,8 @@ module Datadog
       end
 
       # Sends the EMITTING status for the probe once per probe lifetime,
-      # using the probe's emitting_notified flag. Java, Python and .NET
-      # re-send the stored statuses every diagnostics interval, and PHP in
-      # every request; the Ruby diagnostics path sends statuses on
-      # transition only, and the probe tracker computes "last captured" for
-      # metric probes from the metric query.
+      # using the probe's emitting_notified flag. The probe tracker computes
+      # "last captured" for metric probes from the metric query.
       #
       # @param probe [Probe] the probe that is emitting
       # @return [void]
@@ -339,9 +336,7 @@ module Datadog
       # Sends the EMITTING status once per the probe's lifetime, after the
       # first accepted point, and schedules the submission of the point
       # within the minimum send interval. Points that the emitter drops do
-      # not reach this callback. Java and .NET also send EMITTING once
-      # their client queues the point, Python after its socket write, and
-      # PHP before it evaluates the value.
+      # not reach this callback.
       #
       # @param probe [Probe] the probe whose point was recorded
       # @return [void]
