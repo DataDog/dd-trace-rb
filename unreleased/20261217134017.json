@@ -1,0 +1,6 @@
+{
+  "type": "Fixed",
+  "product": "SSI",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6841",
+  "message": "Fix injected `bundle` commands, such as `bundle install`, running RubyGems' default Bundler instead of the version the application otherwise runs, when another Bundler version is installed alongside it."
+}

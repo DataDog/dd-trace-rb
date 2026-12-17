@@ -1,0 +1,6 @@
+{
+  "type": "Fixed",
+  "product": "SSI",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6841",
+  "message": "Fix \"The git source … is not yet checked out\" errors for vendored and deployment bundles (`BUNDLE_PATH`, `BUNDLE_DEPLOYMENT`) when Bundler sets up in the injected process, and keep an injected `bundle install` within the bundle path."
+}

@@ -1,0 +1,6 @@
+{
+  "type": "Fixed",
+  "product": "SSI",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6841",
+  "message": "Fix missing instrumentation for deployment bundles without `BUNDLE_PATH` whose Git dependencies are checked out under `vendor/bundle`."
+}

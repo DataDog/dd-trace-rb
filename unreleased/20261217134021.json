@@ -1,0 +1,6 @@
+{
+  "type": "Fixed",
+  "product": "SSI",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6841",
+  "message": "Fix application startup failing during Bundler setup when Bundler is installed both in `site_ruby` and as a regular gem."
+}
