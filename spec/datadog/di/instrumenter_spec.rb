@@ -3707,9 +3707,9 @@ RSpec.describe Datadog::DI::Instrumenter do
 
             it "contains the telemetry failure in the condition error callback and completes the probed method" do
               expect(telemetry).to receive(:report).with(instance_of(StandardError),
-                description: "Error in probe condition evaluation failed callback")
+                description: "Error in probe expression evaluation failed callback")
               expect_lazy_log(logger, :debug,
-                /error in probe condition evaluation failed callback.*StandardError.*telemetry down/)
+                /error in probe expression evaluation failed callback.*StandardError.*telemetry down/)
 
               instrumenter.hook_method(probe, manager)
 
