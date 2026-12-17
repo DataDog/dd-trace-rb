@@ -248,7 +248,7 @@ RSpec.describe Datadog::Kit::Identity do
 
         it "instruments the user information to appsec" do
           expect_any_instance_of(Datadog::AppSec::Instrumentation::Gateway).to receive(:push).with(
-            "identity.sdk_set_user",
+            "identity.authenticated_request",
             {framework: "sdk", user_id: "42", user_login: nil, session_id: nil},
           )
 
@@ -258,7 +258,7 @@ RSpec.describe Datadog::Kit::Identity do
 
       context "when is disabled" do
         it "does not instrument the user information to appsec" do
-          expect_any_instance_of(Datadog::AppSec::Instrumentation::Gateway).to_not receive(:push).with("identity.sdk_set_user", anything)
+          expect_any_instance_of(Datadog::AppSec::Instrumentation::Gateway).to_not receive(:push).with("identity.authenticated_request", anything)
 
           trace_op.measure("root") do
             described_class.set_user(trace_op, id: "42")

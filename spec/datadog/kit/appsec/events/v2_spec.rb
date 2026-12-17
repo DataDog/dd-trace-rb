@@ -50,6 +50,16 @@ RSpec.describe Datadog::Kit::AppSec::Events::V2 do
         expect(span.tags).not_to have_key("usr.login")
       end
 
+      it "sends a single login success event with login to AppSec when user ID is omitted" do
+        gateway = ::Datadog::AppSec::Instrumentation.gateway
+        allow(gateway).to receive(:push)
+
+        sdk.track_user_login_success("john.snow")
+
+        expect(gateway).to have_received(:push).once
+        expect(gateway).to have_received(:push).with("identity.login_success", {framework: "sdk", user_login: "john.snow"})
+      end
+
       it "sets additional user data as tags on service entry span" do
         expect { sdk.track_user_login_success("john.snow", "13") }
           .to change { span.tags }.to include(
@@ -219,7 +229,7 @@ RSpec.describe Datadog::Kit::AppSec::Events::V2 do
         it "sends login to AppSec for evaluation" do
           expect(gateway).to receive(:push)
             .with(
-              "identity.sdk_set_user",
+              "identity.signup",
               {framework: "sdk", user_login: "john.snow"},
             )
             .and_call_original
@@ -341,6 +351,16 @@ RSpec.describe Datadog::Kit::AppSec::Events::V2 do
       it "raises exception when metadata argument is not Hash" do
         expect { sdk.track_user_login_failure("john.snow", true, 15) }
           .to raise_error(TypeError, "`metadata` argument must be a Hash")
+      end
+
+      it "sends a single login failure event with login to AppSec" do
+        gateway = ::Datadog::AppSec::Instrumentation.gateway
+        allow(gateway).to receive(:push)
+
+        sdk.track_user_login_failure("john.snow")
+
+        expect(gateway).to have_received(:push).once
+        expect(gateway).to have_received(:push).with("identity.login_failure", {framework: "sdk", user_login: "john.snow"})
       end
 
       it "sets user existance to false when it is not provided" do
