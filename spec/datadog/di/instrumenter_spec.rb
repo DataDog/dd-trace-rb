@@ -3447,7 +3447,7 @@ RSpec.describe Datadog::DI::Instrumenter do
         expect(DIGuardrailsTestClass.new.deep_arg_method([{a: {b: {c: 1}}}])).to eq 42
 
         expect(observed_calls.length).to eq 1
-        inner = observed_calls.first.serialized_entry_args[:arg1]
+        inner = observed_calls.first.serialized_entry_args[:arg]
         expect(inner[:elements][0][:entries][0][1][:notCapturedReason]).to eq "depth"
       end
     end
