@@ -31,7 +31,7 @@ module Datadog
       DEPENDENCY_REQUIRED_REASON = "dogstatsd-ruby >= 3.3.0 (excluding 5.0.x, 5.1.x, 5.2.x) is required; " \
         "install or upgrade the gem in the application"
 
-      # Creates an open emitter and logs whether metric probes are available.
+      # Creates an emitter and logs whether metric probes are available.
       #
       # @param logger [DI::Logger] logger for emitter diagnostics
       # @param telemetry [Core::Telemetry::Component, nil] component that
