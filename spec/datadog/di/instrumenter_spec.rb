@@ -683,7 +683,7 @@ RSpec.describe Datadog::DI::Instrumenter do
       let(:first_probe) do
         Datadog::DI::Probe.new(**base_probe_args.merge(
           id: "first", type_name: "HookTestClass",
-          method_name: "hook_test_method_with_arg", capture_snapshot: true
+          method_name: "hook_test_method_with_arg", capture_snapshot: true,
         ))
       end
 

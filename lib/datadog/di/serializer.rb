@@ -216,8 +216,9 @@ module Datadog
       # @param collection_size [Integer, nil] maximum collection entries
       # @param deadline [Float] absolute capture deadline in thread CPU clock seconds
       # @return [Hash{Symbol=>Hash}] serialized argument values keyed by name
-      def serialize_args(args, kwargs, target_self, positional_param_names: nil,
+      def serialize_args(args, kwargs, target_self,
         deadline:,
+        positional_param_names: nil,
         depth: settings.dynamic_instrumentation.max_capture_depth,
         attribute_count: settings.dynamic_instrumentation.max_capture_attribute_count,
         length: nil,
