@@ -16,7 +16,7 @@ include:
   - local: ".gitlab/benchmarks.yml"
   - project: "DataDog/apm-reliability/apm-sdks-benchmarks"
     file: ".gitlab/ci-ruby-acme-parallel.yml"
-    ref: "e6d019540e3522c644914f175e5669fc18baee87" # apm-sdks-benchmarks#303 merge commit
+    ref: "21bd980b848fa2a6159b4ba70043e5fc2f162a58" # apm-sdks-benchmarks#391 merge commit
   # Speedlab macrobenchmarks measuring this pipeline's build; allowed to fail, started per
   # the workflow:rules below. See .gitlab/benchmarks/README.md.
   - project: "DataDog/apm-reliability/speedlab"
