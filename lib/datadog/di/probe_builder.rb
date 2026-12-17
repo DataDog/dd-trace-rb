@@ -32,17 +32,13 @@ module Datadog
         "COUNT" => :count,
         "GAUGE" => :gauge,
         "HISTOGRAM" => :histogram,
-        # DISTRIBUTION submits with the DogStatsD type d, as Java, Python
-        # and PHP do; .NET fails to deserialize a DISTRIBUTION metric
-        # probe and installs no probe.
         "DISTRIBUTION" => :distribution,
       }.freeze
 
       CAPTURE_EXPRESSION_NAME_PATTERN = /\A[a-zA-Z0-9_?]+\z/
 
-      # A metric method probe without evaluateAt evaluates at exit, as in
-      # .NET and as Ruby log probes do; Java and Python evaluate it at entry.
-      # The Live Debugger sends EXIT.
+      # A metric method probe without evaluateAt evaluates at exit, as Ruby
+      # log probes do. The Live Debugger sends EXIT.
       EVALUATE_AT_STRINGS = {
         "ENTRY" => :entry,
         "EXIT" => :exit,
