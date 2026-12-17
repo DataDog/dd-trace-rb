@@ -1,6 +1,0 @@
-{
-  "type": "Added",
-  "product": "SSI",
-  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6841",
-  "message": "Support Bundler 4.1 and RubyGems 4.1."
-}
