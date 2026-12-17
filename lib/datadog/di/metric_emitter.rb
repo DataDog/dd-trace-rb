@@ -128,9 +128,13 @@ module Datadog
       #   dropped the value
       # @raise [Error::InternalError] when the probe has an unknown metric kind
       def record(probe, value)
-        return false if closed? || !available?
+        return false unless available?
 
         lock.synchronize do
+          # #close sets the closed flag under this lock before its final
+          # flush, so that flush submits every value accepted here.
+          return false if closed?
+
           discard_inherited_entries
           case probe.metric_kind
           when :count
@@ -207,7 +211,7 @@ module Datadog
       #
       # @return [void]
       def close
-        @closed = true
+        lock.synchronize { @closed = true }
         flush
         logger.trace { "di: metric emitter closed" }
       end

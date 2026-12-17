@@ -94,6 +94,20 @@ RSpec.describe Datadog::DI::MetricEmitter do
       end
     end
 
+    context "when #close completes after #record starts" do
+      before do
+        allow(emitter).to receive(:available?).and_wrap_original do |original|
+          emitter.close
+          original.call
+        end
+      end
+
+      it "rejects the value and leaves nothing pending" do
+        expect(emitter.record(probe, 1)).to be false
+        expect(emitter.pending?).to be false
+      end
+    end
+
     context "without a client" do
       let(:statsd) { nil }
 
