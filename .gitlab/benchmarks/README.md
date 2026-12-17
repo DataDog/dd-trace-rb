@@ -6,11 +6,6 @@ GitLab CI configuration for the benchmarks that run on the
 ## Layout
 
 - `.gitlab/benchmarks.yml`: root config, included by `.gitlab-ci.yml`.
-    - Macrobenchmarks (`.macrobenchmarks` template): k6 load tests against a GitLab instance.
-        - `baseline`, `only-tracing*`, `only-profiling*` and the combined variants extend it.
-        - Runs on `master`, manual elsewhere.
-        - Steps live in the `ruby/gitlab` branch of
-          [benchmarking-platform](https://github.com/DataDog/benchmarking-platform).
     - `dsm-throughput`: triggers the `dsm-throughput.yml` child pipeline (DSM overhead on
       `benchmarks/kafka_dsm`). Runs on `master`, manual elsewhere, never blocks.
         - Steps live in the `ruby/data-streams-monitoring` branch of benchmarking-platform.
@@ -37,9 +32,6 @@ GitLab CI configuration for the benchmarks that run on the
     - `bp-runner.pr-comment.yml`: PR comment config.
 - `benchmarks/`: benchmark scripts and `execution.yml` (CPU group definitions consumed by the
   `microbenchmarks` job).
-- `ruby-acme-parallel-*` stages: included from
-  [apm-sdks-benchmarks](https://github.com/DataDog/apm-sdks-benchmarks/tree/main/.gitlab).
-    - Change them there.
 - `speedlab-*` jobs in the `macrobenchmarks` stage: included from
   [Speedlab](https://gitlab.ddbuild.io/DataDog/apm-reliability/speedlab). See
   [Macrobenchmarks: Speedlab](#macrobenchmarks-speedlab).
@@ -48,14 +40,14 @@ GitLab CI configuration for the benchmarks that run on the
 
 The top-level `.gitlab-ci.yml` includes the Speedlab macrobenchmark jobs from
 [`DataDog/apm-reliability/speedlab`](https://gitlab.ddbuild.io/DataDog/apm-reliability/speedlab)
-in the `macrobenchmarks` stage, next to the macrobenchmarks above and `ruby-acme-parallel`. They
-measure this pipeline's commit: each benchmark job builds the workload against `CI_COMMIT_SHA`
-on its own EC2 host, and its convert job turns the results into Benchmarking Platform format.
+in the `macrobenchmarks` stage. They measure this pipeline's commit: each benchmark job builds
+the workload against `CI_COMMIT_SHA` on its own EC2 host, and its convert job turns the results
+into Benchmarking Platform format.
 
 | Include | Benchmark jobs | Workload |
 | --- | --- | --- |
 | `ci-sdk-ruby-acme.yml` | `speedlab-ruby-acme` | ACME app with the tracer, against a no-tracer baseline |
-| `ci-sdk-ruby-gitlab.yml` | `speedlab-ruby-gitlab-tracing`, `-profiling`, `-appsec` | GitLab load tests, as the macrobenchmarks above, one family per job with its own baseline |
+| `ci-sdk-ruby-gitlab.yml` | `speedlab-ruby-gitlab-tracing`, `-profiling`, `-appsec` | k6 load tests against a GitLab instance, one family per job with its own baseline |
 
 The jobs are allowed to fail. Setting `SPEEDLAB_RUN=true` on a pipeline starts them;
 `SPEEDLAB_RUN_JOBS`, a job-name regex, limits that to matching jobs and leaves the others
@@ -104,21 +96,17 @@ triggered manually from the pipeline otherwise.
 
 ## Marking a benchmark as flaky
 
-Add it to `FLAKY_BENCHMARKS_REGEX` in the suite's job or template:
+Add it to `FLAKY_BENCHMARKS_REGEX` in the `variables` of `microbenchmarks` in
+`.gitlab/benchmarks.yml`.
 
-- Macrobenchmarks: `variables` in `.macrobenchmarks` in `.gitlab/benchmarks.yml`.
-- Microbenchmarks: `variables` in `microbenchmarks` in `.gitlab/benchmarks.yml`.
-
-The benchmark still runs and reports, but doesn't fail performance quality gates:
-`microbenchmarks-check-big-regressions` (percentage-based) and the `*-check-slo-breaches` jobs of
-the apm-sdks-benchmarks suites (SLO-based).
+The benchmark still runs and reports, but doesn't fail the
+`microbenchmarks-check-big-regressions` performance quality gate (percentage-based).
 
 - The regex matches anywhere in the scenario name.
-    - `only-profiling-heap` quarantines every `only-profiling-heap` scenario and metric.
     - Anchor with `^...$` to target one scenario.
 
 ```yaml
-FLAKY_BENCHMARKS_REGEX: "only-profiling-heap|^high_load--only-tracing-with-tracecontext-extract--puma-utilization$"
+FLAKY_BENCHMARKS_REGEX: "<scenario substring>|^<exact scenario name>$"
 ```
 
 Open a ticket to fix or remove it. See
@@ -193,10 +181,8 @@ faithful local run needs a comparable machine.
 
 ## Other benchmark suites (not in this directory)
 
-- Macrobenchmarks and `ddprof-benchmark`: defined in `.gitlab/benchmarks.yml` but their steps
-  still live in the `ruby/gitlab` and `ruby/ddprof-benchmark` branches of
+- `ddprof-benchmark`: defined in `.gitlab/benchmarks.yml` but its steps still live in the
+  `ruby/ddprof-benchmark` branch of
   [benchmarking-platform](https://github.com/DataDog/benchmarking-platform).
-- `ruby-acme-parallel-*` stages: steps live in
-  [apm-sdks-benchmarks](https://github.com/DataDog/apm-sdks-benchmarks/tree/main/.gitlab).
 - `speedlab-*` jobs: suites and steps live in
   [Speedlab](https://gitlab.ddbuild.io/DataDog/apm-reliability/speedlab).

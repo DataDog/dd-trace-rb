@@ -6,17 +6,10 @@ stages:
   - shared-pipeline-publish
   - macrobenchmarks
   - microbenchmarks
-  # These benchmarks should ultimately replace the old macrobenchmarks setup
-  # For now they will run in parallel with the macrobenchmarks setup
-  - ruby-acme-parallel
-  - ruby-acme-parallel-slo
 
 include:
   - local: ".gitlab/one-pipeline.locked.yml"
   - local: ".gitlab/benchmarks.yml"
-  - project: "DataDog/apm-reliability/apm-sdks-benchmarks"
-    file: ".gitlab/ci-ruby-acme-parallel.yml"
-    ref: "e6d019540e3522c644914f175e5669fc18baee87" # apm-sdks-benchmarks#303 merge commit
   # Speedlab macrobenchmarks measuring this pipeline's build; allowed to fail, started per
   # the workflow:rules below. See .gitlab/benchmarks/README.md.
   - project: "DataDog/apm-reliability/speedlab"
