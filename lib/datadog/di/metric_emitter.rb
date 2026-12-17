@@ -7,42 +7,37 @@ require_relative "fatal_exceptions"
 
 module Datadog
   module DI
-    # Records metric probe points in memory and submits them to the
-    # DogStatsD client that the tracer's components share.
+    # In-memory store of metric probe points that submits the points to a
+    # DogStatsD client.
     #
-    # Application threads that execute metric probes call {#record}, which
-    # makes no client call. The DI background thread calls {#flush}, which
-    # submits the pending points and flushes the client within the
-    # diagnostics send interval (3 seconds by default), so the socket
-    # writes of metric probes happen off the application threads. COUNT
-    # values are summed and GAUGE keeps the last value per flush, which the
-    # agent aggregates as it aggregates a point per execution.
+    # {#record} stores points in memory and {#flush} submits them, so that
+    # the socket writes of metric probes take place on the thread that
+    # calls {#flush}.
     #
     # @api private
     class MetricEmitter
-      # Prefix of every metric name that the emitter submits. The Live
-      # Debugger UI and the backend's probe tracker query the prefixed
-      # name.
+      # Prefix of every metric name that the emitter submits. Live Debugger
+      # queries metric probe values by the prefixed name.
       NAMESPACE = "dynamic.instrumentation.metric.probe"
 
-      # Number of HISTOGRAM or DISTRIBUTION samples that a probe keeps
-      # between flushes. {#record} drops the samples beyond it and the next
-      # {#flush} logs how many it dropped; the kept samples carry no sample
-      # rate.
+      # Maximum number of HISTOGRAM and DISTRIBUTION samples that the
+      # emitter keeps per probe between flushes. The emitter submits the
+      # kept samples without a sample rate that accounts for the dropped
+      # samples.
       MAX_PENDING_SAMPLES = 1024
 
-      # Reason that {#unavailable_reason} returns. The components build
-      # provides no client only when dogstatsd-ruby is missing or fails the
-      # {Core::Metrics::Dogstatsd.supported?} gate.
+      # Reason that {#unavailable_reason} returns, stating the dogstatsd-ruby
+      # versions that {Core::Metrics::Dogstatsd.supported?} accepts.
       DEPENDENCY_REQUIRED_REASON = "dogstatsd-ruby >= 3.3.0 (excluding 5.0.x, 5.1.x, 5.2.x) is required; " \
         "install or upgrade the gem in the application"
 
+      # Creates an open emitter and logs whether metric probes are available.
+      #
       # @param logger [DI::Logger] logger for emitter diagnostics
       # @param telemetry [Core::Telemetry::Component, nil] component that
       #   flush errors are reported through
-      # @param statsd [Datadog::Statsd, nil] the DogStatsD client that the
-      #   components built, or nil when dogstatsd-ruby is missing or
-      #   incompatible
+      # @param statsd [Datadog::Statsd, nil] the DogStatsD client to submit
+      #   through, or nil when dogstatsd-ruby is missing or incompatible
       # @return [MetricEmitter]
       def initialize(logger, telemetry:, statsd:)
         @logger = logger
@@ -85,32 +80,30 @@ module Datadog
       # @return [Time, nil]
       attr_reader :last_emitted_at
 
-      # Whether the emitter has a client to submit through. Availability
-      # does not change during the emitter's lifetime, because the
-      # installed dogstatsd-ruby does not change while the process runs.
+      # Reports whether the emitter has a client to submit through.
       #
       # @return [Boolean]
       def available?
         !statsd.nil?
       end
 
-      # The reason that metric probes are unavailable, or nil when the
-      # emitter is available.
+      # Returns the reason that metric probes are unavailable, or nil when
+      # the emitter is available.
       #
       # @return [String, nil]
       def unavailable_reason
         DEPENDENCY_REQUIRED_REASON unless available?
       end
 
-      # Whether {#close} has run. A closed emitter records no points; a
-      # stopped DI component keeps its emitter open.
+      # Reports whether {#close} has run.
       #
       # @return [Boolean]
       def closed?
         @closed
       end
 
-      # Whether points recorded in this process wait for the next {#flush}.
+      # Reports whether the emitter has unflushed points that this process
+      # recorded.
       #
       # @return [Boolean]
       def pending?
@@ -120,9 +113,13 @@ module Datadog
         end
       end
 
-      # Adds a value to the probe's pending point: COUNT values are summed,
-      # GAUGE keeps the last value, and HISTOGRAM and DISTRIBUTION keep each
-      # sample up to {MAX_PENDING_SAMPLES} per probe.
+      # Adds a value to the probe's pending point. The emitter sums COUNT
+      # values, keeps the last GAUGE value, and keeps up to
+      # {MAX_PENDING_SAMPLES} HISTOGRAM and DISTRIBUTION samples per probe.
+      #
+      # The agent aggregates COUNT points by summing them and GAUGE points
+      # by keeping the last one, so the emitter applies the same
+      # aggregation before submission.
       #
       # @param probe [Probe] the metric probe that executed
       # @param value [Integer, Float] the metric value
@@ -158,11 +155,8 @@ module Datadog
       end
 
       # Submits the pending points to the client and flushes the client.
-      #
-      # Each pending COUNT is submitted with its sum, each GAUGE with its
-      # last value, and each HISTOGRAM or DISTRIBUTION sample with its own
-      # call. A flush with no pending points makes no client call. A flush
-      # that raises drops the points that it took.
+      # When a submission raises, the flush reports the exception and
+      # discards the points that it took.
       #
       # @return [Boolean] true when the flush submitted at least one point
       def flush
@@ -190,8 +184,8 @@ module Datadog
         samples.each do |probe, probe_samples|
           probe_samples.each { |sample| submit(client, probe, sample) }
         end
-        # dogstatsd-ruby 3.3.0 and 4.x define no flush: they write each
-        # point during the submission.
+        # dogstatsd-ruby defines flush from 5.0.0 on; earlier versions write
+        # each point during its submission.
         client.flush if client.respond_to?(:flush)
 
         @last_emitted_at = Core::Utils::Time.now
@@ -207,10 +201,9 @@ module Datadog
         false
       end
 
-      # Marks the emitter closed, so that probes executing during the
-      # component shutdown record nothing, and flushes the pending points
-      # on the calling thread. The client stays open: the components that
-      # built it close it.
+      # Marks the emitter closed, so that {#record} rejects later values, and
+      # flushes the pending points on the calling thread. The client stays
+      # open because {Core::Configuration::Components} owns and closes it.
       #
       # @return [void]
       def close
@@ -243,7 +236,8 @@ module Datadog
       attr_reader :pending_pid
 
       # Discards the pending points that a forked process inherited from
-      # its parent, which the parent submits itself. Called with @lock held.
+      # its parent, which the parent submits itself. Callers must
+      # synchronize on +lock+.
       #
       # @return [void]
       def discard_inherited_entries
@@ -255,18 +249,19 @@ module Datadog
         @pending_pid = Process.pid
       end
 
-      # Submits a point of a probe to the client: the sum of a COUNT, the
-      # last value of a GAUGE, or a HISTOGRAM or DISTRIBUTION sample.
+      # Submits a point to the client with the metric type that matches the
+      # probe's metric kind.
       #
       # @param client [Datadog::Statsd] the client to submit through
       # @param probe [Probe] the metric probe whose point is submitted
       # @param value [Numeric] the point's value
       # @return [void]
+      # @raise [Error::InternalError] when the probe has an unknown metric kind
       def submit(client, probe, value)
         name = "#{NAMESPACE}.#{probe.metric_name}"
-        # dogstatsd-ruby deletes | and , from a tag, writes a line feed
-        # unchanged, adds the DD_ENV, DD_SERVICE, DD_VERSION and DD_TAGS
-        # tags from 4.8.0 on, and ends no datagram with a line feed.
+        # dogstatsd-ruby deletes | and , from each tag and writes line feeds
+        # unchanged. From 4.8.0 on, it adds tags from DD_ENV, DD_SERVICE,
+        # DD_VERSION and DD_TAGS.
         tags = probe.tags + ["debugger.probeid:#{probe.id}"]
         case probe.metric_kind
         when :count
