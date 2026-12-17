@@ -1,4 +1,5 @@
 require_relative "appraisal_conversion"
+require_relative "lockfile"
 require_relative "prelock"
 require_relative "security_capabilities"
 
@@ -32,6 +33,17 @@ namespace :dependency do
     "and lockfiles with no matching gemfile"
   task :orphans do
     sh "bundle exec ruby appraisal/orphans.rb"
+  end
+
+  desc "Find lockfiles in #{AppraisalConversion.gemfile_dir}/ with no matching gemfile"
+  task :orphaned_lockfiles do
+    orphaned_lockfile_paths = Lockfile.orphaned_lockfile_paths(AppraisalConversion.gemfile_dir)
+
+    orphaned_lockfile_paths.each do |lockfile_path|
+      warn "#{lockfile_path} has no corresponding #{Lockfile.new(lockfile_path).gemfile_path}; delete the lockfile."
+    end
+
+    exit(1) unless orphaned_lockfile_paths.empty?
   end
 
   # Replacement for `bundle exec appraisal list`
