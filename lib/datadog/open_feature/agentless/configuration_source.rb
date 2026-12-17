@@ -23,7 +23,11 @@ module Datadog
 
         include Core::Workers::Polling
 
-        attr_reader :etag
+        attr_reader :api_key
+        # Set when a replacement source starts from the configuration its predecessor applied.
+        attr_accessor :etag
+        # Runs once on the polling thread before the first poll, so it runs only after the source starts.
+        attr_writer :before_first_poll
 
         def self.build(settings, endpoint:, apply:, flag_selection_reporter:, logger: Datadog.logger)
           api_key = settings.api_key.to_s.strip
@@ -99,6 +103,7 @@ module Datadog
             service: service,
             timeout_seconds: request_timeout_seconds,
           )
+          @api_key = endpoint.managed? ? api_key : nil
           @apply = apply
           @logger = logger
           @flag_selection_reporter = flag_selection_reporter
@@ -137,13 +142,20 @@ module Datadog
             self.enabled = false
           end
 
-          super
+          # Provider event handlers run on the polling thread and can call Datadog.configure, which stops this
+          # source; a thread cannot join itself.
+          if worker.equal?(Thread.current)
+            stop_loop
+          else
+            super
+          end
           @logger.debug { "Feature Flags: stopped agentless configuration polling" }
           true
         end
 
         def perform
-          poll
+          run_before_first_poll
+          poll unless stopped?
         # An exception escaping here ends the unsupervised worker thread and freezes configuration.
         rescue => error
           warn_once(:unexpected) do
@@ -187,6 +199,16 @@ module Datadog
         end
 
         private
+
+        # Kept set while it runs, so a child forked from another thread replays it when it restarts this source.
+        def run_before_first_poll
+          before_first_poll = @before_first_poll
+          return unless before_first_poll
+
+          before_first_poll.call
+        ensure
+          @before_first_poll = nil
+        end
 
         def stopped?
           @lifecycle_mutex.synchronize { @stopped }
@@ -309,9 +331,10 @@ module Datadog
             return
           end
 
-          @apply.call(configuration)
           etag = response.etag.to_s.strip
-          @etag = etag.empty? ? nil : etag
+          etag = nil if etag.empty?
+          @apply.call(configuration, etag)
+          @etag = etag
           @flag_selection_reporter.report_ignored(response.flag_selection_ignored)
         rescue EvaluationEngine::ReconfigurationError => error
           warn_once(:application) do

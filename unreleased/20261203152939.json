@@ -1,0 +1,6 @@
+{
+  "type": "Added",
+  "product": "Open Feature",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6613",
+  "message": "Support feature flags whose targeting rules depend on other flags, including prerequisite evaluation events and eligible exposures."
+}

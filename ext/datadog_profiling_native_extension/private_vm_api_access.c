@@ -15,6 +15,7 @@
 // We can't do anything about warnings in VM headers, so we just use this technique to suppress them.
 // See https://nelkinda.com/blog/suppress-warnings-in-gcc-and-clang/#d11e364 for details.
 #pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wshadow"
 #pragma GCC diagnostic ignored "-Wunused-parameter"
 #pragma GCC diagnostic ignored "-Wattributes"
 #pragma GCC diagnostic ignored "-Wpragmas"
@@ -53,7 +54,6 @@
   #define DDTRACE_UNUSED
 #endif
 
-#define PRIVATE_VM_API_ACCESS_SKIP_RUBY_INCLUDES
 #include "private_vm_api_access.h"
 
 #ifdef HAVE_RUBY_RACTOR_H
@@ -315,6 +315,18 @@ VALUE thread_name_for(VALUE thread) {
   return thread_struct_from_object(thread)->name;
 }
 
+#ifdef ROOT_FIBER_REQUIRES_SWITCH
+  static VALUE noop_fiber_body(
+    DDTRACE_UNUSED VALUE _yielded_arg,
+    DDTRACE_UNUSED VALUE _callback_arg,
+    DDTRACE_UNUSED int _argc,
+    DDTRACE_UNUSED const VALUE *_argv,
+    DDTRACE_UNUSED VALUE _blockarg
+  ) {
+    return Qnil;
+  }
+#endif
+
 // This test validates the layout of the rb_thread_t structure. Because the fields we check are near the end of
 // the structure, if somehow we can't read the values we set, this probably means we're getting the structure wrong
 // and we should stop immediately (this includes covering the use of `stat_insn_usage` on Ruby <= 3.2).
@@ -326,13 +338,21 @@ static VALUE self_test_thread_struct_in_thread(DDTRACE_UNUSED void *unused) {
   VALUE thread = rb_thread_current();
   rb_thread_t *thread_struct = thread_struct_from_object(thread);
 
-  // Without a root fiber, Ruby includes the VM stack in the thread's reported size. Calling rb_fiber_current()
-  // creates the root fiber, so Ruby accounts for the stack under that fiber instead, leaving it out of thread size.
+  // Check the size of the rb_thread_t struct first, when possible, to avoid out-of-bounds field reads if the runtime
+  // rb_thread_t is smaller than we expect. For a new thread with `th->root_fiber` set + no thread-local keys,
+  // we expect the reported size to be exactly the same as `rb_thread_t`.
+
+  // Ruby's thread_memsize() includes the VM stack if `th->root_fiber` is NULL, and we want to avoid that to compare the sizes.
+  // On Ruby < 4.1, rb_fiber_current() is enough as it sets `th->root_fiber` to the root Fiber.
+  // Since 4.1 (https://github.com/ruby/ruby/commit/eaa83e505f) only a fiber switch sets that field, so we resume a new fiber to set the field.
+  // TODO for 4.1.0: we can remove this whole new Fiber and resume thanks to https://github.com/ruby/ruby/pull/20847.
+  #ifdef ROOT_FIBER_REQUIRES_SWITCH
+    VALUE noop_fiber = rb_fiber_new(noop_fiber_body, Qnil);
+    rb_fiber_resume(noop_fiber, 0, NULL);
+    RB_GC_GUARD(noop_fiber);
+  #endif
   VALUE fiber = rb_fiber_current();
 
-  // Check size first, when possible, to avoid out-of-bounds field reads if Ruby's structure is smaller than we expect.
-  // For a new thread with a root fiber + no thread-local keys, we expect the reported size to be exactly the
-  // same as `rb_thread_t`
   if (RARRAY_LEN(rb_funcall(thread, rb_intern("keys"), 0)) == 0) {
     size_t actual_size = private_vm_api_global.thread_data_type->function.dsize(thread_struct);
     if (actual_size != sizeof(rb_thread_t)) {
@@ -415,8 +435,8 @@ void self_test_thread_struct(void) {
 // Copyright (C) 1993-2012 Yukihiro Matsumoto
 // to support our custom rb_profile_frames (see below)
 // Modifications:
-// * Support int first_lineno for Ruby 3.2.0+ (https://github.com/ruby/ruby/pull/6430)
 // * Validate iseq and pos before calling `rb_iseq_line_no` as a safety measure (see comment below for details)
+// * Empty out pc == NULL branch
 //
 // `node_id` gets used depending on Ruby VM compilation settings (USE_ISEQ_NODE_ID being defined).
 // To avoid getting false "unused argument" warnings in setups where it's not used, we need to do this weird dance
@@ -430,26 +450,7 @@ calc_pos(const rb_iseq_t *iseq, const VALUE *pc, int *lineno, int *node_id) {
   VM_ASSERT(ISEQ_BODY(iseq)->iseq_encoded);
   VM_ASSERT(ISEQ_BODY(iseq)->iseq_size);
   if (pc == NULL) {
-    if (ISEQ_BODY(iseq)->type == ISEQ_TYPE_TOP) {
-      VM_ASSERT(! ISEQ_BODY(iseq)->local_table);
-      VM_ASSERT(! ISEQ_BODY(iseq)->local_table_size);
-      return 0;
-    }
-    #ifndef NO_INT_FIRST_LINENO // Ruby 3.2+
-      if (lineno) {
-        *lineno = ISEQ_BODY(iseq)->location.first_lineno;
-      }
-    #else
-      if (lineno) {
-        *lineno = FIX2INT(ISEQ_BODY(iseq)->location.first_lineno);
-      }
-    #endif
-#ifdef USE_ISEQ_NODE_ID
-    if (node_id) {
-      *node_id = -1;
-    }
-#endif
-    return 1;
+    rb_bug("calc_pos: pc should never be NULL because for ddtrace_rb_profile_frames iseq && !pc is skipped");
   } else {
     ptrdiff_t n = pc - ISEQ_BODY(iseq)->iseq_encoded;
     VM_ASSERT(n <= ISEQ_BODY(iseq)->iseq_size);
@@ -1068,7 +1069,7 @@ VALUE ddtrace_alloc_free_rb_mod_name(VALUE mod) {
 // Reading the field is what rb_mod_name() does (MRI: classname()), minus the cross-library call, which shows up in
 // profiles as we do this for every frame. See has_permanent_classpath() below for why RCLASS_EXT_PRIME.
 #if defined(RCLASS_EXT_PRIME) // 4.0+
-  VALUE name = RCLASS_EXT_PRIME(mod)->classpath;
+  VALUE name = RCLASSEXT_CLASSPATH(RCLASS_EXT_PRIME(mod));
 #elif defined(HAVE_PERMANENT_CLASSPATH) // 3.3 - 3.4
   VALUE name = RCLASS_EXT(mod)->classpath;
 #elif defined(NO_ALLOC_FREE_MOD_NAME) // 2.6 and older

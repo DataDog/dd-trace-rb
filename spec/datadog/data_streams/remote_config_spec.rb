@@ -178,13 +178,13 @@ RSpec.describe "Data Streams Monitoring remote configuration" do
 
       expect(Datadog::DataStreams.enabled?).to be true
     end
+  end
 
-    it "ignores a config targeting another service" do
+  describe "with a config targeting a service other than the local service" do
+    it "enables DSM, because Remote Configuration delivered the config to this tracer" do
       other = ["other", {"service_target" => {"service" => "api", "env" => "prod"}, "lib_config" => {"data_streams_enabled" => true}}]
 
-      apply_rc_configs([other])
-
-      expect(Datadog::DataStreams.enabled?).to be false
+      expect { apply_rc_configs([other]) }.to change { Datadog::DataStreams.enabled? }.from(false).to(true)
     end
   end
 

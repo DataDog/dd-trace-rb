@@ -5,6 +5,7 @@ require_relative "../core/utils/time"
 require_relative "../ruby_version"
 require_relative "fatal_exceptions"
 require_relative "guardrails_telemetry"
+require_relative "utils"
 
 # rubocop:disable Lint/AssignmentInCondition
 # rubocop:disable Style/AndOr
@@ -646,9 +647,8 @@ module Datadog
         nil
       end
 
-      # Re-raises a gate error: fatal exceptions always, every exception
-      # when the customer opted into propagation. Called from rescue blocks
-      # only.
+      # Re-raises a gate error when the exception propagation policy
+      # requires it. Called from rescue blocks only.
       #
       # @param exc [Exception] the in-flight exception
       # @return [void]
@@ -999,19 +999,20 @@ module Datadog
           )
         end
 
-        # Re-entrancy guard, mirroring the method-probe wrapper: the
-        # processing below dispatches interceptable stdlib methods
-        # (Kernel#send, Mutex#synchronize, WeakRef methods), and a nested
-        # method-probe firing during this callback must short-circuit
-        # instead of consuming rate-limit tokens and snapshotting
-        # DI-internal arguments. The prior guard state is restored so a
-        # hit nested inside other DI processing does not clear the outer
-        # guard. The guard starts after the untargeted match check above:
-        # an untargeted trace point invokes this callback for every line
-        # executed in the process, so the unmatched-line return would
-        # otherwise run the fiber-local guard round trip on each of them.
-        was_in_probe = DI.in_probe?
-        DI.enter_probe unless was_in_probe
+        # Re-entrancy guard, mirroring the method-probe wrapper. A hit while
+        # the guard is held comes from code DI runs during its own probe
+        # processing (snapshot building, or the correlation sampler reading
+        # its WeakRef ledger under the sampler mutex, where a nested gate
+        # call would fail on the recursive lock), so it is skipped. Holding
+        # the guard here makes method probes on the stdlib methods this
+        # callback dispatches short-circuit. The check runs after the
+        # untargeted match check above: an untargeted trace point invokes
+        # this callback for every line executed in the process, and the
+        # unmatched-line return keeps the fiber-local guard read off those
+        # lines.
+        return if DI.in_probe?
+
+        DI.enter_probe
         begin
           # We set the trace point on :return to be able to instrument
           # 'end' lines. This also causes the trace point to be invoked on
@@ -1088,7 +1089,7 @@ module Datadog
           check_and_disable_if_exceeded(probe, responder, di_start_time)
           nil
         ensure
-          DI.leave_probe unless was_in_probe
+          DI.leave_probe
         end
       rescue Exception => exc # standard:disable Lint/RescueException
         Datadog::DI.reraise_if_fatal(exc)
@@ -1210,29 +1211,23 @@ module Datadog
         raise Error::DITargetNotDefined, "Class not defined: #{cls_name}: #{exc.class}: #{exc.message}"
       end
 
-      # Matches a class name in the Datadog namespace, tolerating the alias
-      # forms that Object.const_get resolves to the same top-level constants.
-      # Two such forms exist: an optional leading "::" (Ruby's root-namespace
-      # prefix), and any number of leading "Object::" segments. Top-level
-      # constants are constants of Object, so "Object::Datadog::DI::Instrumenter"
-      # resolves to Datadog::DI::Instrumenter; without stripping "Object::" a
-      # probe could name a tracer-internal class through an Object:: alias and
-      # bypass the rejection, then get prepended onto tracer internals. These
-      # are the only alias paths to the top-level Datadog: "Foo::Datadog" does
-      # not resolve through const_get for an arbitrary Foo. Anchored at \A so
-      # the match decides in O(prefix length) without scanning.
-      DATADOG_NAMESPACE_TYPE_NAME = /\A(?:::)?(?:Object::)*Datadog(?:::|\z)/
+      # Matches the Datadog module name and the names under it, in the form
+      # returned by Utils.normalize_type_name.
+      DATADOG_NAMESPACE_TYPE_NAME = /\ADatadog(?:::|\z)/
       private_constant :DATADOG_NAMESPACE_TYPE_NAME
 
       # Returns true when +cls_name+ names the +Datadog+ module itself or
       # any class/module under it (e.g. +Datadog::Tracing::SpanOperation+).
-      # The check is purely textual on the probe's declared type name; it
-      # does not require the class to be loaded. A leading +::+ and any
-      # number of leading +Object::+ segments are treated the same as the
-      # bare form, since Object.const_get resolves those aliases to the same
-      # top-level constants.
+      # The check is purely textual on the probe's declared type name; the
+      # named class can be undefined at check time.
+      #
+      # Names written with a root namespace prefix, such as "::Datadog" or
+      # "Object::Datadog::DI::Instrumenter", match as well.
+      #
+      # @param cls_name [String] the probe's declared type name
+      # @return [Boolean] whether +cls_name+ names the Datadog module or a class or module under it
       def datadog_namespace_type_name?(cls_name)
-        DATADOG_NAMESPACE_TYPE_NAME.match?(cls_name)
+        DATADOG_NAMESPACE_TYPE_NAME.match?(Utils.normalize_type_name(cls_name))
       end
     end
   end

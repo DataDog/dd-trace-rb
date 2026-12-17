@@ -7,7 +7,7 @@ module Datadog
 
           SAMPLE_BODY_KEY: Symbol
 
-          def request_call: (::Excon::Middleware::Base::datum data) -> Excon::Middleware::Base::datum
+          def request_call: (::Excon::Middleware::Base::datum data) -> ::Excon::Middleware::Base::datum
 
           def response_call: (::Excon::Middleware::Base::datum data) -> ::Excon::Middleware::Base::datum
 
