@@ -1,6 +1,0 @@
-{
-  "type": "Fixed",
-  "product": "SSI",
-  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6841",
-  "message": "Fix `Bundler::GemNotFound` for `datadog` in Ruby processes started by an application that Bundler set up, such as a `system('ruby', ...)` call under `bundle exec`, with vendored and deployment bundles."
-}

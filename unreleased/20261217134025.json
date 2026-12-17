@@ -1,6 +1,0 @@
-{
-  "type": "Changed",
-  "product": "SSI",
-  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6841",
-  "message": "Skip injection in processes where Bundler has already set up the application's bundle, since `datadog` can no longer be added to it."
-}
