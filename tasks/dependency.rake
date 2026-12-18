@@ -1,6 +1,7 @@
 require_relative "appraisal_conversion"
 require_relative "prelock"
 require_relative "security_capabilities"
+require_relative "lockfile_edit"
 
 namespace :dependency do
   # Call outside `Bundler.with_unbundled_env`, which clears `BUNDLE_*` from `ENV`
@@ -163,7 +164,7 @@ namespace :dependency do
 
   internal_dep_pins.each_key do |gem|
     namespace gem do
-      desc "Pin #{gem} to a new version: rake dependency:#{gem}:pin[VERSION]"
+      desc "Pin #{gem} and edit its lockfiles: rake dependency:#{gem}:pin[VERSION]"
       task :pin, [:version] do |_t, args|
         version = args[:version]
         abort "Invalid version #{version.inspect}" unless version&.match?(/\A\d+(\.\d+)+\z/)
@@ -175,6 +176,9 @@ namespace :dependency do
           File.write(file, content.sub(pin) { replacement.call(version) })
           puts "Updated #{file}"
         end
+
+        dependency = Gem::Specification.load("datadog.gemspec").dependencies.find { |dep| dep.name == gem }
+        LockfileEdit.new(gem, version, requirement: dependency.requirement.to_s).call
       end
     end
   end
