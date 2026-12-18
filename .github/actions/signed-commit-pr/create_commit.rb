@@ -8,7 +8,6 @@
 # and sets no author, committer, or signature:
 # https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification#signature-verification-for-bots
 
-require "base64"
 require "json"
 require "open3"
 
@@ -77,7 +76,7 @@ class SignedCommit
   # Only for content JSON cannot carry verbatim; a request per blob is what
   # makes committing many files slow.
   def upload(content, sha)
-    uploaded = post("git/blobs", content: Base64.strict_encode64(content), encoding: "base64").fetch("sha")
+    uploaded = post("git/blobs", content: [content].pack("m0"), encoding: "base64").fetch("sha")
     raise Error, "Uploaded blob #{uploaded} does not match index blob #{sha}" unless uploaded == sha
 
     uploaded
