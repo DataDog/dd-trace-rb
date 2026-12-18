@@ -183,8 +183,8 @@ module Datadog
       #
       # This method is used by the test suite to wait until notifications have
       # been sent out, and could be used for graceful stopping of the
-      # worker thread. It also waits until the metric emitter has no
-      # pending points.
+      # worker thread. It also waits until the worker has submitted the
+      # metric emitter's pending points.
       def flush
         @lock.synchronize do
           @flush += 1
@@ -196,9 +196,8 @@ module Datadog
             end
 
             io_in_progress, queues_empty = @lock.synchronize do
-              [io_in_progress?, status_queue.empty? && snapshot_queue.empty?]
+              [io_in_progress?, status_queue.empty? && snapshot_queue.empty? && !metric_emitter.pending?]
             end
-            queues_empty &&= !metric_emitter.pending?
 
             if io_in_progress
               # If we just call Thread.pass we could be in a busy loop -
@@ -502,15 +501,30 @@ module Datadog
       # Submits the metric emitter's pending points. A flush that submitted
       # points counts as a send for the minimum send interval.
       #
+      # The I/O flag is set before the emitter takes its pending points.
+      # #flush reads the flag and the emitter's pending state under @lock,
+      # so it observes either the pending points or the submission in
+      # progress.
+      #
       # @return [Boolean] true when the flush submitted points
       def maybe_send_metrics
-        return false unless metric_emitter.flush
-
-        time = Core::Utils::Time.get_time
         @lock.synchronize do
-          @last_sent = time
+          @io_in_progress = true
         end
-        true
+        begin
+          submitted = metric_emitter.flush
+          if submitted
+            time = Core::Utils::Time.get_time
+            @lock.synchronize do
+              @last_sent = time
+            end
+          end
+          submitted
+        ensure
+          @lock.synchronize do
+            @io_in_progress = false
+          end
+        end
       end
     end
   end
