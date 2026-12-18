@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../core/remote/dispatcher"
+require_relative "evaluator_capabilities"
 
 module Datadog
   module OpenFeature
@@ -8,18 +9,21 @@ module Datadog
     module Remote
       class << self
         FFE_FLAG_CONFIGURATION_RULES = 1 << 46
+        FFE_FLAG_DEPENDENT_FLAG_VARIANT_KEY_V1 = 1 << 50
         FFE_PRODUCTS = ["FFE_FLAGS"].freeze
         FFE_CAPABILITIES = [FFE_FLAG_CONFIGURATION_RULES].freeze
 
         def capabilities
-          FFE_CAPABILITIES
+          return FFE_CAPABILITIES unless EvaluatorCapabilities.dependent_flags?
+
+          FFE_CAPABILITIES + [FFE_FLAG_DEPENDENT_FLAG_VARIANT_KEY_V1]
         end
 
         def products
           FFE_PRODUCTS
         end
 
-        def receivers(telemetry, component_provider:)
+        def receivers(telemetry, component_provider:, logger: Datadog.logger)
           matcher = Core::Remote::Dispatcher::Matcher::Product.new(FFE_PRODUCTS)
           receiver = Core::Remote::Dispatcher::Receiver.new(matcher) do |repository, changes|
             component = component_provider.call
@@ -27,8 +31,15 @@ module Datadog
 
             changes.each do |change|
               content = repository[change.path]
+              logger.debug do
+                version = content ? " (version #{content.version})" : ""
+                "Feature Flags: received Remote Configuration #{change.type} for #{change.path}#{version}"
+              end
 
               unless content || change.type == :delete
+                logger.debug do
+                  "Feature Flags: ignored Remote Configuration #{change.type} for #{change.path}: content is missing"
+                end
                 next telemetry.error("OpenFeature: Remote Configuration change is not present on #{change.type}")
               end
 

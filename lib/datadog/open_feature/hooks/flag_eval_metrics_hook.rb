@@ -7,15 +7,13 @@ module Datadog
     module Hooks
       # Records flag evaluation metrics via OpenTelemetry hook
       #
-      # Compatible with OpenFeature SDK >= 0.5.0 which provides the Hooks::Hook module,
-      # but also works with older versions since the SDK uses respond_to?(:finally)
-      # to detect hook capabilities.
+      # OpenFeature SDK 0.5.1 is the first release that defines Hooks::Hook and runs hooks.
       class FlagEvalMetricsHook
-        # Include the Hook module if available (SDK >= 0.5.0) for interface documentation
+        # Include the Hook module if available (SDK >= 0.5.1) for interface documentation
         # and default implementations of other hook methods (before, after, error)
         include ::OpenFeature::SDK::Hooks::Hook if defined?(::OpenFeature::SDK::Hooks::Hook)
 
-        # Returns true if the OpenFeature SDK supports hooks (>= 0.5.0)
+        # Returns true if the OpenFeature SDK supports hooks (>= 0.5.1)
         def self.available?
           !!defined?(::OpenFeature::SDK::Hooks::Hook)
         end
@@ -25,11 +23,15 @@ module Datadog
         end
 
         def finally(hook_context:, evaluation_details:, **_opts)
+          capture(hook_context.flag_key, evaluation_details)
+        end
+
+        def capture(flag_key, evaluation_details)
           metrics = @metrics
           return unless metrics
 
           metrics.record(
-            hook_context.flag_key,
+            flag_key,
             variant: evaluation_details.variant,
             reason: evaluation_details.reason,
             error_code: evaluation_details.error_code,

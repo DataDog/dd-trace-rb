@@ -42,15 +42,21 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
+
+      # HEAD is GitHub's PR merge commit; pull_request.base.sha can lag behind its first parent.
+      - name: Resolve base commit from merge ref
+        id: base-commit
+        run: echo "sha=$(git rev-parse HEAD^1)" >> "$GITHUB_OUTPUT"
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@651ff0d62c5c79bed6d53ec518387aae20e72c1a # v1.329.0
+        uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199 # v1.338.0
         with:
           ruby-version: "4.0"
 
       - name: Install steep
         # zizmor: ignore[adhoc-packages] pinned tool install for computing typing stats, not an app dependency
-        run: gem install steep -v 2.0
+        run: gem install steep -v 2.0 # MANUAL-PIN: steep
 
       - name: Copy scripts to directory outside of workspace
         run: |
@@ -69,7 +75,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: ${{ steps.base-commit.outputs.sha }}
 
       - name: Run typing stats on base commit
         id: typing-stats-base

@@ -14,6 +14,8 @@ module Datadog
 
       @type_name: String?
 
+      @normalized_type_name: String?
+
       @method_name: String?
 
       @template: String?
@@ -25,7 +27,7 @@ module Datadog
 
       @executed_on_line: bool?
 
-      @rate_limit: ::Integer
+      @rate_limit: (Float | Integer)
 
       @emitting_notified: bool
 
@@ -39,7 +41,7 @@ module Datadog
 	?max_capture_collection_size: Integer?, ?max_capture_string_length: Integer?,
 	?capture_expressions: Array[CaptureExpression],
 	?evaluate_at: Symbol?,
-	?rate_limit: Integer?) -> void
+	?rate_limit: (Float | Integer)?) -> void
 
       attr_reader condition: DI::EL::Expression?
 
@@ -52,6 +54,8 @@ module Datadog
       attr_reader line_no: Integer?
 
       attr_reader type_name: String?
+
+      attr_reader normalized_type_name: String?
 
       attr_reader method_name: String?
 
@@ -69,9 +73,13 @@ module Datadog
 
       attr_reader template: String?
       attr_reader template_segments: Array[String | DI::EL::Expression]?
+      attr_reader rate_limit: Float | Integer
+
       attr_reader rate_limiter: Datadog::Core::RateLimiter
 
       attr_reader condition_evaluation_failed_rate_limiter: Datadog::Core::RateLimiter?
+
+      def own_rate_limit_allows?: () -> bool
 
       def capture_snapshot?: () -> bool
       def capture_expressions?: () -> bool
@@ -84,7 +92,7 @@ module Datadog
       def method?: () -> bool
       def line_no!: () -> Integer
       def method_name!: () -> String
-      def location: () -> ::String
+      def location: () -> String
       def file_matches?: (String path) -> bool
       def emitting_notified?: () -> bool
       attr_writer emitting_notified: bool

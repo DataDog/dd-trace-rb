@@ -1,1 +1,1 @@
-FROM ghcr.io/datadog/images-rb/engines/ruby:3.0-centos-g77e33a123652958f60eee85c431b66ca946bd666
+FROM ghcr.io/datadog/images-rb/engines/ruby:3.0-centos-gca814228e82dee2b57282a45339014d6e2dfebfe

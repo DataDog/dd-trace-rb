@@ -172,7 +172,7 @@ RSpec.describe "Instrumentation integration" do
         let(:probe) do
           Datadog::DI::Probe.new(id: "1234", type: :log,
             type_name: "InstrumentationSpecTestClass", method_name: "test_method",
-            capture_snapshot: false,)
+            capture_snapshot: false)
         end
 
         it "invokes probe" do
@@ -213,26 +213,19 @@ RSpec.describe "Instrumentation integration" do
           let(:probe) do
             Datadog::DI::Probe.new(id: "1234", type: :log,
               type_name: "InstrumentationDelayedTestClass", method_name: "test_method",
-              capture_snapshot: false,)
+              capture_snapshot: false)
           end
 
-          it "installs probe which then is invoked and creates expected snapshot" do
+          def run_delayed_installation_test(expected_location_type:, &define_target_class)
             expect(diagnostics_transport).to receive(:send_diagnostics)
             # add_snapshot expectation replaces assertion on send_input
             expect(probe_manager.add_probe(probe)).to be false
 
-            # Probe should be pending
             expect(probe_manager.probe_repository.pending_probes).to eq(probe.id => probe)
             expect(probe_manager.probe_repository.installed_probes).to be_empty
 
-            class InstrumentationDelayedTestClass # rubocop:disable Lint/ConstantDefinitionInBlock
-              def test_method
-                43
-              end
-            end
+            target_class = define_target_class.call
 
-            # Probe should now be installed, verify it was moved in the
-            # accounting collections correctly.
             expect(probe_manager.probe_repository.pending_probes).to be_empty
             expect(probe_manager.probe_repository.installed_probes).to eq(probe.id => probe)
 
@@ -241,7 +234,7 @@ RSpec.describe "Instrumentation integration" do
               payload = payload_
             end
 
-            expect(InstrumentationDelayedTestClass.new.test_method).to eq(43)
+            expect(target_class.new.test_method).to eq(43)
             component.probe_notifier_worker.flush
 
             snapshot = payload.fetch(:debugger).fetch(:snapshot)
@@ -250,7 +243,7 @@ RSpec.describe "Instrumentation integration" do
               timestamp: Integer,
               evaluationErrors: [],
               probe: {id: "1234", version: 0, location: {
-                method: "test_method", type: "InstrumentationDelayedTestClass",
+                method: "test_method", type: expected_location_type,
               }},
               language: "ruby",
               stack: Array,
@@ -258,47 +251,89 @@ RSpec.describe "Instrumentation integration" do
             )
           end
 
-          context "when the class is a derived class" do
-            let(:probe) do
-              Datadog::DI::Probe.new(id: "1234", type: :log,
-                type_name: "InstrumentationDelayedDerivedTestClass", method_name: "test_method",
-                capture_snapshot: false,)
-            end
-
-            it "invokes probe and creates expected snapshot" do
-              expect(diagnostics_transport).to receive(:send_diagnostics)
-              # add_snapshot expectation replaces assertion on send_input
-              expect(probe_manager.add_probe(probe)).to be false
-
-              class InstrumentationDelayedBaseClass # rubocop:disable Lint/ConstantDefinitionInBlock
-              end
-
-              class InstrumentationDelayedDerivedTestClass < InstrumentationDelayedBaseClass # rubocop:disable Lint/ConstantDefinitionInBlock
+          it "installs probe which then is invoked and creates expected snapshot" do
+            run_delayed_installation_test(expected_location_type: "InstrumentationDelayedTestClass") do
+              class InstrumentationDelayedTestClass # rubocop:disable Lint/ConstantDefinitionInBlock
                 def test_method
                   43
                 end
               end
+              InstrumentationDelayedTestClass
+            end
+          end
 
-              payload = nil
-              expect(component.probe_notifier_worker).to receive(:add_snapshot) do |payload_|
-                payload = payload_
+          context "when the probe type name has a root namespace prefix" do
+            let(:probe) do
+              Datadog::DI::Probe.new(id: "1234", type: :log,
+                type_name: type_name, method_name: "test_method",
+                capture_snapshot: false)
+            end
+
+            context "when the type name starts with ::" do
+              let(:type_name) { "::InstrumentationDelayedRootPrefixTestClass" }
+
+              it "installs probe which then is invoked and creates snapshot with the type name as written" do
+                run_delayed_installation_test(expected_location_type: "::InstrumentationDelayedRootPrefixTestClass") do
+                  class InstrumentationDelayedRootPrefixTestClass # rubocop:disable Lint/ConstantDefinitionInBlock
+                    def test_method
+                      43
+                    end
+                  end
+                  InstrumentationDelayedRootPrefixTestClass
+                end
               end
+            end
 
-              expect(InstrumentationDelayedDerivedTestClass.new.test_method).to eq(43)
-              component.probe_notifier_worker.flush
+            context "when the type name starts with Object::" do
+              let(:type_name) { "Object::InstrumentationDelayedObjectPrefixTestClass" }
 
-              snapshot = payload.fetch(:debugger).fetch(:snapshot)
-              expect(snapshot).to match(
-                id: String,
-                timestamp: Integer,
-                evaluationErrors: [],
-                probe: {id: "1234", version: 0, location: {
-                  method: "test_method", type: "InstrumentationDelayedDerivedTestClass",
-                }},
-                language: "ruby",
-                stack: Array,
-                captures: {},
-              )
+              it "installs probe which then is invoked and creates snapshot with the type name as written" do
+                run_delayed_installation_test(expected_location_type: "Object::InstrumentationDelayedObjectPrefixTestClass") do
+                  class InstrumentationDelayedObjectPrefixTestClass # rubocop:disable Lint/ConstantDefinitionInBlock
+                    def test_method
+                      43
+                    end
+                  end
+                  InstrumentationDelayedObjectPrefixTestClass
+                end
+              end
+            end
+
+            context "when the type name starts with ::Object::" do
+              let(:type_name) { "::Object::InstrumentationDelayedRootObjectPrefixTestClass" }
+
+              it "installs probe which then is invoked and creates snapshot with the type name as written" do
+                run_delayed_installation_test(expected_location_type: "::Object::InstrumentationDelayedRootObjectPrefixTestClass") do
+                  class InstrumentationDelayedRootObjectPrefixTestClass # rubocop:disable Lint/ConstantDefinitionInBlock
+                    def test_method
+                      43
+                    end
+                  end
+                  InstrumentationDelayedRootObjectPrefixTestClass
+                end
+              end
+            end
+          end
+
+          context "when the class is a derived class" do
+            let(:probe) do
+              Datadog::DI::Probe.new(id: "1234", type: :log,
+                type_name: "InstrumentationDelayedDerivedTestClass", method_name: "test_method",
+                capture_snapshot: false)
+            end
+
+            it "invokes probe and creates expected snapshot" do
+              run_delayed_installation_test(expected_location_type: "InstrumentationDelayedDerivedTestClass") do
+                class InstrumentationDelayedBaseClass # rubocop:disable Lint/ConstantDefinitionInBlock
+                end
+
+                class InstrumentationDelayedDerivedTestClass < InstrumentationDelayedBaseClass # rubocop:disable Lint/ConstantDefinitionInBlock
+                  def test_method
+                    43
+                  end
+                end
+                InstrumentationDelayedDerivedTestClass
+              end
             end
           end
         end
@@ -307,7 +342,7 @@ RSpec.describe "Instrumentation integration" do
           let(:probe) do
             Datadog::DI::Probe.new(id: "1234", type: :log,
               type_name: "InstrumentationDelayedPartialTestClass", method_name: "test_method",
-              capture_snapshot: false,)
+              capture_snapshot: false)
           end
 
           it "invokes probe and creates expected snapshot" do
@@ -354,7 +389,7 @@ RSpec.describe "Instrumentation integration" do
           let(:probe) do
             Datadog::DI::Probe.new(id: "1234", type: :log,
               type_name: "InstrumentationVirtualTestClass", method_name: "test_method",
-              capture_snapshot: false,)
+              capture_snapshot: false)
           end
 
           it "invokes probe and creates expected snapshot" do
@@ -398,7 +433,7 @@ RSpec.describe "Instrumentation integration" do
         let(:probe) do
           Datadog::DI::Probe.new(id: "1234", type: :log,
             type_name: "InstrumentationSpecTestClass", method_name: "test_method",
-            capture_snapshot: true,)
+            capture_snapshot: true)
         end
 
         let(:expected_captures) do
@@ -460,7 +495,7 @@ RSpec.describe "Instrumentation integration" do
           let(:probe) do
             Datadog::DI::Probe.new(id: "1234", type: :log,
               type_name: "InstrumentationSpecTestClass", method_name: "mutating_method",
-              capture_snapshot: true,)
+              capture_snapshot: true)
           end
 
           let(:expected_captures) do
@@ -502,7 +537,7 @@ RSpec.describe "Instrumentation integration" do
           let(:probe) do
             Datadog::DI::Probe.new(id: "1234", type: :log,
               type_name: "InstrumentationSpecTestClass", method_name: "exception_method",
-              capture_snapshot: true,)
+              capture_snapshot: true)
           end
 
           it "populates throwable in captures" do
@@ -533,7 +568,7 @@ RSpec.describe "Instrumentation integration" do
           let(:probe) do
             Datadog::DI::Probe.new(id: "1234", type: :log,
               type_name: "InstrumentationSpecTestClass", method_name: "ivar_mutating_method",
-              capture_snapshot: true,)
+              capture_snapshot: true)
           end
 
           let(:expected_captures) do
@@ -788,6 +823,47 @@ RSpec.describe "Instrumentation integration" do
         end
       end
 
+      context "with capture expressions whose evaluation outlasts the per-fire time budget" do
+        before do
+          allow(settings.dynamic_instrumentation).to receive(:max_time_to_serialize_ms).and_return(5)
+        end
+
+        let(:probe) do
+          Datadog::DI::ProbeBuilder.build_from_remote_config(JSON.parse(probe_spec.to_json), logger: logger)
+        end
+
+        let(:probe_spec) do
+          {
+            id: "1234",
+            type: "LOG_PROBE",
+            where: {typeName: "InstrumentationSpecTestClass", methodName: "test_method"},
+            captureExpressions: [
+              {name: "count", expr: {dsl: "len(arg1)", json: {len: {ref: "arg1"}}}},
+              {name: "filtered", expr: {dsl: "arg1.filter(@it >= 0)",
+                                        json: {filter: [{ref: "arg1"}, {ge: [{ref: "@it"}, 0]}]}}},
+            ],
+          }
+        end
+
+        it "captures the expression evaluated within the budget and stops the one evaluating when it runs out" do
+          expect(diagnostics_transport).to receive(:send_diagnostics)
+          probe_manager.add_probe(probe)
+          payload = nil
+          expect(component.probe_notifier_worker).to receive(:add_snapshot) do |payload_|
+            payload = payload_
+          end
+
+          expect(InstrumentationSpecTestClass.new.test_method(Array.new(2_000_000) { |i| i })).to eq(42)
+          component.probe_notifier_worker.flush
+
+          captures = payload.fetch(:debugger).fetch(:snapshot).fetch(:captures)
+          expect(captures.fetch(:return).fetch(:captureExpressions)).to eq(
+            "count" => {type: "Integer", value: "2000000"},
+            "filtered" => {notCapturedReason: "timeout"},
+          )
+        end
+      end
+
       context "with snapshot capture and an exhausted per-fire time budget" do
         before do
           allow(settings.dynamic_instrumentation).to receive(:max_time_to_serialize_ms).and_return(0)
@@ -871,7 +947,7 @@ RSpec.describe "Instrumentation integration" do
           Datadog::DI::Probe.new(id: "1234", type: :log,
             type_name: "InstrumentationSpecTestClass", method_name: "mutating_method",
             capture_snapshot: true,
-            max_capture_string_length: 4,)
+            max_capture_string_length: 4)
         end
 
         it "truncates strings in entry args, return value, and self to the probe-level limit" do
@@ -902,7 +978,7 @@ RSpec.describe "Instrumentation integration" do
           Datadog::DI::Probe.new(id: "1234", type: :log,
             type_name: "InstrumentationSpecTestClass", method_name: "collection_method",
             capture_snapshot: true,
-            max_capture_collection_size: 2,)
+            max_capture_collection_size: 2)
         end
 
         it "truncates arrays in entry args, return value, and self ivar to the probe-level limit" do
@@ -1202,7 +1278,7 @@ RSpec.describe "Instrumentation integration" do
         let(:probe) do
           Datadog::DI::Probe.new(id: "1234", type: :log,
             file: "instrumentation_integration_test_class.rb", line_no: 40,
-            capture_snapshot: false,)
+            capture_snapshot: false)
         end
 
         before do
@@ -1302,7 +1378,7 @@ RSpec.describe "Instrumentation integration" do
           let(:probe) do
             Datadog::DI::Probe.new(id: "1234", type: :log,
               file: "instrumentation_integration_test_class.rb", line_no: 42,
-              capture_snapshot: false,)
+              capture_snapshot: false)
           end
 
           include_examples "simple log probe"
@@ -1312,7 +1388,7 @@ RSpec.describe "Instrumentation integration" do
           let(:probe) do
             Datadog::DI::Probe.new(id: "1234", type: :log,
               file: "instrumentation_integration_test_class.rb", line_no: 53,
-              capture_snapshot: false,)
+              capture_snapshot: false)
           end
 
           it "invokes probe" do
@@ -1382,7 +1458,7 @@ RSpec.describe "Instrumentation integration" do
           let(:probe) do
             Datadog::DI::Probe.new(id: "1234", type: :log,
               file: "instrumentation_integration_test_class.rb", line_no: 64,
-              capture_snapshot: false,)
+              capture_snapshot: false)
           end
 
           let(:call_target) do
@@ -1396,7 +1472,7 @@ RSpec.describe "Instrumentation integration" do
           let(:probe) do
             Datadog::DI::Probe.new(id: "1234", type: :log,
               file: "instrumentation_integration_test_class.rb", line_no: 66,
-              capture_snapshot: false,)
+              capture_snapshot: false)
           end
 
           let(:call_target) do
@@ -1410,7 +1486,7 @@ RSpec.describe "Instrumentation integration" do
           let(:probe) do
             Datadog::DI::Probe.new(id: "1234", type: :log,
               file: "instrumentation_integration_test_class.rb", line_no: 70,
-              capture_snapshot: false,)
+              capture_snapshot: false)
           end
 
           # We currently are not told that the line is not executable.
@@ -1424,7 +1500,7 @@ RSpec.describe "Instrumentation integration" do
           let(:probe) do
             Datadog::DI::Probe.new(id: "1234", type: :log,
               file: "instrumentation_integration_test_class.rb", line_no: 53,
-              capture_snapshot: false,)
+              capture_snapshot: false)
           end
 
           before do
@@ -1458,7 +1534,7 @@ RSpec.describe "Instrumentation integration" do
         let(:probe) do
           Datadog::DI::Probe.new(id: "1234", type: :log,
             file: "instrumentation_integration_test_class.rb", line_no: 40,
-            capture_snapshot: true,)
+            capture_snapshot: true)
         end
 
         let(:expected_captures) do
@@ -1522,7 +1598,7 @@ RSpec.describe "Instrumentation integration" do
           let(:probe) do
             Datadog::DI::Probe.new(id: "1234", type: :log,
               file: "instrumentation_integration_test_class.rb", line_no: 27,
-              capture_snapshot: true,)
+              capture_snapshot: true)
           end
 
           let(:expected_captures) do
@@ -1550,7 +1626,7 @@ RSpec.describe "Instrumentation integration" do
             Datadog::DI::Probe.new(id: "1234", type: :log,
               file: "instrumentation_integration_test_class.rb", line_no: 40,
               capture_snapshot: true,
-              max_capture_collection_size: 1,)
+              max_capture_collection_size: 1)
           end
 
           it "truncates the redacted hash local to the probe-level limit" do
@@ -1581,7 +1657,7 @@ RSpec.describe "Instrumentation integration" do
 
           let(:probe) do
             Datadog::DI::Probe.new(id: "1234", type: :log,
-              file: "instrumentation_integration_test_class_2.rb", line_no: 10,)
+              file: "instrumentation_integration_test_class_2.rb", line_no: 10)
           end
 
           it "instruments file when it is loaded" do
@@ -1613,7 +1689,7 @@ RSpec.describe "Instrumentation integration" do
           context "untargeted trace points enabled" do
             let(:probe) do
               Datadog::DI::Probe.new(id: "1234", type: :log,
-                file: "instrumentation_integration_test_class_3.rb", line_no: 10,)
+                file: "instrumentation_integration_test_class_3.rb", line_no: 10)
             end
 
             before do
@@ -1650,7 +1726,7 @@ RSpec.describe "Instrumentation integration" do
           context "untargeted trace points disabled" do
             let(:probe) do
               Datadog::DI::Probe.new(id: "1234", type: :log,
-                file: "instrumentation_integration_test_class_4.rb", line_no: 20,)
+                file: "instrumentation_integration_test_class_4.rb", line_no: 20)
             end
 
             before do
@@ -1687,7 +1763,7 @@ RSpec.describe "Instrumentation integration" do
         let(:probe) do
           Datadog::DI::Probe.new(id: "1234", type: :log,
             file: "instrumentation_integration_test_class.rb", line_no: 40,
-            capture_snapshot: false,)
+            capture_snapshot: false)
         end
 
         it "notifies agent that probe is emitting" do
@@ -1831,7 +1907,7 @@ RSpec.describe "Instrumentation integration" do
           type: :log,
           type_name: "InstrumentationSpecTestClass",
           method_name: "binary_data_param_method",
-          capture_snapshot: true
+          capture_snapshot: true,
         )
       end
 
@@ -1920,7 +1996,7 @@ RSpec.describe "Instrumentation integration" do
           type: :log,
           type_name: "InstrumentationSpecTestClass",
           method_name: "binary_data_method",
-          capture_snapshot: true
+          capture_snapshot: true,
         )
       end
 
@@ -2000,7 +2076,7 @@ RSpec.describe "Instrumentation integration" do
 
       it "drops the overflowing snapshot and emits the canonical queueFull drop metric" do
         expect(telemetry).to receive(:inc).with("debugger", "events.dropped", 1,
-          tags: {reason: "queueFull", event_type: "snapshot"},)
+          tags: {reason: "queueFull", event_type: "snapshot"})
         expect(input_transport).not_to receive(:send_input)
 
         probe_manager.add_probe(probe)
@@ -2029,7 +2105,7 @@ RSpec.describe "Instrumentation integration" do
       let(:agent_settings) do
         instance_double(
           Datadog::Core::Configuration::AgentSettings,
-          hostname: "localhost", port: http_server_port, timeout_seconds: 1, ssl: false
+          hostname: "localhost", port: http_server_port, timeout_seconds: 1, ssl: false,
         )
       end
 
@@ -2053,9 +2129,9 @@ RSpec.describe "Instrumentation integration" do
       shared_examples "drops the snapshot at the transport and emits the payloadTooLarge metrics" do
         it "drops the snapshot, keeps the probe enabled and emits the canonical drop metrics" do
           expect(telemetry).to receive(:inc).with("debugger", "events.dropped", 1,
-            tags: {reason: "payloadTooLarge", event_type: "snapshot"},)
+            tags: {reason: "payloadTooLarge", event_type: "snapshot"})
           expect(telemetry).to receive(:inc).with("debugger", "guardrails.queue.dropped_bytes",
-            be > 2_000, tags: {reason: "payloadTooLarge", event_type: "snapshot"},)
+            be > 2_000, tags: {reason: "payloadTooLarge", event_type: "snapshot"})
 
           probe_manager.add_probe(probe)
 
@@ -2077,6 +2153,46 @@ RSpec.describe "Instrumentation integration" do
         let(:captured_value) { "あ" * 700 }
 
         include_examples "drops the snapshot at the transport and emits the payloadTooLarge metrics"
+      end
+
+      context "when pruning the captured argument fits the snapshot within the limit" do
+        let(:payload_limit) { 40_000 }
+
+        let(:settings) do
+          super().tap do |settings|
+            settings.agent.host = "localhost"
+            settings.agent.port = http_server_port
+            settings.agent.use_ssl = false
+            settings.agent.timeout_seconds = 1
+          end
+        end
+
+        let(:agent_settings) { Datadog::Core::Configuration::AgentSettingsResolver.call(settings, logger: nil) }
+
+        before do
+          stub_const("Datadog::DI::Transport::Input::Transport::MAX_SERIALIZED_SNAPSHOT_SIZE", payload_limit)
+          settings.dynamic_instrumentation.max_capture_string_length = 50_000
+        end
+
+        it "sends the snapshot with the argument pruned and emits the payloadTooLarge capture.incomplete metric" do
+          expect(telemetry).to receive(:inc).with("debugger", "capture.incomplete", 1,
+            tags: {reason: "payloadTooLarge", event_type: "snapshot"})
+          expect(telemetry).not_to receive(:inc).with("debugger", "events.dropped", any_args)
+
+          probe_manager.add_probe(probe)
+
+          InstrumentationSpecTestClass.new.test_method("A" * 50_000)
+          component.probe_notifier_worker.flush
+
+          expect(input_requests.size).to eq 1
+          snapshots = JSON.parse(input_requests.first)
+          expect(snapshots.size).to eq 1
+          snapshot = snapshots.first
+          expect(snapshot.dig("debugger", "snapshot", "captures", "entry", "arguments", "arg1")).to eq("pruned" => true)
+          expect(snapshot.dig("debugger", "snapshot", "probe", "id")).to eq "payload-too-large-test"
+          expect(JSON.dump(snapshot).bytesize).to be <= payload_limit
+          expect(probe.enabled?).to be true
+        end
       end
     end
   end

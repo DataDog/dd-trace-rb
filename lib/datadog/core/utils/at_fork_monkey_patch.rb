@@ -65,7 +65,7 @@ module Datadog
             end
           end
 
-          error = nil
+          error = nil #: Exception?
           callbacks.each do |callback|
             next if started && callback.group && !started.key?(callback.group)
 
@@ -86,18 +86,17 @@ module Datadog
         end
         private_class_method :run_parent_cleanup
 
-        # Registers a block to run at the given fork +stage+ (+:before+,
-        # +:parent+, or +:child+).
-        #
-        # Returns the registered block so callers can keep a handle to it and
-        # later deregister it via {.remove_at_fork}.
-        def self.at_fork(stage, &block)
-          raise(ArgumentError, "Missing block argument") unless block
+        # This is a Module or Class to avoid the usual sharp edge we have with blocks -- they capture self,
+        # and thus can leak the instance that does the registration if not handled correctly.
+        def self.at_fork_in_child(klass, method_name)
+          raise ArgumentError, "Expected a class or module for a process-lifetime fork hook" unless klass.is_a?(Module)
+
+          block = klass.method(method_name).to_proc #: ^() -> void
 
           AT_FORK_REGISTRY_MUTEX.synchronize do
             current = @at_fork_blocks
             @at_fork_blocks = current.merge(
-              stage => (blocks_for(current, stage) + [Callback.new(block)]).freeze
+              child: (current.fetch(:child) + [Callback.new(block)]).freeze,
             ).freeze
           end
 
@@ -120,16 +119,15 @@ module Datadog
           blocks
         end
 
-        # Deregisters a block previously registered with {.at_fork} for the given
+        # Deregisters a block previously registered with {.at_fork_in_child} or {.at_fork_blocks} for the given
         # +stage+. It is a no-op (does not raise) when +block+ was never
-        # registered (or was already removed). Raises +ArgumentError+ for an
-        # unknown stage, matching the {.at_fork} contract.
+        # registered (or was already removed). Raises +ArgumentError+ for an unknown stage.
         def self.remove_at_fork(stage, block)
           AT_FORK_REGISTRY_MUTEX.synchronize do
             current = @at_fork_blocks
             callbacks = blocks_for(current, stage)
             @at_fork_blocks = current.merge(
-              stage => callbacks.reject { |callback| callback.block.equal?(block) }.freeze
+              stage => callbacks.reject { |callback| callback.block.equal?(block) }.freeze,
             ).freeze
           end
 
@@ -170,7 +168,7 @@ module Datadog
                 # Invoke original block
                 yield
               end
-            end
+            end #: (^() -> void)?
 
             begin
               # Run pre-fork callbacks in the parent, just before forking.

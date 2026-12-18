@@ -198,6 +198,12 @@ appraise 'sneakers' do
   gem 'sneakers', '= 2.12.0' # Sneakers is not receiving updates anymore and 2.12.0 is the last version
 end
 
+build_coverage_matrix('active-record', [6], gem: 'activerecord', meta: {
+  'mysql2' => '< 1',
+  'pg' => '>= 0.18.4',
+  'sqlite3' => '~> 1.4.1',
+})
+
 appraise 'relational_db' do
   gem 'activerecord', '~> 6.0.0'
   gem 'delayed_job'
@@ -264,11 +270,6 @@ end
 
 appraise 'opentelemetry' do
   gem 'opentelemetry-sdk', '~> 1.1'
-end
-
-appraise 'opentelemetry_otlp' do
-  gem 'opentelemetry-sdk', '~> 1.1'
-  gem 'opentelemetry-exporter-otlp'
 end
 
 appraise 'presto-client' do

@@ -16,7 +16,21 @@ include:
   - local: ".gitlab/benchmarks.yml"
   - project: "DataDog/apm-reliability/apm-sdks-benchmarks"
     file: ".gitlab/ci-ruby-acme-parallel.yml"
-    ref: "e6d019540e3522c644914f175e5669fc18baee87" # apm-sdks-benchmarks#303 merge commit
+    ref: "21bd980b848fa2a6159b4ba70043e5fc2f162a58" # apm-sdks-benchmarks#391 merge commit
+  # Speedlab macrobenchmarks measuring this pipeline's build; allowed to fail, started per
+  # the workflow:rules below. See .gitlab/benchmarks/README.md.
+  - project: "DataDog/apm-reliability/speedlab"
+    file: ".gitlab/ci-sdk-ruby-acme.yml"
+    ref: "a66a5d18ef5669bbd6ec100dfac7a0d2a583734b"
+    inputs:
+      stage: macrobenchmarks
+      speedlab_ref: "a66a5d18ef5669bbd6ec100dfac7a0d2a583734b"
+  - project: "DataDog/apm-reliability/speedlab"
+    file: ".gitlab/ci-sdk-ruby-gitlab.yml"
+    ref: "a66a5d18ef5669bbd6ec100dfac7a0d2a583734b"
+    inputs:
+      stage: macrobenchmarks
+      speedlab_ref: "a66a5d18ef5669bbd6ec100dfac7a0d2a583734b"
   # LLM validation gate (prompt/AGENTS.md regression testing) — see ci/README.md in that repo.
   # Pin both refs identically; bump together to adopt a new release.
   - project: "ddoghq/llm-validation-platform"
@@ -38,6 +52,7 @@ variables:
   REPO_NOTIFICATION_CHANNEL: "#guild-dd-ruby-notifications"
   OCI_PACKAGE_MAX_SIZE_BYTES: 40000000
   LIB_INJECTION_IMAGE_MAX_SIZE_BYTES: 40000000
+  SUPPORTED_VERSIONS_GENERATOR: ".gitlab/generate_supported_versions.rb"
 
 default:
   tags: ["arch:amd64"]
@@ -59,6 +74,15 @@ default:
   - .gitlab/one-pipeline.locked.yml
   - lib-injection/requirements.json
 
+# The Speedlab rules below only add SPEEDLAB_RUN / SPEEDLAB_RUN_JOBS to pipelines that the
+# next rule already matches, so every pipeline keeps its SSI routing. Speedlab cadence:
+# - master schedule (nightly) and vX.Y.Z release tags: all benchmark jobs start.
+# - other master pipelines: speedlab-ruby-acme starts; the rest stay manual.
+# - anything else (PR branches, release, *-stable, pipelines run with
+#   FORCE_SHARED_PIPELINE or SKIP_SHARED_PIPELINE): manual.
+# Pipeline variables override these: a pipeline run with SPEEDLAB_RUN=true starts the jobs on
+# any branch. On master it still gets the SPEEDLAB_RUN_JOBS subset below unless
+# SPEEDLAB_RUN_JOBS is also set (e.g. /.*/). See .gitlab/benchmarks/README.md.
 workflow:
   auto_cancel:
     on_new_commit: interruptible
@@ -66,9 +90,18 @@ workflow:
     # Escape hatch to force the full SSI pipeline on an otherwise-skipped push.
     - if: '$FORCE_SHARED_PIPELINE == "true"'
     - if: '$SKIP_SHARED_PIPELINE == "true"'
+    - if: '$CI_PIPELINE_SOURCE == "schedule" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+      variables:
+        SPEEDLAB_RUN: "true"
     - if: '$CI_PIPELINE_SOURCE == "schedule"'
+    - if: '$CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/'
+      variables:
+        SPEEDLAB_RUN: "true"
     - if: '$CI_COMMIT_TAG'
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+      variables:
+        SPEEDLAB_RUN: "true"
+        SPEEDLAB_RUN_JOBS: /^speedlab-ruby-acme$/
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
       changes:
         paths: *ssi_relevant_paths
@@ -237,14 +270,25 @@ requirements_json_test:
     REQUIREMENTS_BLOCK_JSON_PATH: "lib-injection/test_block.json"
     REQUIREMENTS_ALLOW_JSON_PATH: "lib-injection/test_allow.json"
 
+# One-pipeline's packaging image has no Ruby.
+generate-supported-versions:
+  image: $DOCKER_REGISTRY/images/mirror/ruby:3.2.2
+  before_script:
+    - curl -sSfL "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o /tmp/awscliv2.zip
+    - unzip -q /tmp/awscliv2.zip -d /tmp
+    - /tmp/aws/install
+    - bundle install
+
 configure_system_tests:
   variables:
-    SYSTEM_TESTS_REF: 1f289cff86f5ec2a61502f179ede8960bda417fb # Automated: Updated by .github/workflows/update-system-tests.yml.
+    SYSTEM_TESTS_REF: 749fafec1a62b187608519c7df52f4cfca82e050 # Automated: Updated by .github/workflows/update-system-tests.yml.
     SYSTEM_TESTS_SCENARIOS_GROUPS: "simple_onboarding,simple_onboarding_appsec,lib-injection,docker_ssi"
     SYSTEM_TEST_BUILD_ATTEMPTS: 3
 
 save_versions:
-  image: $DOCKER_REGISTRY/images/mirror/ruby:3.2.2
+  # git >= 2.32 is required so the runner-injected GIT_CONFIG_GLOBAL
+  # (gitretriever mirror auth) is honored. ruby:3.2.x images ship git 2.30.
+  image: $DOCKER_REGISTRY/images/mirror/ruby:3.4.4
   stage: package
   needs: []
   script:

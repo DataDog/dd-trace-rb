@@ -50,6 +50,25 @@ All changes should be covered by corresponding RSpec tests. Unit tests are prefe
 
 ### Running tests
 
+#### Canonical feature flag fixtures
+
+The OpenFeature specs evaluate the canonical corpus from
+[`DataDog/ffe-system-test-data`](https://github.com/DataDog/ffe-system-test-data).
+The corpus is not checked in. The pin is `tasks/lib/fixtures/ffe/version`, a
+bare upstream commit SHA. `bundle exec rake test:open_feature` downloads
+the pinned corpus into `tmp/ffe-system-test-data/<commit>/` first, so it needs
+network access once per pinned commit and works offline afterward.
+
+Run `bundle exec rake fixtures:ffe:download` to prefetch the pinned corpus, or
+`rake -f tasks/fixtures.rake fixtures:ffe:download` outside a bundled
+session. Both are no-ops when the corpus is already cached.
+
+The weekly/manual [update workflow](../.github/workflows/update-ffe-fixtures.yml)
+opens a signed draft PR that bumps the pinned commit only when upstream fixture
+bytes change. It leaves an existing update PR untouched, so evaluator fixes can
+be added there. New cases may expose evaluator bugs: fix those before accepting
+the update, and change shared expectations upstream rather than locally.
+
 #### For the core library
 
 Any file that is **not** inside a `contrib` folder is part of the core library.
@@ -410,18 +429,22 @@ For non-Ruby code, follow the instructions below to debug locally, if CI failed 
 
 - For `yamllint`, run:
 ```bash
-docker run --rm -v $(pwd):/dd-trace-rb -w /dd-trace-rb cytopia/yamllint .
+pipx run yamllint==1.38.0 .
 ```
 
 - For `actionlint`, run:
 ```bash
-docker run --rm -v $(pwd):/dd-trace-rb -w /dd-trace-rb rhysd/actionlint -color
+docker run --rm -v $(pwd):/dd-trace-rb -w /dd-trace-rb rhysd/actionlint:1.7.8 -color
 ```
 
 - For `zizmor`, run:
 ```bash
-docker run --rm -v $(pwd):/dd-trace-rb -w /dd-trace-rb -e GH_TOKEN=$(gh auth token) ghcr.io/woodruffw/zizmor --min-severity low .
+docker run --rm -v $(pwd):/dd-trace-rb -w /dd-trace-rb -e GH_TOKEN=$(gh auth token) ghcr.io/zizmorcore/zizmor:1.31.1 --min-severity low .
 ```
+
+The versions above must match the pins in `.github/workflows/check.yml`. Update them together.
+
+Dependabot only updates action references (`uses:`). Container image tags in workflows, such as `datadog/ci`, are bumped by hand. Search for `MANUAL-PIN` to find every hand-bumped tool version.
 
 #### Dependency audit (bundler-audit)
 
@@ -485,41 +508,24 @@ docker run \
 > This is relevant for **internal** use only.
 
 To trigger CI for community PRs, you need to clone the PR branch locally and
-push it to the `dd-trace-rb` repository. Here's how to do it using [GitHub CLI](https://cli.github.com/):
+push it to the `dd-trace-rb` repository. Here's how to do it using [GitHub CLI](https://cli.github.com/).
 
-```console
-$ gh pr checkout 9999
-From github.com:DataDog/dd-trace-rb
- * [new ref]               refs/pull/9999/head -> some-branch
-Switched to branch 'some-branch'
+First, set the community PR number and check out its branch:
+
+```bash
+COMMUNITY_PR=9999
+gh pr checkout "$COMMUNITY_PR"
 ```
 
-Next, push that branch to the `dd-trace-rb` repository with an arbitrary name.
-For example, use `community/pr-9999`:
+Next, push that branch to the `dd-trace-rb` repository with an arbitrary name:
 
-```console
-$ git push origin HEAD:community/pr-9999
-Enumerating objects: 45, done.
-Counting objects: 100% (42/42), done.
-Delta compression using up to 16 threads
-Compressing objects: 100% (25/25), done.
-Writing objects: 100% (25/25), 7.41 KiB | 7.41 MiB/s, done.
-Total 25 (delta 17), reused 0 (delta 0), pack-reused 0 (from 0)
-remote: Resolving deltas: 100% (17/17), completed with 15 local objects.
-remote:
-remote: Create a pull request for 'community/pr-9999' on GitHub by visiting:
-remote:      https://github.com/DataDog/dd-trace-rb/pull/new/community/pr-9999
-remote:
-To github.com:DataDog/dd-trace-rb.git
- * [new branch]            some-branch -> community/pr-9999
+```bash
+git push origin "HEAD:community/pr-$COMMUNITY_PR"
 ```
 
 Finally, create a draft PR with a clear title indicating this is a trigger PR
 that **should not** be merged:
 
-```console
-$ gh pr create --draft --head community/pr-9999 --title "[IGNORE] Community PR 9999" --body ":warning: DO NOT MERGE :warning:"
-Creating pull request for community/pr-9999 into master in DataDog/dd-trace-rb
-
-https://github.com/DataDog/dd-trace-rb/pull/0000
+```bash
+gh pr create --draft --head "community/pr-$COMMUNITY_PR" --title "[IGNORE] Community PR $COMMUNITY_PR" --body ':warning: DO NOT MERGE :warning: <!-- pr-body: skip -->'
 ```

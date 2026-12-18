@@ -66,8 +66,7 @@ RSpec.describe Datadog::DI::Serializer do
   let(:logger) { instance_double(Datadog::Core::Logger).as_null_object }
 
   let(:guardrails_telemetry) do
-    Datadog::DI::GuardrailsTelemetry.new(settings: settings,
-      logger: instance_double(Datadog::Core::Logger).as_null_object, telemetry: nil)
+    Datadog::DI::GuardrailsTelemetry.new(telemetry: nil)
   end
 
   let(:serializer) do
@@ -106,7 +105,7 @@ RSpec.describe Datadog::DI::Serializer do
       {name: "AR model with filled out attributes",
        input: -> {
                 SerializerRailsSpecTestBasicModel.new(
-                  title: "Hello, world!", created_at: Time.utc(2020, 1, 2), updated_at: Time.utc(2020, 1, 3)
+                  title: "Hello, world!", created_at: Time.utc(2020, 1, 2), updated_at: Time.utc(2020, 1, 3),
                 )
               },
        expected: {type: "SerializerRailsSpecTestBasicModel", entries: [[
@@ -124,7 +123,7 @@ RSpec.describe Datadog::DI::Serializer do
       {name: "AR model with filled out attributes and persisted",
        input: -> {
                 SerializerRailsSpecTestBasicModel.create!(
-                  title: "Hello, world!", created_at: Time.utc(2020, 1, 2), updated_at: Time.utc(2020, 1, 3)
+                  title: "Hello, world!", created_at: Time.utc(2020, 1, 2), updated_at: Time.utc(2020, 1, 3),
                 )
               },
        expected: {type: "SerializerRailsSpecTestBasicModel", entries: [[

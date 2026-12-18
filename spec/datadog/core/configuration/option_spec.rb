@@ -163,7 +163,7 @@ RSpec.describe Datadog::Core::Configuration::Option do
               expect(args).to include(
                 setter_value,
                 old_value,
-                Datadog::Core::Configuration::Option::Precedence::PROGRAMMATIC
+                Datadog::Core::Configuration::Option::Precedence::PROGRAMMATIC,
               )
               expect(block).to be after_set
               after_set.call
@@ -196,7 +196,7 @@ RSpec.describe Datadog::Core::Configuration::Option do
           expect(after_set).to receive(:call).with(
             :original_value,
             nil,
-            Datadog::Core::Configuration::Option::Precedence::REMOTE_CONFIGURATION
+            Datadog::Core::Configuration::Option::Precedence::REMOTE_CONFIGURATION,
           )
           allow(after_set).to receive(:call).with(:override, :original_value, anything)
 
@@ -208,7 +208,7 @@ RSpec.describe Datadog::Core::Configuration::Option do
           expect(after_set).to receive(:call).with(
             :override,
             :original_value,
-            Datadog::Core::Configuration::Option::Precedence::REMOTE_CONFIGURATION
+            Datadog::Core::Configuration::Option::Precedence::REMOTE_CONFIGURATION,
           )
           option.set(:override, precedence: Datadog::Core::Configuration::Option::Precedence::REMOTE_CONFIGURATION)
           expect(option.get).to eq(:override)
@@ -250,7 +250,7 @@ RSpec.describe Datadog::Core::Configuration::Option do
           expect(after_set).to receive(:call).with(
             :original_value,
             nil,
-            Datadog::Core::Configuration::Option::Precedence::PROGRAMMATIC
+            Datadog::Core::Configuration::Option::Precedence::PROGRAMMATIC,
           )
 
           option.set(:original_value, precedence: Datadog::Core::Configuration::Option::Precedence::PROGRAMMATIC)
@@ -261,7 +261,7 @@ RSpec.describe Datadog::Core::Configuration::Option do
           expect(after_set).to receive(:call).with(
             :override,
             :original_value,
-            Datadog::Core::Configuration::Option::Precedence::REMOTE_CONFIGURATION
+            Datadog::Core::Configuration::Option::Precedence::REMOTE_CONFIGURATION,
           )
           option.set(:override, precedence: Datadog::Core::Configuration::Option::Precedence::REMOTE_CONFIGURATION)
           expect(option.get).to eq(:override)
@@ -271,7 +271,7 @@ RSpec.describe Datadog::Core::Configuration::Option do
           expect(after_set).to receive(:call).with(
             :override,
             :original_value,
-            Datadog::Core::Configuration::Option::Precedence::PROGRAMMATIC
+            Datadog::Core::Configuration::Option::Precedence::PROGRAMMATIC,
           )
           option.set(:override, precedence: Datadog::Core::Configuration::Option::Precedence::PROGRAMMATIC)
           expect(option.get).to eq(:override)
@@ -294,7 +294,7 @@ RSpec.describe Datadog::Core::Configuration::Option do
           expect(after_set).to receive(:call).with(
             :original_value,
             nil,
-            Datadog::Core::Configuration::Option::Precedence::DEFAULT
+            Datadog::Core::Configuration::Option::Precedence::DEFAULT,
           )
 
           option.set(:original_value, precedence: Datadog::Core::Configuration::Option::Precedence::DEFAULT)
@@ -304,7 +304,7 @@ RSpec.describe Datadog::Core::Configuration::Option do
           expect(after_set).to receive(:call).with(
             :override,
             :original_value,
-            Datadog::Core::Configuration::Option::Precedence::REMOTE_CONFIGURATION
+            Datadog::Core::Configuration::Option::Precedence::REMOTE_CONFIGURATION,
           )
           option.set(:override, precedence: Datadog::Core::Configuration::Option::Precedence::REMOTE_CONFIGURATION)
           expect(option.get).to eq(:override)
@@ -314,7 +314,7 @@ RSpec.describe Datadog::Core::Configuration::Option do
           expect(after_set).to receive(:call).with(
             :override,
             :original_value,
-            Datadog::Core::Configuration::Option::Precedence::PROGRAMMATIC
+            Datadog::Core::Configuration::Option::Precedence::PROGRAMMATIC,
           )
           option.set(:override, precedence: Datadog::Core::Configuration::Option::Precedence::PROGRAMMATIC)
           expect(option.get).to eq(:override)
@@ -324,7 +324,7 @@ RSpec.describe Datadog::Core::Configuration::Option do
           expect(after_set).to receive(:call).with(
             :override,
             :original_value,
-            Datadog::Core::Configuration::Option::Precedence::DEFAULT
+            Datadog::Core::Configuration::Option::Precedence::DEFAULT,
           )
           option.set(:override, precedence: Datadog::Core::Configuration::Option::Precedence::DEFAULT)
           expect(option.get).to eq(:override)
@@ -609,7 +609,7 @@ RSpec.describe Datadog::Core::Configuration::Option do
           before do
             option.set(
               Datadog::Core::Configuration::Option::Precedence::PROGRAMMATIC,
-              precedence: Datadog::Core::Configuration::Option::Precedence::PROGRAMMATIC
+              precedence: Datadog::Core::Configuration::Option::Precedence::PROGRAMMATIC,
             )
 
             option.unset(Datadog::Core::Configuration::Option::Precedence::DEFAULT)
@@ -625,7 +625,7 @@ RSpec.describe Datadog::Core::Configuration::Option do
           before do
             option.set(
               Datadog::Core::Configuration::Option::Precedence::PROGRAMMATIC,
-              precedence: Datadog::Core::Configuration::Option::Precedence::PROGRAMMATIC
+              precedence: Datadog::Core::Configuration::Option::Precedence::PROGRAMMATIC,
             )
 
             option.unset(Datadog::Core::Configuration::Option::Precedence::PROGRAMMATIC)
@@ -641,7 +641,7 @@ RSpec.describe Datadog::Core::Configuration::Option do
           before do
             option.set(
               Datadog::Core::Configuration::Option::Precedence::PROGRAMMATIC,
-              precedence: Datadog::Core::Configuration::Option::Precedence::PROGRAMMATIC
+              precedence: Datadog::Core::Configuration::Option::Precedence::PROGRAMMATIC,
             )
 
             option.unset(Datadog::Core::Configuration::Option::Precedence::REMOTE_CONFIGURATION)
@@ -659,11 +659,11 @@ RSpec.describe Datadog::Core::Configuration::Option do
           before do
             option.set(
               Datadog::Core::Configuration::Option::Precedence::ENVIRONMENT,
-              precedence: Datadog::Core::Configuration::Option::Precedence::ENVIRONMENT
+              precedence: Datadog::Core::Configuration::Option::Precedence::ENVIRONMENT,
             )
             option.set(
               Datadog::Core::Configuration::Option::Precedence::PROGRAMMATIC,
-              precedence: Datadog::Core::Configuration::Option::Precedence::PROGRAMMATIC
+              precedence: Datadog::Core::Configuration::Option::Precedence::PROGRAMMATIC,
             )
 
             option.unset(Datadog::Core::Configuration::Option::Precedence::PROGRAMMATIC)
@@ -679,11 +679,11 @@ RSpec.describe Datadog::Core::Configuration::Option do
           before do
             option.set(
               Datadog::Core::Configuration::Option::Precedence::ENVIRONMENT,
-              precedence: Datadog::Core::Configuration::Option::Precedence::ENVIRONMENT
+              precedence: Datadog::Core::Configuration::Option::Precedence::ENVIRONMENT,
             )
             option.set(
               Datadog::Core::Configuration::Option::Precedence::PROGRAMMATIC,
-              precedence: Datadog::Core::Configuration::Option::Precedence::PROGRAMMATIC
+              precedence: Datadog::Core::Configuration::Option::Precedence::PROGRAMMATIC,
             )
 
             option.unset(Datadog::Core::Configuration::Option::Precedence::ENVIRONMENT)
@@ -853,10 +853,10 @@ RSpec.describe Datadog::Core::Configuration::Option do
         end
       end
 
-      it "passes the env variable value to the env_parser" do
-        expect(context).to receive(:instance_exec).with(env_value, &env_parser)
+      it "passes the env variable value and name to the env_parser" do
+        expect(context).to receive(:instance_exec).with(env_value, env, &env_parser)
 
-        get
+        option.get
       end
     end
 
@@ -901,6 +901,74 @@ RSpec.describe Datadog::Core::Configuration::Option do
 
         it_behaves_like "env coercion"
         it_behaves_like "with env_parser"
+      end
+    end
+
+    context "when env is an alias and has an env_parser" do
+      let(:env) { "DD_TAGS" }
+      let(:env_parser) { proc { |env_value, env_name| [env_value, env_name] } }
+
+      before do
+        allow(context).to receive(:instance_exec) { |*args| args }
+      end
+
+      context "when only the alias is set" do
+        around do |example|
+          ClimateControl.modify("OTEL_RESOURCE_ATTRIBUTES" => "a=b") { example.run }
+        end
+
+        it "passes the alias name to the env_parser" do
+          expect(context).to receive(:instance_exec).with("a=b", "OTEL_RESOURCE_ATTRIBUTES", &env_parser)
+
+          option.get
+        end
+      end
+
+      context "when the canonical name is set" do
+        around do |example|
+          ClimateControl.modify("DD_TAGS" => "a:b", "OTEL_RESOURCE_ATTRIBUTES" => "a=b") { example.run }
+        end
+
+        it "passes the canonical name to the env_parser" do
+          expect(context).to receive(:instance_exec).with("a:b", "DD_TAGS", &env_parser)
+
+          option.get
+        end
+      end
+
+      context "when only the alias is set in the local stable config" do
+        before do
+          allow(Datadog::Core::Configuration::StableConfig).to receive(:configuration).and_return(
+            {local: {id: "12345", config: {"OTEL_RESOURCE_ATTRIBUTES" => "a=b"}}},
+          )
+        end
+
+        it "passes the alias name to the env_parser" do
+          expect(context).to receive(:instance_exec).with("a=b", "OTEL_RESOURCE_ATTRIBUTES", &env_parser)
+
+          option.get
+        end
+      end
+    end
+
+    context "when env_parser takes only the value" do
+      let(:env) { "TEST" }
+      let(:setter) { proc { |value| value } }
+
+      around do |example|
+        ClimateControl.modify(env => "test") { example.run }
+      end
+
+      context "as a proc" do
+        let(:env_parser) { proc { |env_value| "parsed #{env_value}" } }
+
+        it { expect(option.get).to eq "parsed test" }
+      end
+
+      context "as a lambda with an optional env name" do
+        let(:env_parser) { lambda { |env_value, _env_name = nil| "parsed #{env_value}" } }
+
+        it { expect(option.get).to eq "parsed test" }
       end
     end
 
@@ -952,7 +1020,7 @@ RSpec.describe Datadog::Core::Configuration::Option do
       let(:setter) { proc { |value| value } }
       before do
         allow(Datadog::Core::Configuration::StableConfig).to receive(:configuration).and_return(
-          {local: {id: "12345", config: {"TEST" => "test"}}}
+          {local: {id: "12345", config: {"TEST" => "test"}}},
         )
       end
 
@@ -966,7 +1034,7 @@ RSpec.describe Datadog::Core::Configuration::Option do
       let(:setter) { proc { |value| value } }
       before do
         allow(Datadog::Core::Configuration::StableConfig).to receive(:configuration).and_return(
-          {fleet: {id: "56789", config: {"TEST" => "test"}}}
+          {fleet: {id: "56789", config: {"TEST" => "test"}}},
         )
       end
 
@@ -1104,7 +1172,7 @@ RSpec.describe Datadog::Core::Configuration::Option do
       option.set(:programmatic_value, precedence: described_class::Precedence::PROGRAMMATIC)
 
       expect(values_per_precedence).to eq(
-        described_class::Precedence::PROGRAMMATIC => :programmatic_value
+        described_class::Precedence::PROGRAMMATIC => :programmatic_value,
       )
     end
 
@@ -1113,7 +1181,7 @@ RSpec.describe Datadog::Core::Configuration::Option do
       option.unset(described_class::Precedence::PROGRAMMATIC)
 
       expect(values_per_precedence).to eq(
-        described_class::Precedence::DEFAULT => :default_value
+        described_class::Precedence::DEFAULT => :default_value,
       )
     end
 
@@ -1130,7 +1198,7 @@ RSpec.describe Datadog::Core::Configuration::Option do
       it "materializes default and environment values before returning them" do
         expect(values_per_precedence).to eq(
           described_class::Precedence::DEFAULT => :default_value,
-          described_class::Precedence::ENVIRONMENT => "env-value"
+          described_class::Precedence::ENVIRONMENT => "env-value",
         )
       end
     end

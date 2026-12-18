@@ -94,10 +94,23 @@ module Datadog
         )
 
         # Validation for this check is done in extconf.rb because it relies on mkmf
-        COMPILER_ATOMIC_MISSING = explain_issue(
-          "your C compiler is missing support for the <stdatomic.h> header.",
-          "This issue can usually be fixed by upgrading to a later version of your",
+        COMPILER_C11_MISSING = explain_issue(
+          "your C compiler does not support C11 (-std=gnu11).",
+          "This issue can be fixed by upgrading to a later version of your",
           "operating system image or compiler.",
+          suggested: CONTACT_SUPPORT,
+        )
+
+        NO_MATCHING_HEADERS = explain_issue(
+          "we couldn't find matching internal headers for #{RUBY_DESCRIPTION}.",
+          suggested: [
+            "Try updating to the latest version of the `datadog` and",
+            "`datadog-ruby_core_source` gems.",
+          ],
+        )
+
+        FAILED_TO_CREATE_MAKEFILE = explain_issue(
+          "an internal error occurred while building the profiler.",
           suggested: CONTACT_SUPPORT,
         )
 

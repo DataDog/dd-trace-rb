@@ -4,6 +4,7 @@ require "datadog/appsec/spec_helper"
 require "datadog/appsec/contrib/rack/gateway/watcher"
 require "datadog/appsec/contrib/rack/gateway/request"
 require "rack"
+require "datadog/appsec/contrib/rack/gateway/response"
 
 RSpec.describe Datadog::AppSec::Contrib::Rack::Gateway::Watcher do
   let(:gateway) { Datadog::AppSec::Instrumentation::Gateway.new }
@@ -14,7 +15,7 @@ RSpec.describe Datadog::AppSec::Contrib::Rack::Gateway::Watcher do
       run_waf: waf_result,
       events: [],
       trace: instance_double(Datadog::Tracing::TraceOperation),
-      span: instance_double(Datadog::Tracing::SpanOperation)
+      span: instance_double(Datadog::Tracing::SpanOperation),
     )
   end
 
@@ -22,9 +23,10 @@ RSpec.describe Datadog::AppSec::Contrib::Rack::Gateway::Watcher do
     instance_double(
       Datadog::AppSec::SecurityEngine::Result::Ok,
       match?: false,
+      rule_triggered?: false,
       attributes: [],
       actions: {},
-      keep?: false
+      keep?: false,
     )
   end
 
@@ -40,8 +42,8 @@ RSpec.describe Datadog::AppSec::Contrib::Rack::Gateway::Watcher do
             :input => "name=john",
             "CONTENT_TYPE" => "application/x-www-form-urlencoded",
             Datadog::AppSec::Ext::CONTEXT_KEY => context,
-          }
-        )
+          },
+        ),
       )
     end
 
@@ -50,7 +52,7 @@ RSpec.describe Datadog::AppSec::Contrib::Rack::Gateway::Watcher do
         gateway.push("rack.request.body", gateway_request)
 
         expect(context).to have_received(:run_waf).with(
-          {"server.request.body" => {"name" => "john"}, "server.request.body.byte_length" => 9}, {}, anything
+          {"server.request.body" => {"name" => "john"}, "server.request.body.byte_length" => 9}, anything,
         )
       end
     end
@@ -65,7 +67,7 @@ RSpec.describe Datadog::AppSec::Contrib::Rack::Gateway::Watcher do
         gateway.push("rack.request.body", gateway_request)
 
         expect(context).to have_received(:run_waf).with(
-          {"server.request.body" => {"name" => "john"}, "server.request.body.byte_length" => 42}, {}, anything
+          {"server.request.body" => {"name" => "john"}, "server.request.body.byte_length" => 42}, anything,
         )
       end
     end
@@ -88,7 +90,7 @@ RSpec.describe Datadog::AppSec::Contrib::Rack::Gateway::Watcher do
           gateway.push("rack.request.body", gateway_request)
 
           expect(context).to have_received(:run_waf).with(
-            {"server.request.body" => {"name" => "john"}, "server.request.body.byte_length" => 9}, {}, anything
+            {"server.request.body" => {"name" => "john"}, "server.request.body.byte_length" => 9}, anything,
           )
         end
       end
@@ -103,7 +105,7 @@ RSpec.describe Datadog::AppSec::Contrib::Rack::Gateway::Watcher do
           gateway.push("rack.request.body", gateway_request)
 
           expect(context).to have_received(:run_waf).with(
-            {"server.request.body" => {"name" => "john"}}, {}, anything
+            {"server.request.body" => {"name" => "john"}}, anything,
           )
         end
       end
@@ -142,7 +144,7 @@ RSpec.describe Datadog::AppSec::Contrib::Rack::Gateway::Watcher do
         gateway.push("rack.request.body", gateway_request)
 
         expect(context).to have_received(:run_waf).with(
-          {"server.request.body.byte_length" => 9}, {}, anything
+          {"server.request.body.byte_length" => 9}, anything,
         )
       end
 
@@ -170,8 +172,8 @@ RSpec.describe Datadog::AppSec::Contrib::Rack::Gateway::Watcher do
         Datadog::AppSec::Contrib::Rack::Gateway::Request.new(
           Rack::MockRequest.env_for(
             "http://example.com/",
-            {:method => "GET", Datadog::AppSec::Ext::CONTEXT_KEY => context}
-          )
+            {:method => "GET", Datadog::AppSec::Ext::CONTEXT_KEY => context},
+          ),
         )
       end
 

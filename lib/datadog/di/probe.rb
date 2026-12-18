@@ -68,6 +68,10 @@ module Datadog
           raise ArgumentError, "Probe contains line number but not file: #{id}"
         end
 
+        if !type_name.nil? && !type_name.is_a?(String)
+          raise ArgumentError, "Probe type name must be a String, got: #{type_name.class}: #{id}"
+        end
+
         if type_name && !method_name || method_name && !type_name
           raise ArgumentError, "Partial method probe definition: #{id}"
         end
@@ -81,6 +85,7 @@ module Datadog
         @file = file
         @line_no = line_no
         @type_name = type_name
+        @normalized_type_name = type_name && Utils.normalize_type_name(type_name)
         @method_name = method_name
         @template = template
         @template_segments = template_segments
@@ -119,6 +124,13 @@ module Datadog
       attr_reader :file
       attr_reader :line_no
       attr_reader :type_name
+
+      # The type name returned by Utils.normalize_type_name for +type_name+,
+      # or nil when the probe has no type name.
+      #
+      # @return [String, nil]
+      attr_reader :normalized_type_name
+
       attr_reader :method_name
       attr_reader :template
       attr_reader :template_segments
@@ -143,6 +155,8 @@ module Datadog
       attr_reader :evaluate_at
 
       # Rate limit in effect, in invocations per second. Always present.
+      #
+      # @return [Integer, Float]
       attr_reader :rate_limit
 
       # Rate limiter object. For internal DI use only.
@@ -158,6 +172,15 @@ module Datadog
       # probe rate limit for the errors).
       attr_reader :condition_evaluation_failed_rate_limiter
 
+      # Consumes one token from the probe's own rate limiter and reports
+      # whether this probe hit is admitted; a probe with no rate limiter is
+      # admitted.
+      #
+      # @return [Boolean]
+      def own_rate_limit_allows?
+        rate_limiter.nil? || rate_limiter.allow?
+      end
+
       def capture_snapshot?
         @capture_snapshot
       end
@@ -166,8 +189,8 @@ module Datadog
         !@capture_expressions.empty?
       end
 
-      # Whether this probe captures user data, either as a full snapshot
-      # or via capture expressions.
+      # Whether the probe captures data: a full snapshot, or at least one
+      # capture expression.
       #
       # @return [Boolean]
       def capturing?

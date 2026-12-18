@@ -59,6 +59,22 @@ RSpec.describe Datadog::DI::Probe do
       end
     end
 
+    context "type name is not a String" do
+      [42, false].each do |type_name|
+        context "when the type name is #{type_name.inspect}" do
+          let(:probe) do
+            described_class.new(id: "42", type: :log, type_name: type_name, method_name: "bar")
+          end
+
+          it "raises ArgumentError" do
+            expect do
+              probe
+            end.to raise_error(ArgumentError, /Probe type name must be a String, got: #{type_name.class}/)
+          end
+        end
+      end
+    end
+
     context "unsupported type" do
       let(:probe) do
         # LOG_PROBE is a valid type in RC probe specification but not
@@ -180,6 +196,28 @@ RSpec.describe Datadog::DI::Probe do
     end
   end
 
+  describe "#normalized_type_name" do
+    subject(:normalized_type_name) { probe.normalized_type_name }
+
+    context "when the type name has a root namespace prefix" do
+      let(:probe) { described_class.new(id: "42", type: :log, type_name: "::Object::Foo", method_name: "bar") }
+
+      it "is the type name without the prefix" do
+        is_expected.to eq "Foo"
+      end
+
+      it "leaves the type name as written" do
+        expect(probe.type_name).to eq "::Object::Foo"
+      end
+    end
+
+    context "when the probe has no type name" do
+      include_context "line probe"
+
+      it { is_expected.to be nil }
+    end
+  end
+
   describe "#line_no!" do
     context "one line number" do
       let(:probe) { described_class.new(id: "x", type: :log, file: "x", line_no: 5) }
@@ -260,6 +298,26 @@ RSpec.describe Datadog::DI::Probe do
     end
   end
 
+  describe "rate_limit" do
+    context "fractional rate_limit" do
+      let(:probe) do
+        described_class.new(
+          id: "42", type: :log, type_name: "Foo", method_name: "bar",
+          rate_limit: 0.5,
+        )
+      end
+
+      it "stores the fractional rate" do
+        expect(probe.rate_limit).to eq(0.5)
+      end
+
+      it "admits the first hit and denies an immediate second" do
+        expect(probe.rate_limiter.allow?).to be true
+        expect(probe.rate_limiter.allow?).to be false
+      end
+    end
+  end
+
   describe "capture-expression predicates" do
     let(:capture_expression) do
       Datadog::DI::CaptureExpression.new(name: "x", expr: instance_double(Datadog::DI::EL::Expression))
@@ -294,6 +352,31 @@ RSpec.describe Datadog::DI::Probe do
 
       it "is false without capture expressions" do
         expect(build_probe(capture_expressions: []).capture_expressions_only?).to be false
+      end
+    end
+
+    describe "#own_rate_limit_allows?" do
+      let(:probe) do
+        described_class.new(id: "42", type: :log, type_name: "Foo", method_name: "bar",
+          rate_limit: 1)
+      end
+
+      it "admits while the probe's own rate limiter allows" do
+        expect(probe.own_rate_limit_allows?).to be true
+      end
+
+      it "denies once the probe's own rate limiter is exhausted" do
+        freeze_rate_limiter_clock
+        probe.own_rate_limit_allows?
+        expect(probe.own_rate_limit_allows?).to be false
+      end
+
+      context "without a rate limiter" do
+        it "admits" do
+          expect(probe).to receive(:rate_limiter).and_return(nil)
+
+          expect(probe.own_rate_limit_allows?).to be true
+        end
       end
     end
 
@@ -448,7 +531,7 @@ RSpec.describe Datadog::DI::Probe do
           max_capture_depth: 7,
           max_capture_attribute_count: 99,
           max_capture_string_length: 77,
-          max_capture_collection_size: 33,)
+          max_capture_collection_size: 33)
       end
 
       it "returns the probe-level values for all four fields" do
@@ -464,7 +547,7 @@ RSpec.describe Datadog::DI::Probe do
     context "mixed probe-level overrides" do
       let(:probe) do
         described_class.new(id: "42", type: :log, type_name: "Foo", method_name: "bar",
-          max_capture_string_length: 50,)
+          max_capture_string_length: 50)
       end
 
       it "uses the probe-level value where set, settings default otherwise" do

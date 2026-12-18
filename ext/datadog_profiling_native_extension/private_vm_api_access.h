@@ -2,15 +2,9 @@
 
 #include <stdbool.h>
 
-// The private_vm_api_access.c includes private VM headers (via datadog-ruby_core_source) which replace and conflict
-// with any other Ruby headers; so we use PRIVATE_VM_API_ACCESS_SKIP_RUBY_INCLUDES to be able to include
-// private_vm_api_access.h on that file without also dragging the incompatible includes
-#ifndef PRIVATE_VM_API_ACCESS_SKIP_RUBY_INCLUDES
-  #include <ruby/thread_native.h>
-  #include <ruby/vm.h>
-  typedef struct RubyCME rb_callable_method_entry_t;
-  typedef struct RubyISEQ rb_iseq_t;
-#endif
+#include <ruby/thread_native.h> // for rb_nativethread_id_t
+typedef struct rb_callable_method_entry_struct rb_callable_method_entry_t;
+typedef struct rb_iseq_struct rb_iseq_t;
 
 #include "extconf.h"
 
@@ -34,6 +28,10 @@ typedef struct {
       int line;
     } ruby_frame;
   } as;
+  // Length of the frame name cached for this slot in `sampling_buffer`, or 0 when there's none.
+  // ddtrace_rb_profile_frames() clears it when it replaces this frame, so a non-zero length always describes the
+  // cme and iseq currently here.
+  uint8_t cached_name_len;
   bool is_ruby_frame : 1;
   bool same_frame : 1;
 } frame_info;
@@ -48,7 +46,7 @@ uint64_t native_thread_id_for(VALUE thread);
 void ddtrace_thread_list(VALUE result_array);
 bool is_thread_alive(VALUE thread);
 VALUE thread_name_for(VALUE thread);
-void self_test_thread_name_for(void);
+void self_test_thread_struct(void);
 
 int ddtrace_rb_profile_frames(VALUE thread, int start, int limit, frame_info *stack_buffer);
 
@@ -101,6 +99,9 @@ VALUE ddtrace_alloc_free_rb_mod_name(VALUE mod);
 // Same as `ddtrace_alloc_free_rb_mod_name` but additionally returns nil (filters out)
 // if the module does not have a permanent name (e.g. `#<Module:0x0123>::Foo`).
 VALUE ddtrace_permanent_mod_name(VALUE mod);
+
+// Suffix ddtrace_location_label() adds to blocks, e.g. "Foo#bar (block)"
+#define DDTRACE_BLOCK_SUFFIX " (block)"
 
 ssize_t ddtrace_location_label(const rb_callable_method_entry_t *cme, const rb_iseq_t *iseq, char *buf, size_t buf_size);
 VALUE ddtrace_location_base_label(const rb_callable_method_entry_t *cme, const rb_iseq_t *iseq);

@@ -2,6 +2,129 @@
 
 ## [Unreleased]
 
+## [2.50.0] - 2026-12-17
+
+### Added
+
+* Core: Allow installing the gem on stable Ruby 4.1.x releases. ([#6818][])
+* SSI: Support Bundler 4.1 and RubyGems 4.1. ([#6841][])
+* Tracing: AWS SDK spans tag the SQS queue URL and the SNS, Kinesis, Step Functions, DynamoDB and Lambda resource ARNs from the request. WaterDrop, Karafka and Racecar spans tag `messaging.kafka.bootstrap.servers`. ([#6727][])
+* Data Streams: Enable or disable Data Streams Monitoring at runtime with Remote Config, per service and environment. `DD_DATA_STREAMS_ENABLED`, if set, is overridden by Remote Config. ([#6672][])
+* Data Streams: Data Streams Monitoring tracks SQS and SNS messages sent and received with the AWS SDK, including Shoryuken workers and SNS to SQS subscriptions, and links their pathways with services traced by other Datadog tracers. ([#6731][])
+* Data Streams: Add Data Streams Monitoring checkpoints for Sidekiq jobs, so pathways continue through jobs pushed and run with Sidekiq. ([#6739][])
+* Open Feature: Support direct delivery of exposures and flag evaluations when agentless configuration is used and no compatible local Agent is available. ([#6574][])
+* Open Feature: Add flag selection, so a provider loads only the flags with the given tags or key patterns; pass `flag_selection: {tags: [...], key_patterns: [...]}` to `Datadog::OpenFeature::Provider.new`. ([#6652][])
+* Open Feature: Send the service with agentless Feature Flags configuration requests, so Feature Flags usage can be broken down by service. ([#6673][])
+* Open Feature: Add `exposures_enabled:` to `Datadog::OpenFeature::Provider.new` (default `true`); `false` stops that provider's evaluations from counting as exposures, so it can look up a variant without exposing the subject. ([#6733][])
+* Open Feature: Add `evaluation_telemetry_enabled:` to `Datadog::OpenFeature::Provider.new` (default `true`); `false` stops that provider's flag evaluation events, `feature_flag.evaluations` metric, and flag span tags. ([#6733][])
+* Open Feature: Support feature flags whose targeting rules depend on other flags, including prerequisite evaluation events and eligible exposures. ([#6613][])
+
+### Changed
+
+* Core: `OTEL_RESOURCE_ATTRIBUTES` is now ignored with a warning when any entry is malformed (for example, an entry without `=`), as the OpenTelemetry specification requires. Previously, the valid entries were kept. `DD_TAGS` is unchanged. ([#6753][])
+* Core: Stop reporting the `runtime.ruby.class_count` runtime metric by default, since counting classes walks the whole Ruby heap while holding the GVL on every flush; restore it with `DD_RUNTIME_METRICS_CLASS_COUNT_ENABLED=true`. ([#6784][]) ([@dduugg][])
+* SSI: Skip injection in processes where Bundler has already set up the application's bundle, since `datadog` can no longer be added to it. ([#6841][])
+* Tracing: Enable the native trace exporter by default on supported platforms. Set `DD_EXPERIMENTAL_NATIVE_TRANSPORT_ENABLED=false` to restore the Ruby HTTP transport. ([#6426][])
+* Tracing: Sidekiq `sidekiq.job.args` now reports the arguments of the job itself for ActiveJob wrapped jobs, instead of the serialized ActiveJob payload. ActionMailer deliveries also drop the mailer class, method and delivery details. ([#6756][]) ([@vignesh2027][])
+* Tracing: Keep log injection enabled with `DD_LOGS_OTEL_ENABLED=true`, so Rails, Lograge, SemanticLogger and ActiveJob logs keep their `dd.trace_id` and `dd.span_id`. Set `DD_LOGS_INJECTION=false` to turn it off. ([#6807][])
+* Tracing: With `DD_LOGS_OTEL_ENABLED=true`, drop injected `dd` correlation attributes that duplicate an exported log record's own trace context, for example from the SemanticLogger 5 OpenTelemetry appender. ([#6807][])
+* Profiling: Remove support for `opentelemetry-api` versions before 1.5 when correlating profile samples with OpenTelemetry spans using `DD_PROFILING_PREVIEW_OTEL_CONTEXT_ENABLED`. ([#6804][])
+* Profiling: Gracefully skip building the profiler when matching Ruby headers are unavailable. ([#6821][])
+* Open Feature: Count opted-out evaluations in `feature_flag.evaluations` when per-subject opt-out is on; events and span tags stay suppressed. Set `evaluation_telemetry_enabled: false` to disable all provider evaluation telemetry. ([#6778][])
+* Open Feature: Deliver `remote_config` flags, also selected by `DD_EXPERIMENTAL_FLAGGING_PROVIDER_ENABLED=true`, on the first request through Datadog's Rack middleware, as before 2.46.0; non-Rack processes such as job workers get none: use `agentless`. ([#6816][])
+
+### Fixed
+
+* Core: Fix remote settings from the Datadog UI, such as Dynamic Instrumentation enablement, being ignored by services whose `DD_SERVICE` or `DD_ENV` differs from the name shown in the UI (`MyApp` shown as `myapp`) or that run without `DD_ENV`. ([#6653][])
+* Core: Fix runtime metrics and health metrics ignoring `DD_DOGSTATSD_URL` and `DD_DOGSTATSD_SOCKET` and going to `127.0.0.1:8125`; applies when `DD_AGENT_HOST` and `DD_METRIC_AGENT_PORT` are unset. ([#6108][]) ([@ollym][])
+* Core: Fix missing container and Kubernetes tags on traces from applications running in a cgroup v2 private namespace, where `/proc/self/cgroup` contains only `0::/`. ([#6675][]) ([@clucas][])
+* SSI: Fix `Bundler::GemNotFound` for `datadog` in Ruby processes started by an application that Bundler set up, such as a `system('ruby', ...)` call under `bundle exec`, with vendored and deployment bundles. ([#6841][])
+* SSI: Fix missing instrumentation for deployment bundles without `BUNDLE_PATH` whose Git dependencies are checked out under `vendor/bundle`. ([#6841][])
+* SSI: Fix "The git source … is not yet checked out" errors for vendored and deployment bundles (`BUNDLE_PATH`, `BUNDLE_DEPLOYMENT`) when Bundler sets up in the injected process, and keep an injected `bundle install` within the bundle path. ([#6841][])
+* SSI: Fix injected `bundle` commands, such as `bundle install`, running RubyGems' default Bundler instead of the version the application otherwise runs, when another Bundler version is installed alongside it. ([#6841][])
+* SSI: Fix application startup failing during Bundler setup when Bundler is installed both in `site_ruby` and as a regular gem. ([#6841][])
+* SSI: Stop rewriting `datadog.gemfile` each time a process starts with `BUNDLE_GEMFILE` pinned to it, which made the file grow by two blank lines on every start. ([#6841][])
+* SSI: Fix application `at_exit` handlers running in an extra process when injection fails to copy the Gemfile or lockfile. ([#6841][])
+* SSI: Fix `datadog` silently missing from the bundle when Bundler had already read the application's Gemfile before injection, for example from a RubyGems `post_reset` hook. ([#6841][])
+* Tracing: Fix GraphQL authorization spans being created when `UnifiedTrace` is configured with `trace_authorized: false`. ([#6736][])
+* Tracing: Fix GraphQL type resolution spans being created when `UnifiedTrace` is configured with `trace_resolve_type: false`. ([#6736][])
+* Tracing: Fix unwanted resolver spans for GraphQL scalar and enum fields when using `UnifiedTrace`; they are now skipped by default, as documented for `trace_scalars`. Set `trace_scalars: true`, or `trace: true` on a field, to keep them. ([#6736][])
+* Tracing: Fix Grape endpoints returning an empty response without running when the `grape` integration is enabled on Grape 4.1.0. ([#6678][]) ([@nazarli-shabnam][])
+* Dynamic Instrumentation: Fix line probes capturing snapshots of the tracer's own calls when set on standard library methods that the tracer also calls. ([#6714][])
+* Dynamic Instrumentation: Fix missing snapshots and probe statuses when an application shuts down with pending events. ([#6632][])
+* Data Streams: Fix the wrong upstream and inflated pathway latency for Kafka messages consumed without a valid pathway header, such as messages from producers that don't use Data Streams Monitoring. ([#6720][]) ([@your-favorite-dev][])
+* Open Feature: Fix feature flags losing their values with agentless delivery, the default, or the OpenFeature provider failing to start, when `Datadog.configure` runs again, as Rails does during boot. ([#6817][])
+* Open Feature: Fix Feature Flags with `DD_FEATURE_FLAGS_CONFIGURATION_SOURCE=remote_config` starting Remote Configuration during `Datadog.configure`; polling now starts with the first request, so Rails processes no longer register extra clients at boot. ([#6816][])
+* Open Feature: Prevent feature flag exposures when an OpenFeature application hook fails, preserving exposures for a later successful evaluation of the same subject. ([#6613][])
+* Open Feature: Fix missing split serial IDs for flag evaluations that do not generate exposures when span enrichment is enabled. ([#6400][])
+
+## [2.49.0] - 2026-11-13
+
+### Added
+
+* Tracing: Add a `web_service_name` option to the Rails integration, customizing the service name of frontend server request queuing spans; it defaults to `'web-server'`. ([#2716][]) ([@Surgo][])
+* Open Feature: Add per-subject experimentation opt-out with `DD_FEATURE_FLAGS_EXPERIMENTATION_OPT_OUT_MODE=immediate|future_experiments_only` and the `dd_experimentation_opt_out_at` evaluation context attribute. ([#6521][])
+* Open Feature: Add `Datadog::OpenFeature::ExposureHook`, which passes each flag evaluation with its exposure decision and the selected split's features to application code; register it with `config.hooks << hook` in `OpenFeature::SDK.configure`. ([#6610][])
+* Open Feature: Add `DD_FEATURE_FLAGS_EXPOSURES_DATADOG_LOGGING_ENABLED` (default `true`); set it to `false` to stop sending exposures to Datadog while `Datadog::OpenFeature::ExposureHook` keeps receiving them. ([#6610][])
+
+### Changed
+
+* Core: Shorten the path in debug and error log lines from the default logger. ([#6650][])
+* Tracing: Enable partial flushing by default so unfinished traces flush completed spans at the 500-span threshold. Restore complete-trace flushing with `c.tracing.partial_flush.enabled = false` in `Datadog.configure`. ([#6572][])
+* Dynamic Instrumentation: Live Debugger snapshots now capture all or no probes within one APM trace. ([#6118][])
+* Dynamic Instrumentation: Send the probed method name of snapshots as `logger.method_name` instead of `logger.method`, so the Logger Method facet in Log Management shows it; update queries, monitors, and dashboards that filter to use `[@logger][].method_name`. ([#6539][])
+* Dynamic Instrumentation: Send snapshots larger than 1 MB with their largest, most deeply nested captured values marked as pruned; snapshots that still exceed 1 MB after pruning are dropped. ([#6655][])
+* Open Feature: Send an exposure only after a flag evaluation succeeds, so a result rejected by an `after` hook is not reported; exposures now require `openfeature-sdk` 0.5.1 or later and the Datadog provider registered directly. ([#6610][])
+
+### Fixed
+
+* Tracing: Fix a thread stuck at 100% CPU when `Rack::Timeout` or another non-`StandardError` exception interrupts a starting span. ([#6607][])
+* Tracing: Fix the Rails integration replacing `service_name`, `middleware_names`, `distributed_tracing` and `request_queuing` set on the Rack integration when they are not set on the Rails integration. ([#6644][])
+* Tracing: Add support for the `on_error` option to the `trilogy` integration. ([#6424][]) ([@ctotheameron][])
+* Profiling: Fix a rare crash when a profiled method is refined. ([#6680][])
+* AppSec: Fix missing RASP SQL injection checks for `mysql2` adapter on `ActiveRecord` before 7.1 and `postgresql` adapter before 7.0. ([#6630][])
+* AppSec: Fix `WAF::InstanceFinalizedError` from `ActiveRecord` queries that run in `ActionController::Live` threads with RASP enabled. ([#6648][])
+* Open Feature: Prevent evaluation context keys containing NUL from matching ordinary feature flag targeting attributes, including when experimentation opt-out is disabled. ([#6521][])
+
+## [2.48.0] - 2026-11-03
+
+### Added
+
+* Dynamic Instrumentation: Limit condition, capture-expression, and template evaluation CPU time with `DD_DYNAMIC_INSTRUMENTATION_EVALUATION_TIMEOUT_MS` (default `50`); over-budget evaluation is reported as an evaluation error. ([#6223][])
+* Open Feature: Add onboarding diagnostics for configuration delivery, provider readiness, flag evaluations, and exposures with `DD_TRACE_DEBUG=true`. Evaluation logs include raw data that may contain personal or sensitive information. ([#6519][])
+
+### Changed
+
+* Core: Require C11 (`-std=gnu11`) support to build native extensions on Linux. ([#6596][])
+* Profiling: Show class and module names in profiler stack frames by default, e.g. `Foo::Bar#baz` instead of `baz`, making methods easier to identify. ([#6537][])
+* Dynamic Instrumentation: Lower the per-call limit of the `matches` expression operator from 500 ms to 50 ms of wall time; a slow regular expression in a probe now delays the instrumented method by at most 50 ms per call and reports an evaluation error. ([#6223][])
+* Data Streams: Start a new pathway when a consume and the produce that follows it run on different threads; to keep one pathway across the hand-off, pass the context with `set_produce_checkpoint` and `set_consume_checkpoint`. ([#6532][])
+
+### Fixed
+
+* Tracing: Fix the `_dd.rc.client_id` span tag occasionally carrying the client id of a different remote-configuration connection during component reconnection. ([#6601][])
+* AppSec: Fix missing SQL injection detection in applications using `ActiveRecord` 8.0 and later. ([#6581][])
+* AI Guard: Fix a rare crash when building the AI Guard client endpoint while the Datadog site setting changes concurrently. ([#6601][])
+* Data Streams: Fix full-pathway latency inflated by minutes, and messages linked to the wrong pathway, in multi-threaded or forking apps such as `Karafka` consumers and `ActiveJob` workers. ([#6532][])
+
+## [2.47.0] - 2026-10-26
+
+### Added
+
+* Tracing: Add quantized request paths to outbound HTTP client resource names, such as `GET /users/*`; enable with `DD_TRACE_HTTP_CLIENT_RESOURCE_NAME_QUANTIZE=true`. ([#6298][])
+* Open Feature: Let evaluations opt out of flag evaluation events, metrics, and span tags with `dd_evaluation_telemetry_opt_out: true` in the evaluation context; enable it with `DD_FEATURE_FLAGS_EVALUATION_TELEMETRY_PER_SUBJECT_OPT_OUT_ENABLED=true`. ([#6486][])
+
+### Changed
+
+* AppSec: Update `libddwaf` to 1.30.0.1.0. ([#6548][])
+
+### Fixed
+
+* Core: Fix forked processes, such as Puma and Unicorn workers, reporting no runtime metrics when the parent process traced before forking. ([#6500][]) ([@dduugg][])
+* Profiling: Fix the "no signals" workaround being enabled when `mysql2` uses MariaDB Connector/C 3.x. ([#6543][])
+* AppSec: Fix ruleset updates with Remote Configuration. ([#6547][])
+* AppSec: Fix duplicate JSON serialization of Rails and Sinatra response objects when application security is enabled. ([#6548][])
+
 ## [2.46.0] - 2026-10-19
 
 ### Added
@@ -3851,7 +3974,11 @@ Release notes: https://github.com/DataDog/dd-trace-rb/releases/tag/v0.3.1
 Git diff: https://github.com/DataDog/dd-trace-rb/compare/v0.3.0...v0.3.1
 
 
-[Unreleased]: https://github.com/DataDog/dd-trace-rb/compare/v2.46.0...master
+[Unreleased]: https://github.com/DataDog/dd-trace-rb/compare/v2.50.0...master
+[2.50.0]: https://github.com/DataDog/dd-trace-rb/compare/v2.49.0...v2.50.0
+[2.49.0]: https://github.com/DataDog/dd-trace-rb/compare/v2.48.0...v2.49.0
+[2.48.0]: https://github.com/DataDog/dd-trace-rb/compare/v2.47.0...v2.48.0
+[2.47.0]: https://github.com/DataDog/dd-trace-rb/compare/v2.46.0...v2.47.0
 [2.46.0]: https://github.com/DataDog/dd-trace-rb/compare/v2.45.0...v2.46.0
 [2.45.0]: https://github.com/DataDog/dd-trace-rb/compare/v2.44.0...v2.45.0
 [2.44.0]: https://github.com/DataDog/dd-trace-rb/compare/v2.43.0...v2.44.0
@@ -4958,6 +5085,7 @@ Git diff: https://github.com/DataDog/dd-trace-rb/compare/v0.3.0...v0.3.1
 [#2705]: https://github.com/DataDog/dd-trace-rb/issues/2705
 [#2710]: https://github.com/DataDog/dd-trace-rb/issues/2710
 [#2711]: https://github.com/DataDog/dd-trace-rb/issues/2711
+[#2716]: https://github.com/DataDog/dd-trace-rb/issues/2716
 [#2720]: https://github.com/DataDog/dd-trace-rb/issues/2720
 [#2726]: https://github.com/DataDog/dd-trace-rb/issues/2726
 [#2727]: https://github.com/DataDog/dd-trace-rb/issues/2727
@@ -5672,8 +5800,10 @@ Git diff: https://github.com/DataDog/dd-trace-rb/compare/v0.3.0...v0.3.1
 [#6072]: https://github.com/DataDog/dd-trace-rb/issues/6072
 [#6097]: https://github.com/DataDog/dd-trace-rb/issues/6097
 [#6104]: https://github.com/DataDog/dd-trace-rb/issues/6104
+[#6108]: https://github.com/DataDog/dd-trace-rb/issues/6108
 [#6111]: https://github.com/DataDog/dd-trace-rb/issues/6111
 [#6116]: https://github.com/DataDog/dd-trace-rb/issues/6116
+[#6118]: https://github.com/DataDog/dd-trace-rb/issues/6118
 [#6126]: https://github.com/DataDog/dd-trace-rb/issues/6126
 [#6130]: https://github.com/DataDog/dd-trace-rb/issues/6130
 [#6132]: https://github.com/DataDog/dd-trace-rb/issues/6132
@@ -5687,6 +5817,7 @@ Git diff: https://github.com/DataDog/dd-trace-rb/compare/v0.3.0...v0.3.1
 [#6213]: https://github.com/DataDog/dd-trace-rb/issues/6213
 [#6219]: https://github.com/DataDog/dd-trace-rb/issues/6219
 [#6220]: https://github.com/DataDog/dd-trace-rb/issues/6220
+[#6223]: https://github.com/DataDog/dd-trace-rb/issues/6223
 [#6232]: https://github.com/DataDog/dd-trace-rb/issues/6232
 [#6234]: https://github.com/DataDog/dd-trace-rb/issues/6234
 [#6242]: https://github.com/DataDog/dd-trace-rb/issues/6242
@@ -5694,6 +5825,7 @@ Git diff: https://github.com/DataDog/dd-trace-rb/compare/v0.3.0...v0.3.1
 [#6261]: https://github.com/DataDog/dd-trace-rb/issues/6261
 [#6286]: https://github.com/DataDog/dd-trace-rb/issues/6286
 [#6291]: https://github.com/DataDog/dd-trace-rb/issues/6291
+[#6298]: https://github.com/DataDog/dd-trace-rb/issues/6298
 [#6316]: https://github.com/DataDog/dd-trace-rb/issues/6316
 [#6320]: https://github.com/DataDog/dd-trace-rb/issues/6320
 [#6339]: https://github.com/DataDog/dd-trace-rb/issues/6339
@@ -5707,11 +5839,14 @@ Git diff: https://github.com/DataDog/dd-trace-rb/compare/v0.3.0...v0.3.1
 [#6394]: https://github.com/DataDog/dd-trace-rb/issues/6394
 [#6395]: https://github.com/DataDog/dd-trace-rb/issues/6395
 [#6398]: https://github.com/DataDog/dd-trace-rb/issues/6398
+[#6400]: https://github.com/DataDog/dd-trace-rb/issues/6400
 [#6401]: https://github.com/DataDog/dd-trace-rb/issues/6401
 [#6407]: https://github.com/DataDog/dd-trace-rb/issues/6407
 [#6412]: https://github.com/DataDog/dd-trace-rb/issues/6412
 [#6418]: https://github.com/DataDog/dd-trace-rb/issues/6418
 [#6419]: https://github.com/DataDog/dd-trace-rb/issues/6419
+[#6424]: https://github.com/DataDog/dd-trace-rb/issues/6424
+[#6426]: https://github.com/DataDog/dd-trace-rb/issues/6426
 [#6427]: https://github.com/DataDog/dd-trace-rb/issues/6427
 [#6433]: https://github.com/DataDog/dd-trace-rb/issues/6433
 [#6441]: https://github.com/DataDog/dd-trace-rb/issues/6441
@@ -5721,7 +5856,56 @@ Git diff: https://github.com/DataDog/dd-trace-rb/compare/v0.3.0...v0.3.1
 [#6474]: https://github.com/DataDog/dd-trace-rb/issues/6474
 [#6481]: https://github.com/DataDog/dd-trace-rb/issues/6481
 [#6485]: https://github.com/DataDog/dd-trace-rb/issues/6485
+[#6486]: https://github.com/DataDog/dd-trace-rb/issues/6486
 [#6488]: https://github.com/DataDog/dd-trace-rb/issues/6488
+[#6500]: https://github.com/DataDog/dd-trace-rb/issues/6500
+[#6519]: https://github.com/DataDog/dd-trace-rb/issues/6519
+[#6521]: https://github.com/DataDog/dd-trace-rb/issues/6521
+[#6532]: https://github.com/DataDog/dd-trace-rb/issues/6532
+[#6537]: https://github.com/DataDog/dd-trace-rb/issues/6537
+[#6539]: https://github.com/DataDog/dd-trace-rb/issues/6539
+[#6543]: https://github.com/DataDog/dd-trace-rb/issues/6543
+[#6547]: https://github.com/DataDog/dd-trace-rb/issues/6547
+[#6548]: https://github.com/DataDog/dd-trace-rb/issues/6548
+[#6572]: https://github.com/DataDog/dd-trace-rb/issues/6572
+[#6574]: https://github.com/DataDog/dd-trace-rb/issues/6574
+[#6581]: https://github.com/DataDog/dd-trace-rb/issues/6581
+[#6596]: https://github.com/DataDog/dd-trace-rb/issues/6596
+[#6601]: https://github.com/DataDog/dd-trace-rb/issues/6601
+[#6607]: https://github.com/DataDog/dd-trace-rb/issues/6607
+[#6610]: https://github.com/DataDog/dd-trace-rb/issues/6610
+[#6613]: https://github.com/DataDog/dd-trace-rb/issues/6613
+[#6630]: https://github.com/DataDog/dd-trace-rb/issues/6630
+[#6632]: https://github.com/DataDog/dd-trace-rb/issues/6632
+[#6644]: https://github.com/DataDog/dd-trace-rb/issues/6644
+[#6648]: https://github.com/DataDog/dd-trace-rb/issues/6648
+[#6650]: https://github.com/DataDog/dd-trace-rb/issues/6650
+[#6652]: https://github.com/DataDog/dd-trace-rb/issues/6652
+[#6653]: https://github.com/DataDog/dd-trace-rb/issues/6653
+[#6655]: https://github.com/DataDog/dd-trace-rb/issues/6655
+[#6672]: https://github.com/DataDog/dd-trace-rb/issues/6672
+[#6673]: https://github.com/DataDog/dd-trace-rb/issues/6673
+[#6675]: https://github.com/DataDog/dd-trace-rb/issues/6675
+[#6678]: https://github.com/DataDog/dd-trace-rb/issues/6678
+[#6680]: https://github.com/DataDog/dd-trace-rb/issues/6680
+[#6714]: https://github.com/DataDog/dd-trace-rb/issues/6714
+[#6720]: https://github.com/DataDog/dd-trace-rb/issues/6720
+[#6727]: https://github.com/DataDog/dd-trace-rb/issues/6727
+[#6731]: https://github.com/DataDog/dd-trace-rb/issues/6731
+[#6733]: https://github.com/DataDog/dd-trace-rb/issues/6733
+[#6736]: https://github.com/DataDog/dd-trace-rb/issues/6736
+[#6739]: https://github.com/DataDog/dd-trace-rb/issues/6739
+[#6753]: https://github.com/DataDog/dd-trace-rb/issues/6753
+[#6756]: https://github.com/DataDog/dd-trace-rb/issues/6756
+[#6778]: https://github.com/DataDog/dd-trace-rb/issues/6778
+[#6784]: https://github.com/DataDog/dd-trace-rb/issues/6784
+[#6804]: https://github.com/DataDog/dd-trace-rb/issues/6804
+[#6807]: https://github.com/DataDog/dd-trace-rb/issues/6807
+[#6816]: https://github.com/DataDog/dd-trace-rb/issues/6816
+[#6817]: https://github.com/DataDog/dd-trace-rb/issues/6817
+[#6818]: https://github.com/DataDog/dd-trace-rb/issues/6818
+[#6821]: https://github.com/DataDog/dd-trace-rb/issues/6821
+[#6841]: https://github.com/DataDog/dd-trace-rb/issues/6841
 [@AdrianLC]: https://github.com/AdrianLC
 [@Azure7111]: https://github.com/Azure7111
 [@BabyGroot]: https://github.com/BabyGroot
@@ -5742,6 +5926,7 @@ Git diff: https://github.com/DataDog/dd-trace-rb/compare/v0.3.0...v0.3.1
 [@Redapted]: https://github.com/Redapted
 [@Sticksword]: https://github.com/Sticksword
 [@Supy]: https://github.com/Supy
+[@Surgo]: https://github.com/Surgo
 [@Yurokle]: https://github.com/Yurokle
 [@ZimbiX]: https://github.com/ZimbiX
 [@agirlnamedsophia]: https://github.com/agirlnamedsophia
@@ -5768,9 +5953,11 @@ Git diff: https://github.com/DataDog/dd-trace-rb/compare/v0.3.0...v0.3.1
 [@chychkan]: https://github.com/chychkan
 [@cjford]: https://github.com/cjford
 [@ck3g]: https://github.com/ck3g
+[@clucas]: https://github.com/clucas
 [@components]: https://github.com/components
 [@coneill-enhance]: https://github.com/coneill-enhance
 [@cswatt]: https://github.com/cswatt
+[@ctotheameron]: https://github.com/ctotheameron
 [@cwoodcox]: https://github.com/cwoodcox
 [@danhodge]: https://github.com/danhodge
 [@dasch]: https://github.com/dasch
@@ -5823,6 +6010,7 @@ Git diff: https://github.com/DataDog/dd-trace-rb/compare/v0.3.0...v0.3.1
 [@letiesperon]: https://github.com/letiesperon
 [@link04]: https://github.com/link04
 [@lloeki]: https://github.com/lloeki
+[@logger]: https://github.com/logger
 [@mantrala]: https://github.com/mantrala
 [@marcotc]: https://github.com/marcotc
 [@marocchino]: https://github.com/marocchino
@@ -5838,9 +6026,11 @@ Git diff: https://github.com/DataDog/dd-trace-rb/compare/v0.3.0...v0.3.1
 [@mstruve]: https://github.com/mstruve
 [@mustela]: https://github.com/mustela
 [@navidemad]: https://github.com/navidemad
+[@nazarli-shabnam]: https://github.com/nazarli-shabnam
 [@nic-lan]: https://github.com/nic-lan
 [@noma4i]: https://github.com/noma4i
 [@norbertnytko]: https://github.com/norbertnytko
+[@ollym]: https://github.com/ollym
 [@orekyuu]: https://github.com/orekyuu
 [@palin]: https://github.com/palin
 [@pj0tr]: https://github.com/pj0tr
@@ -5873,9 +6063,11 @@ Git diff: https://github.com/DataDog/dd-trace-rb/compare/v0.3.0...v0.3.1
 [@tonypinder]: https://github.com/tonypinder
 [@twe4ked]: https://github.com/twe4ked
 [@undergroundwebdesigns]: https://github.com/undergroundwebdesigns
+[@vignesh2027]: https://github.com/vignesh2027
 [@vramaiah]: https://github.com/vramaiah
 [@walterking]: https://github.com/walterking
 [@y-yagi]: https://github.com/y-yagi
+[@your-favorite-dev]: https://github.com/your-favorite-dev
 [@yujideveloper]: https://github.com/yujideveloper
 [@yukimurasawa]: https://github.com/yukimurasawa
 [@zachmccormick]: https://github.com/zachmccormick

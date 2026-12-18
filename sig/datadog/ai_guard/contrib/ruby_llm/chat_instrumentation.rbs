@@ -2,7 +2,7 @@ module Datadog
   module AIGuard
     module Contrib
       module RubyLLM
-        module ChatInstrumentation : RubyLLM::Chat
+        module ChatInstrumentation : ::RubyLLM::Chat
           @_datadog_ai_guard_evaluate: bool
 
           private

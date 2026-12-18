@@ -12,6 +12,10 @@ module Datadog
 
         module Metrics
           ENV_DEFAULT_PORT: "DD_METRIC_AGENT_PORT"
+
+          ENV_DOGSTATSD_URL: "DD_DOGSTATSD_URL"
+
+          ENV_DOGSTATSD_SOCKET: "DD_DOGSTATSD_SOCKET"
         end
 
         module APM
@@ -35,7 +39,7 @@ module Datadog
           module UnixSocket
             ADAPTER: :unix
             DEFAULT_PATH: '/var/run/datadog/apm.socket'
-            DEFAULT_TIMEOUT_SECONDS: 1
+            DEFAULT_TIMEOUT_SECONDS: 30
           end
         end
       end

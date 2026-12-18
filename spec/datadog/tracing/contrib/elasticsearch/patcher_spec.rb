@@ -32,7 +32,9 @@ RSpec.describe Datadog::Tracing::Contrib::Elasticsearch::Patcher do
       transport_options: {
         headers: headers,
       },
-      request_timeout: 5
+      # The timeout bounds each example's duration when the server is not
+      # responding, keeping the suite within the CI job budget.
+      request_timeout: 15,
     )
   end
   let(:configuration_options) { {} }

@@ -25,7 +25,7 @@ module Datadog
                   context = gateway_request.env[AppSec::Ext::CONTEXT_KEY]
                   limit = Datadog.configuration.appsec.body_parsing_size_limit
 
-                  persistent_data = {
+                  evaluation_data = {
                     "server.request.path_params" => gateway_request.route_params,
                   }
 
@@ -36,27 +36,24 @@ module Datadog
                       # NOTE: Params may be parsed before this hook, leaving the
                       #       body stream at EOF. Keep byte_length unset for that
                       #       case, but still inspect cached params
-                      persistent_data["server.request.body.byte_length"] = byte_length if byte_length.positive?
+                      evaluation_data["server.request.body.byte_length"] = byte_length if byte_length.positive?
 
                       if byte_length <= limit
                         body = gateway_request.parsed_body
-                        persistent_data["server.request.body"] = body unless body.nil? || body.empty?
+                        evaluation_data["server.request.body"] = body unless body.nil? || body.empty?
                       end
                     end
                   end
 
-                  result = context.run_waf(persistent_data, {}, Datadog.configuration.appsec.waf_timeout)
+                  result = context.run_waf(evaluation_data, Datadog.configuration.appsec.waf_timeout)
 
-                  if result.match?
-                    context.events.push(
-                      AppSec::SecurityEvent.new(result, trace: context.trace, span: context.span)
-                    )
-
-                    AppSec::Event.tag(context, result)
-                    TraceKeeper.keep!(context.trace) if result.keep?
-
-                    AppSec::ActionsHandler.handle(result.actions)
+                  if SecurityEvent.record?(result)
+                    context.events.push(AppSec::SecurityEvent.new(result, trace: context.trace, span: context.span))
                   end
+
+                  TraceKeeper.keep!(context.trace) if result.keep?
+                  AppSec::Event.tag(context) if result.rule_triggered?
+                  AppSec::ActionsHandler.handle(result.actions) if result.match?
 
                   stack.call(gateway_request.request)
                 end
@@ -66,24 +63,48 @@ module Datadog
                 gateway.watch("rails.response.body.json") do |stack, container|
                   context = container.context
 
-                  persistent_data = {
-                    "server.response.body" => container.data,
+                  body_bytesize = container.data.bytesize
+                  limit = Datadog.configuration.appsec.body_parsing_size_limit
+
+                  evaluation_data = {
+                    "server.response.body.byte_length" => body_bytesize,
                   }
-                  result = context.run_waf(persistent_data, {}, Datadog.configuration.appsec.waf_timeout)
 
-                  if result.match?
-                    context.events.push(
-                      AppSec::SecurityEvent.new(result, trace: context.trace, span: context.span)
-                    )
-
-                    AppSec::Event.tag(context, result)
-                    TraceKeeper.keep!(context.trace) if result.keep?
-
-                    AppSec::ActionsHandler.handle(result.actions)
+                  if limit > 0 && body_bytesize <= limit
+                    json = extract_json(container.data)
+                    evaluation_data["server.response.body"] = WAF::JSONString.new(json) if json
                   end
+
+                  result = begin
+                    context.run_waf(evaluation_data, Datadog.configuration.appsec.waf_timeout)
+                  rescue WAF::ConversionError
+                    next stack.call(container)
+                  end
+
+                  if SecurityEvent.record?(result)
+                    context.events.push(AppSec::SecurityEvent.new(result, trace: context.trace, span: context.span))
+                  end
+
+                  TraceKeeper.keep!(context.trace) if result.keep?
+                  AppSec::Event.tag(context) if result.rule_triggered?
+                  AppSec::ActionsHandler.handle(result.actions) if result.match?
 
                   stack.call(container)
                 end
+              end
+
+              private
+
+              def extract_json(body)
+                return body unless body.start_with?("/**/")
+                return unless body.end_with?(")")
+
+                # NOTE: Best-effort support for standard Rails JSONP callbacks.
+                #       Callback expressions with parentheses may prevent extraction
+                opening_parenthesis_index = body.b.index("(")
+                return unless opening_parenthesis_index
+
+                body.byteslice(opening_parenthesis_index + 1, body.bytesize - opening_parenthesis_index - 2) #: String
               end
             end
           end

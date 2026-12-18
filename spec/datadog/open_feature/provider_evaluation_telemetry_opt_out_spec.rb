@@ -27,8 +27,8 @@ RSpec.describe "OpenFeature evaluation telemetry opt-out" do
       settings: Datadog.configuration, transport: transport, telemetry: telemetry, logger: logger,
     )
   end
-  let(:reporter) { Datadog::OpenFeature::Exposures::Reporter.new(worker, telemetry: telemetry, logger: logger) }
-  let(:engine) { Datadog::OpenFeature::EvaluationEngine.new(reporter, telemetry: telemetry, logger: logger) }
+  let(:reporter) { Datadog::OpenFeature::Exposures::Reporter.new(worker, logger: logger) }
+  let(:engine) { Datadog::OpenFeature::EvaluationEngine.new(telemetry: telemetry, logger: logger) }
   let(:metrics) { Datadog::OpenFeature::Metrics::FlagEvalMetrics.new(telemetry: telemetry, logger: logger) }
   let(:meter_provider) { OpenTelemetry::SDK::Metrics::MeterProvider.new }
   let(:metric_reader) { OpenTelemetry::SDK::Metrics::Export::InMemoryMetricPullExporter.new }
@@ -86,7 +86,12 @@ RSpec.describe "OpenFeature evaluation telemetry opt-out" do
       engine: engine,
       flag_eval_evp_hook: Datadog::OpenFeature::Hooks::FlagEvalEVPHook.new(writer),
       flag_eval_metrics_hook: Datadog::OpenFeature::Hooks::FlagEvalMetricsHook.new(metrics),
+      debug_logging_hook: nil,
+      exposure_logging_hook: Datadog::OpenFeature::Hooks::ExposureLoggingHook.new(
+        reporter, telemetry: telemetry, logger: logger,
+      ),
       span_enrichment_hook: span_hook,
+      initialization_deadline: 0.0,
       wait_for_configuration: Datadog::OpenFeature::Component::CONFIGURATION_READY,
     )
     components = instance_double(Datadog::Core::Configuration::Components, open_feature: component)
@@ -129,13 +134,29 @@ RSpec.describe "OpenFeature evaluation telemetry opt-out" do
     }
   end
 
-  def expect_signals(evaluations:, exposures:, annotations: evaluations.positive? ? 2 : 0)
+  def expect_signals(evaluations:, exposures:, metrics: evaluations, annotations: evaluations.positive? ? 2 : 0)
     expect(signal_counts).to eq(
-      evp: evaluations, metrics: evaluations, exposures: exposures, span_annotations: annotations,
+      evp: evaluations, metrics: metrics, exposures: exposures, span_annotations: annotations,
     )
   end
 
-  it "suppresses evaluation signals and preserves the native assignment and exposure" do
+  def with_sampled_otel_context
+    span_context = OpenTelemetry::Trace::SpanContext.new(
+      trace_flags: OpenTelemetry::Trace::TraceFlags::SAMPLED,
+    )
+    span = OpenTelemetry::Trace::Span.new(span_context: span_context)
+    OpenTelemetry::Context.with_current(OpenTelemetry::Trace.context_with_span(span)) { yield }
+  end
+
+  def evaluation_exemplars
+    signal_counts[:metrics]
+    metric_reader.metric_snapshots
+      .select { |metric| metric.name == "feature_flag.evaluations" }
+      .flat_map(&:data_points)
+      .flat_map { |point| point.exemplars || [] }
+  end
+
+  it "suppresses evaluation events and span tags while preserving metrics, the assignment, and exposure" do
     details = nil
     trace.measure("root") { details = evaluate("opted-out", true) }
 
@@ -144,7 +165,27 @@ RSpec.describe "OpenFeature evaluation telemetry opt-out" do
     expect(details.reason).to eq("STATIC")
     expect(details.error_code).to be_nil
     expect(telemetry).not_to have_received(:report)
-    expect(signal_counts).to eq(evp: 0, metrics: 0, exposures: 1, span_annotations: 0)
+    expect(signal_counts).to eq(evp: 0, metrics: 1, exposures: 1, span_annotations: 0)
+  end
+
+  it "retains trace exemplars for opted-out evaluations" do
+    skip "metrics SDK does not support exemplars" unless meter_provider.respond_to?(:enable_exemplar_filter)
+
+    meter_provider.enable_exemplar_filter
+
+    with_sampled_otel_context { evaluate("opted-out", true) }
+
+    expect(evaluation_exemplars).not_to be_empty
+  end
+
+  it "retains trace exemplars for evaluations that are not opted out" do
+    skip "metrics SDK does not support exemplars" unless meter_provider.respond_to?(:enable_exemplar_filter)
+
+    meter_provider.enable_exemplar_filter
+
+    with_sampled_otel_context { evaluate("subject", false) }
+
+    expect(evaluation_exemplars).not_to be_empty
   end
 
   [false, nil, "true", "false", 1, 0, [], {}, [true]].each do |value|
@@ -243,7 +284,7 @@ RSpec.describe "OpenFeature evaluation telemetry opt-out" do
                   end
                 end
 
-                expect_signals(evaluations: (activation && value == true) ? 0 : 2, exposures: 1)
+                expect_signals(evaluations: (activation && value == true) ? 0 : 2, metrics: 2, exposures: 1)
                 exposure = exposure_payloads.flat_map { |payload| payload[:exposures] }.first
                 expect(exposure[:subject]).to eq(
                   id: "subject", attributes: {"dd_evaluation_telemetry_opt_out" => value},
@@ -269,7 +310,7 @@ RSpec.describe "OpenFeature evaluation telemetry opt-out" do
             end
           end
 
-          expect_signals(evaluations: activation ? 2 : 3, exposures: 3)
+          expect_signals(evaluations: activation ? 2 : 3, metrics: 3, exposures: 3)
           exposures = exposure_payloads.flat_map { |payload| payload[:exposures] }
           expect(exposures.map { |exposure| exposure[:subject][:attributes] }).to eq(
             [false, true, false].map { |value| {"dd_evaluation_telemetry_opt_out" => value} },
@@ -284,7 +325,7 @@ RSpec.describe "OpenFeature evaluation telemetry opt-out" do
 
     with_env "DD_FEATURE_FLAGS_EVALUATION_TELEMETRY_PER_SUBJECT_OPT_OUT_ENABLED" => "true"
 
-    it "suppresses evaluation signals through environment activation and preserves the assignment and exposure" do
+    it "suppresses evaluation events and span tags through environment activation" do
       trace.measure("root") do
         details = evaluate("subject", true)
         expect(details.value).to eq("enabled")
@@ -292,7 +333,7 @@ RSpec.describe "OpenFeature evaluation telemetry opt-out" do
         expect(details.reason).to eq("STATIC")
       end
 
-      expect_signals(evaluations: 0, exposures: 1)
+      expect_signals(evaluations: 0, metrics: 1, exposures: 1)
     end
 
     it "still requires each subject to opt out with boolean true" do
@@ -315,7 +356,7 @@ RSpec.describe "OpenFeature evaluation telemetry opt-out" do
         trace.measure("root") { evaluate("subject", true) }
       end
 
-      expect_signals(evaluations: 0, exposures: 1)
+      expect_signals(evaluations: 0, metrics: 1, exposures: 1)
     end
 
     context "with an explicit false provider option" do
@@ -351,7 +392,7 @@ RSpec.describe "OpenFeature evaluation telemetry opt-out" do
     it "uses the explicit provider option" do
       trace.measure("root") { evaluate("subject", true) }
 
-      expect_signals(evaluations: 0, exposures: 1)
+      expect_signals(evaluations: 0, metrics: 1, exposures: 1)
     end
   end
 
@@ -360,7 +401,7 @@ RSpec.describe "OpenFeature evaluation telemetry opt-out" do
       [false, true, false].each { |value| expect(evaluate("same-subject", value).variant).to eq("on") }
     end
 
-    expect_signals(evaluations: 2, exposures: 1)
+    expect_signals(evaluations: 2, metrics: 3, exposures: 1)
     expect(span_hook).to have_received(:capture).twice
   end
 
@@ -375,7 +416,7 @@ RSpec.describe "OpenFeature evaluation telemetry opt-out" do
       )
     end
 
-    expect_signals(evaluations: 1, exposures: 3)
+    expect_signals(evaluations: 1, metrics: 3, exposures: 3)
     expect(span_hook).to have_received(:capture).once
   end
 
@@ -383,7 +424,7 @@ RSpec.describe "OpenFeature evaluation telemetry opt-out" do
     allow(application_hook).to receive(:before).and_return(context("subject", true))
     trace.measure("root") { evaluate("subject", false, hooks: [application_hook]) }
 
-    expect_signals(evaluations: 0, exposures: 1)
+    expect_signals(evaluations: 0, metrics: 1, exposures: 1)
     expect(application_hook).to have_received(:before).once
     expect(application_hook).to have_received(:after).once
     expect(application_hook).to have_received(:finally).once
@@ -397,7 +438,29 @@ RSpec.describe "OpenFeature evaluation telemetry opt-out" do
     expect(span_hook).to have_received(:capture).once
   end
 
-  it "suppresses evaluation signals when an application before hook fails" do
+  if OpenFeature::SDK::Hooks::HookContext.method_defined?(:hook_data_for)
+    it "retains opt-out when an application after hook replaces the evaluation context" do
+      allow(application_hook).to receive(:after) do |hook_context:, **|
+        hook_context.evaluation_context = context("changed", false)
+      end
+      trace.measure("root") { evaluate("subject", true, hooks: [application_hook]) }
+
+      expect_signals(evaluations: 0, metrics: 1, exposures: 1)
+      expect(span_hook).not_to have_received(:capture)
+    end
+
+    it "retains telemetry consent when an application after hook replaces the evaluation context" do
+      allow(application_hook).to receive(:after) do |hook_context:, **|
+        hook_context.evaluation_context = context("changed", true)
+      end
+      trace.measure("root") { evaluate("subject", false, hooks: [application_hook]) }
+
+      expect_signals(evaluations: 1, metrics: 1, exposures: 1)
+      expect(span_hook).to have_received(:capture).once
+    end
+  end
+
+  it "suppresses evaluation events and span tags when an application before hook fails" do
     allow(application_hook).to receive(:before).and_raise("application before failure")
     details = nil
     trace.measure("root") { details = evaluate("subject", true, hooks: [application_hook]) }
@@ -406,10 +469,10 @@ RSpec.describe "OpenFeature evaluation telemetry opt-out" do
     expect(details.error_code).to eq("GENERAL")
     expect(application_hook).to have_received(:error).once
     expect(application_hook).to have_received(:finally).once
-    expect_signals(evaluations: 0, exposures: 0)
+    expect_signals(evaluations: 0, metrics: 1, exposures: 0)
   end
 
-  it "preserves the default and error from a failed application after hook" do
+  it "preserves the default and error from a failed application after hook and records no exposure" do
     allow(application_hook).to receive(:after).and_raise("application after failure")
     details = nil
     trace.measure("root") { details = evaluate("subject", true, hooks: [application_hook]) }
@@ -417,7 +480,7 @@ RSpec.describe "OpenFeature evaluation telemetry opt-out" do
     expect(details.value).to eq("fallback")
     expect(details.error_code).to eq("GENERAL")
     expect(application_hook).to have_received(:error).once
-    expect_signals(evaluations: 0, exposures: 1)
+    expect_signals(evaluations: 0, metrics: 1, exposures: 0)
   end
 
   it "preserves native error defaults" do
@@ -431,7 +494,7 @@ RSpec.describe "OpenFeature evaluation telemetry opt-out" do
     expect(details.value).to eq("fallback")
     expect(details.error_code).to eq("FLAG_NOT_FOUND")
     expect(details.reason).to eq("ERROR")
-    expect_signals(evaluations: 0, exposures: 0)
+    expect_signals(evaluations: 0, metrics: 1, exposures: 0)
   end
 
   it "preserves native type mismatch defaults" do
@@ -444,10 +507,10 @@ RSpec.describe "OpenFeature evaluation telemetry opt-out" do
 
     expect(details.value).to be(false)
     expect(details.error_code).to eq("TYPE_MISMATCH")
-    expect_signals(evaluations: 0, exposures: 0)
+    expect_signals(evaluations: 0, metrics: 1, exposures: 0)
   end
 
-  it "gates direct provider span enrichment" do
+  it "gates direct provider span enrichment; direct calls run no hooks, so no exposure" do
     trace.measure("root") do
       details = provider.fetch_string_value(
         flag_key: "flag", default_value: "fallback", evaluation_context: context("subject", true),
@@ -455,7 +518,7 @@ RSpec.describe "OpenFeature evaluation telemetry opt-out" do
       expect(details.value).to eq("enabled")
     end
 
-    expect_signals(evaluations: 0, exposures: 1)
+    expect_signals(evaluations: 0, exposures: 0)
   end
 
   if OpenFeature::SDK::Configuration.method_defined?(:provider_tracked?)
@@ -467,7 +530,7 @@ RSpec.describe "OpenFeature evaluation telemetry opt-out" do
 
       expect(details.value).to eq("fallback")
       expect(details.error_code).to eq("PROVIDER_FATAL")
-      expect_signals(evaluations: 0, exposures: 0)
+      expect_signals(evaluations: 0, metrics: 1, exposures: 0)
     end
 
     it "cannot use opt-out from a before hook when the provider becomes fatal" do
@@ -501,7 +564,9 @@ RSpec.describe "OpenFeature evaluation telemetry opt-out" do
         expect(details.value).to eq("fallback")
         expect(details.error_code).to eq("PROVIDER_NOT_READY")
         expect(application_hook).not_to have_received(:before)
-        expect_signals(evaluations: invocation_opt_out ? 0 : 1, exposures: 0, annotations: 0)
+        expect_signals(
+          evaluations: invocation_opt_out ? 0 : 1, metrics: 1, exposures: 0, annotations: 0,
+        )
       ensure
         resume << true
         thread&.join(5)
@@ -514,7 +579,7 @@ RSpec.describe "OpenFeature evaluation telemetry opt-out" do
     allow(application_hook).to receive(:after) { evaluate("inner", false) }
     trace.measure("root") { evaluate("outer", true, hooks: [application_hook]) }
 
-    expect_signals(evaluations: 1, exposures: 2)
+    expect_signals(evaluations: 1, metrics: 2, exposures: 2)
     expect(span_hook).to have_received(:capture).once
   end
 
@@ -535,7 +600,7 @@ RSpec.describe "OpenFeature evaluation telemetry opt-out" do
       expect(thread.value.value).to eq("enabled")
     end
 
-    expect_signals(evaluations: 1, exposures: 2)
+    expect_signals(evaluations: 1, metrics: 2, exposures: 2)
     expect(span_hook).to have_received(:capture).once
   ensure
     resume << true
@@ -552,7 +617,7 @@ RSpec.describe "OpenFeature evaluation telemetry opt-out" do
       )
     end
 
-    expect_signals(evaluations: 1, exposures: 2)
+    expect_signals(evaluations: 1, metrics: 2, exposures: 2)
     expect(span_hook).to have_received(:capture).once
   end
 
@@ -565,7 +630,7 @@ RSpec.describe "OpenFeature evaluation telemetry opt-out" do
         evaluate("allowed", false)
       end
 
-      expect_signals(evaluations: 1, exposures: 2)
+      expect_signals(evaluations: 1, metrics: 2, exposures: 2)
       expect(span_hook).to have_received(:capture).once
       event = evp_payloads.first["flagEvaluations"].first
       expect(event["targeting_key"]).to eq("allowed")
@@ -580,7 +645,7 @@ RSpec.describe "OpenFeature evaluation telemetry opt-out" do
       evaluate("subject", true)
     end
 
-    expect_signals(evaluations: 0, exposures: 1)
+    expect_signals(evaluations: 0, metrics: 1, exposures: 1)
     expect(trace.get_tag("application.tag")).to eq("retained")
     metric = metric_reader.metric_snapshots.find { |entry| entry.name == "application.requests" }
     expect(metric.data_points.sum(&:value)).to eq(1)
