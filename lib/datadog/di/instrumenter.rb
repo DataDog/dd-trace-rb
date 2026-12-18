@@ -154,11 +154,12 @@ module Datadog
       def admit_condition_error_snapshot?(probe)
         begin
           trace = current_trace
-          if trace && probe.capturing?
-            admitted, drop_reason = correlation_sampler.emit_with_reason?(probe, trace)
+          decision = if trace && probe.capturing?
+            correlation_sampler.decide(probe, trace)
+          elsif correlation_sampler.admit_process_wide_snapshot?
+            :admitted
           else
-            admitted = correlation_sampler.admit_process_wide_snapshot?
-            drop_reason = :global_budget
+            :global_budget
           end
         rescue Exception => exc # standard:disable Lint/RescueException
           reraise_per_policy(exc)
@@ -168,11 +169,8 @@ module Datadog
           return true
         end
 
-        unless admitted
-          # A denial always carries its drop decision; Steep cannot infer
-          # the pairing between the returned tuple's elements.
-          # @type var drop_reason: Symbol
-          record_rate_limit_skip(CORRELATION_DROP_SKIP_REASONS.fetch(drop_reason), probe)
+        unless decision == :admitted
+          record_rate_limit_skip(CORRELATION_DROP_SKIP_REASONS.fetch(decision), probe)
           return false
         end
 
@@ -577,7 +575,7 @@ module Datadog
         if probe.capturing?
           begin
             trace = current_trace
-            admitted, drop_reason = correlation_sampler.emit_with_reason?(probe, trace)
+            decision = correlation_sampler.decide(probe, trace)
           rescue Exception => exc # standard:disable Lint/RescueException
             reraise_per_policy(exc)
 
@@ -592,11 +590,8 @@ module Datadog
             return true
           end
 
-          unless admitted
-            # A denial always carries its drop decision; Steep cannot infer
-            # the pairing between the returned tuple's elements.
-            # @type var drop_reason: Symbol
-            record_rate_limit_skip(CORRELATION_DROP_SKIP_REASONS.fetch(drop_reason), probe)
+          unless decision == :admitted
+            record_rate_limit_skip(CORRELATION_DROP_SKIP_REASONS.fetch(decision), probe)
             return false
           end
 
@@ -999,19 +994,20 @@ module Datadog
           )
         end
 
-        # Re-entrancy guard, mirroring the method-probe wrapper: the
-        # processing below dispatches interceptable stdlib methods
-        # (Kernel#send, Mutex#synchronize, WeakRef methods), and a nested
-        # method-probe firing during this callback must short-circuit
-        # instead of consuming rate-limit tokens and snapshotting
-        # DI-internal arguments. The prior guard state is restored so a
-        # hit nested inside other DI processing does not clear the outer
-        # guard. The guard starts after the untargeted match check above:
-        # an untargeted trace point invokes this callback for every line
-        # executed in the process, so the unmatched-line return would
-        # otherwise run the fiber-local guard round trip on each of them.
-        was_in_probe = DI.in_probe?
-        DI.enter_probe unless was_in_probe
+        # Re-entrancy guard, mirroring the method-probe wrapper. A hit while
+        # the guard is held comes from code DI runs during its own probe
+        # processing (snapshot building, or the correlation sampler reading
+        # its WeakRef ledger under the sampler mutex, where a nested gate
+        # call would fail on the recursive lock), so it is skipped. Holding
+        # the guard here makes method probes on the stdlib methods this
+        # callback dispatches short-circuit. The check runs after the
+        # untargeted match check above: an untargeted trace point invokes
+        # this callback for every line executed in the process, and the
+        # unmatched-line return keeps the fiber-local guard read off those
+        # lines.
+        return if DI.in_probe?
+
+        DI.enter_probe
         begin
           # We set the trace point on :return to be able to instrument
           # 'end' lines. This also causes the trace point to be invoked on
@@ -1088,7 +1084,7 @@ module Datadog
           check_and_disable_if_exceeded(probe, responder, di_start_time)
           nil
         ensure
-          DI.leave_probe unless was_in_probe
+          DI.leave_probe
         end
       rescue Exception => exc # standard:disable Lint/RescueException
         Datadog::DI.reraise_if_fatal(exc)

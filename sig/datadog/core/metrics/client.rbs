@@ -34,12 +34,6 @@ module Datadog
 
         def enabled=: (untyped enabled) -> void
 
-        def default_hostname: () -> String
-
-        def default_port: () -> Integer
-
-        def default_statsd_client: () -> untyped
-
         def configure: (?Hash[untyped, untyped] options) -> void
 
         def send_stats?: () -> bool
@@ -56,23 +50,7 @@ module Datadog
 
         def send_metrics: (Array[Metric] metrics) -> void
 
-        def close: () -> (untyped | nil)
-
         private
-
-        DOGSTATSD_UDP_URL_PREFIX: "udp://"
-
-        DOGSTATSD_UNIX_URL_PREFIX: "unix://"
-
-        DOGSTATSD_UDP_PORTS: Range[Integer]
-
-        def dogstatsd_env_client: (Hash[Symbol, bool] options) -> Datadog::Statsd?
-
-        def dogstatsd_url_client: (String dogstatsd_url, Hash[Symbol, bool] options) -> Datadog::Statsd?
-
-        def parse_udp_uri: (String udp_url) -> URI::Generic?
-
-        def uds_statsd_client: (String socket_path, Hash[Symbol, bool] options) -> Datadog::Statsd
 
         def dogstatsd_version: () -> Gem::Version?
 

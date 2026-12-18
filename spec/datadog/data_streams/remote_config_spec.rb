@@ -96,8 +96,12 @@ RSpec.describe "Data Streams Monitoring remote configuration" do
     it "stops the processor, flushes it and releases its thread when remote config disables it" do
       enable_via_rc
       running = processor
-      expect(running).to receive(:stop).with(true).ordered.and_call_original
-      expect(running).to receive(:flush).ordered.and_call_original
+      # The worker thread calls #flush until #stop joins it, and stubbing a method while another thread calls it races.
+      expect(running).to receive(:stop).with(true).and_wrap_original do |original, *args|
+        original.call(*args)
+      ensure
+        expect(running).to receive(:flush).and_call_original
+      end
 
       disable_via_rc
 
