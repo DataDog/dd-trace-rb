@@ -30,7 +30,7 @@ module Datadog
 
             attr_reader timeout: Integer | Float
 
-            def initialize: (base_url: String?, timeout: Integer | Float, ?uds_path: String?, ?client: untyped?) -> void
+            def initialize: (base_url: String?, timeout: Integer | Float, ?uds_path: String?, ?proxy_url: String?, ?no_proxy: String?, ?client: untyped?) -> void
 
             def self.build: (untyped agent_settings) -> Native
 
@@ -42,7 +42,7 @@ module Datadog
 
             private
 
-            def create_client: () -> untyped
+            def create_client: (String? proxy_url, String? no_proxy) -> untyped
 
             def send_request: (Hash[Symbol, untyped] request) -> Array[untyped]
 

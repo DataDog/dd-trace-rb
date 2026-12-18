@@ -132,6 +132,56 @@ RSpec.describe Datadog::Core::Transport::HTTP::Adapters::Native, :native_http do
     end
   end
 
+  # Records the requests it receives (request line and headers). libdatadog tunnels every destination, so what it gets
+  # is a `CONNECT`, which it refuses with a 502.
+  class NativeHttpMockProxy # rubocop:disable Lint/ConstantDefinitionInBlock
+    attr_reader :port
+
+    def initialize
+      @server = TCPServer.new("127.0.0.1", 0)
+      @port = @server.addr[1]
+      @requests = Queue.new
+      @thread = Thread.new do
+        loop do
+          client = @server.accept
+          Thread.new(client) { |c| serve(c) }
+        end
+      rescue IOError, SystemCallError
+        nil
+      end
+    end
+
+    # The requests received so far, as `{request_line:, headers:}`.
+    def requests
+      Array.new(@requests.size) { @requests.pop }
+    end
+
+    def stop
+      @server.close
+      @thread.join(5)
+    end
+
+    private
+
+    def serve(client)
+      request_line = client.gets&.chomp
+      return client.close if request_line.nil?
+
+      headers = {}
+      while (line = client.gets) && line != "\r\n"
+        name, value = line.chomp.split(": ", 2)
+        headers[name.downcase] = value
+      end
+      client.read(headers["content-length"].to_i) if headers["content-length"]
+      @requests << {request_line: request_line, headers: headers}
+
+      client.write("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+      client.close
+    rescue IOError, SystemCallError
+      nil
+    end
+  end
+
   let(:agent) { NativeHttpMockAgent.new }
   let(:timeout) { 5 }
   let(:adapter) { described_class.new(base_url: agent.base_url, timeout: timeout) }
@@ -382,6 +432,64 @@ RSpec.describe Datadog::Core::Transport::HTTP::Adapters::Native, :native_http do
 
       it "returns it as a response" do
         expect(adapter.call(env)).to be_not_found
+      end
+    end
+  end
+
+  describe "through a proxy" do
+    let!(:proxy) { NativeHttpMockProxy.new }
+    let(:proxy_url) { "http://127.0.0.1:#{proxy.port}" }
+    let(:no_proxy) { nil }
+    let(:target_url) { "http://backend.invalid:8126" }
+    let(:adapter) do
+      described_class.new(base_url: target_url, timeout: timeout, proxy_url: proxy_url, no_proxy: no_proxy)
+    end
+
+    after { proxy.stop }
+
+    it "asks the proxy for a tunnel to the destination" do
+      expect { adapter.call(env) }.to raise_error(described_class::Error)
+
+      expect(proxy.requests.map { |request| request[:request_line] }).to eq(["CONNECT backend.invalid:8126 HTTP/1.1"])
+    end
+
+    context "with credentials in the proxy URL" do
+      let(:proxy_url) { "http://user:secret@127.0.0.1:#{proxy.port}" }
+
+      it "authenticates to the proxy" do
+        expect { adapter.call(env) }.to raise_error(described_class::Error)
+
+        expect(proxy.requests.first[:headers]["proxy-authorization"]).to eq("Basic #{["user:secret"].pack("m0")}")
+      end
+    end
+
+    context "with a destination excluded by no_proxy" do
+      let(:target_url) { agent.base_url }
+      let(:no_proxy) { "127.0.0.1" }
+
+      it "connects directly" do
+        response = adapter.call(env)
+
+        expect(echoed(response)).to include("verb" => "GET", "path" => "/echo")
+        expect(proxy.requests).to be_empty
+      end
+    end
+
+    context "without a proxy, with proxy variables in the environment" do
+      let(:proxy_url) { nil }
+      let(:target_url) { agent.base_url }
+
+      with_env "HTTP_PROXY" => "http://127.0.0.1:9", "http_proxy" => "http://127.0.0.1:9"
+
+      it "connects directly, without reading them" do
+        expect(echoed(adapter.call(env))).to include("verb" => "GET")
+      end
+    end
+
+    context "with a Unix socket" do
+      it "is rejected" do
+        expect { described_class.new(base_url: nil, timeout: timeout, uds_path: "/tmp/a.sock", proxy_url: proxy_url) }
+          .to raise_error(ArgumentError, /proxy cannot be used with a Unix socket/)
       end
     end
   end

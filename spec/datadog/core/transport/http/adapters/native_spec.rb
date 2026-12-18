@@ -10,10 +10,16 @@ require "datadog/core/transport/http/adapters/native"
 require "datadog/core/vendor/multipart-post/multipart/post/composite_read_io"
 
 RSpec.describe Datadog::Core::Transport::HTTP::Adapters::Native do
-  subject(:adapter) { described_class.new(base_url: base_url, timeout: 5, uds_path: uds_path, client: client) }
+  subject(:adapter) do
+    described_class.new(
+      base_url: base_url, timeout: 5, uds_path: uds_path, proxy_url: proxy_url, no_proxy: no_proxy, client: client,
+    )
+  end
 
   let(:base_url) { "http://agent:8126/" }
   let(:uds_path) { nil }
+  let(:proxy_url) { nil }
+  let(:no_proxy) { nil }
   let(:client) { double("native client", _native_send: result, _native_close: nil) }
   let(:client_class) { double("native client class", _native_new: client) }
   let(:result) { [:ok, 200, [], ""] }
@@ -54,9 +60,39 @@ RSpec.describe Datadog::Core::Transport::HTTP::Adapters::Native do
       it "creates the native client with its configuration" do
         expect(client_class).to receive(:_native_new).with(
           base_url: "http://agent:8126", timeout_ms: 5000, unix_socket_path: nil,
+          proxy_url: nil, no_proxy: nil,
         )
 
         adapter
+      end
+    end
+
+    context "with a proxy and without an injected client" do
+      let(:client) { nil }
+      let(:proxy_url) { "http://user:secret@proxy:3128" }
+      let(:no_proxy) { "localhost,.internal" }
+
+      it "passes the proxy to the native client" do
+        expect(client_class).to receive(:_native_new).with(
+          base_url: "http://agent:8126", timeout_ms: 5000, unix_socket_path: nil,
+          proxy_url: "http://user:secret@proxy:3128", no_proxy: "localhost,.internal",
+        )
+
+        adapter
+      end
+
+      it "does not keep the proxy URL, which can hold credentials" do
+        expect(adapter.inspect).not_to include("secret")
+        expect(adapter.url).not_to include("secret")
+      end
+    end
+
+    context "with a proxy and a Unix socket" do
+      let(:proxy_url) { "http://proxy:3128" }
+      let(:uds_path) { "/tmp/a.sock" }
+
+      it "raises, because a Unix socket cannot go through a proxy" do
+        expect { adapter }.to raise_error(ArgumentError, /proxy cannot be used with a Unix socket/)
       end
     end
 
@@ -67,6 +103,7 @@ RSpec.describe Datadog::Core::Transport::HTTP::Adapters::Native do
       it "passes the socket path with the placeholder base URL" do
         expect(client_class).to receive(:_native_new).with(
           base_url: "http://localhost", timeout_ms: 5000, unix_socket_path: "/tmp/a.sock",
+          proxy_url: nil, no_proxy: nil,
         )
 
         adapter
@@ -88,6 +125,7 @@ RSpec.describe Datadog::Core::Transport::HTTP::Adapters::Native do
       it "uses the agent URL" do
         expect(client_class).to receive(:_native_new).with(
           base_url: "https://agent:8126", timeout_ms: 7000, unix_socket_path: nil,
+          proxy_url: nil, no_proxy: nil,
         )
 
         adapter
@@ -105,6 +143,7 @@ RSpec.describe Datadog::Core::Transport::HTTP::Adapters::Native do
       it "uses the default timeout" do
         expect(client_class).to receive(:_native_new).with(
           base_url: "http://agent:8126", timeout_ms: 30_000, unix_socket_path: nil,
+          proxy_url: nil, no_proxy: nil,
         )
 
         adapter
@@ -122,6 +161,7 @@ RSpec.describe Datadog::Core::Transport::HTTP::Adapters::Native do
       it "uses the default timeout" do
         expect(client_class).to receive(:_native_new).with(
           base_url: "http://localhost", timeout_ms: 30_000, unix_socket_path: "/tmp/a.sock",
+          proxy_url: nil, no_proxy: nil,
         )
 
         adapter
@@ -139,6 +179,7 @@ RSpec.describe Datadog::Core::Transport::HTTP::Adapters::Native do
       it "uses the socket" do
         expect(client_class).to receive(:_native_new).with(
           base_url: "http://localhost", timeout_ms: 7000, unix_socket_path: "/tmp/a.sock",
+          proxy_url: nil, no_proxy: nil,
         )
 
         adapter

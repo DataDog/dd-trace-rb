@@ -17,9 +17,10 @@ module Datadog
           # `libdatadog_api` extension was loaded with a libdatadog that includes the HTTP client; see
           # {.supported?}. Its contract:
           #
-          # * `Client._native_new(base_url:, timeout_ms:, unix_socket_path:)`: base_url is
+          # * `Client._native_new(base_url:, timeout_ms:, unix_socket_path:, proxy_url:, no_proxy:)`: base_url is
           #   `http(s)://host[:port]` without trailing slash, `unix_socket_path` is nil or a path (then `base_url`
-          #   is only a placeholder).
+          #   is only a placeholder). `proxy_url` is nil (direct connection) or an `http(s)://[user:password@]host[:port]`
+          #   URL, and `no_proxy` a comma-separated list of destinations that bypass it; neither reads the environment.
           # * `client._native_send(verb:, path:, headers:, body:, multipart:)`, blocking with the GVL released and
           #   cancellable by thread interrupts (`Thread#kill`, `Timeout`).
           #   * `verb`: `:get :post :put :delete :head :patch :options`; the C layer owns that list and raises
@@ -121,13 +122,17 @@ module Datadog
             # @param base_url [String] `http(s)://host[:port]`; a trailing slash is removed
             # @param timeout [Numeric] seconds
             # @param uds_path [String, nil] Unix socket path; when given, `base_url` is ignored
+            # @param proxy_url [String, nil] proxy for every request, credentials allowed; nil connects directly
+            # @param no_proxy [String, nil] comma-separated destinations that bypass `proxy_url`, in `NO_PROXY` syntax
             # @param client [#_native_send] native client, injectable for tests
-            def initialize(base_url:, timeout:, uds_path: nil, client: nil)
+            def initialize(base_url:, timeout:, uds_path: nil, proxy_url: nil, no_proxy: nil, client: nil)
+              raise ArgumentError, "a proxy cannot be used with a Unix socket" if proxy_url && uds_path
+
               @uds_path = uds_path
               @base_url = uds_path ? UDS_PLACEHOLDER_BASE_URL : base_url.to_s.chomp("/")
               @timeout = timeout
               @in_flight = InFlight.new
-              @client = client || create_client
+              @client = client || create_client(proxy_url, no_proxy)
             end
 
             # The timeout of the agent settings is optional: like for `Net::HTTP`, a missing one means the default.
@@ -185,7 +190,7 @@ module Datadog
 
             private
 
-            def create_client
+            def create_client(proxy_url, no_proxy)
               if (reason = Native.unsupported_reason)
                 raise "Native HTTP adapter is not supported: #{reason}"
               end
@@ -196,6 +201,8 @@ module Datadog
                 base_url: @base_url,
                 timeout_ms: Integer(timeout * 1000),
                 unix_socket_path: uds_path,
+                proxy_url: proxy_url,
+                no_proxy: no_proxy,
               )
             end
 

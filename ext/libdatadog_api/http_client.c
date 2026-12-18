@@ -108,10 +108,14 @@ static VALUE _native_new(DDTRACE_UNUSED VALUE _klass, VALUE config) {
   VALUE base_url = hash_get(config, "base_url");
   VALUE timeout_ms = hash_get(config, "timeout_ms");
   VALUE unix_socket_path = hash_get(config, "unix_socket_path");
+  VALUE proxy_url = hash_get(config, "proxy_url");
+  VALUE no_proxy = hash_get(config, "no_proxy");
 
   ENFORCE_TYPE(base_url, T_STRING);
   ENFORCE_TYPE(timeout_ms, T_FIXNUM);
   if (!NIL_P(unix_socket_path)) ENFORCE_TYPE(unix_socket_path, T_STRING);
+  if (!NIL_P(proxy_url)) ENFORCE_TYPE(proxy_url, T_STRING);
+  if (!NIL_P(no_proxy)) ENFORCE_TYPE(no_proxy, T_STRING);
 
   long timeout = FIX2LONG(timeout_ms);
   if (timeout <= 0) raise_error(rb_eArgError, "timeout_ms must be greater than zero");
@@ -128,6 +132,8 @@ static VALUE _native_new(DDTRACE_UNUSED VALUE _klass, VALUE config) {
     .base_url = char_slice_from_ruby_string(base_url),
     .timeout_ms = (uint64_t) timeout,
     .unix_socket_path = NIL_P(unix_socket_path) ? DDOG_CHARSLICE_C("") : char_slice_from_ruby_string(unix_socket_path),
+    .proxy_url = NIL_P(proxy_url) ? DDOG_CHARSLICE_C("") : char_slice_from_ruby_string(proxy_url),
+    .no_proxy = NIL_P(no_proxy) ? DDOG_CHARSLICE_C("") : char_slice_from_ruby_string(no_proxy),
     // Agent traffic is a few requests every few seconds (see `HttpClientBuilder::periodic`).
     .periodic = true,
   };
