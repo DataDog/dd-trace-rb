@@ -98,10 +98,28 @@ module Datadog
 
               others = others.reject { |key, _| USER_LOGIN_KEYS.include?(key) }
               others[:"usr.login"] = user_login
-              track(SIGNUP_EVENT, active_trace, active_span, **others)
 
-              user_options[:login] = user_login
-              Kit::Identity.set_user(trace, id: user_id, **user_options)
+              active_span.set_tag("appsec.events.#{SIGNUP_EVENT}.track", "true")
+              active_span.set_tag("_dd.appsec.events.#{SIGNUP_EVENT}.sdk", "true")
+
+              others.each do |key, value|
+                raise ArgumentError, "key cannot be :track" if key.to_sym == :track
+
+                active_span.set_tag("appsec.events.#{SIGNUP_EVENT}.#{key}", value) unless value.nil?
+              end
+
+              ::Datadog::AppSec::TraceKeeper.keep!(active_trace)
+
+              user_attributes = {id: user_id, **user_options, login: user_login}
+              Kit::Identity.validate_user_attributes(user_attributes)
+
+              user_attributes.each { |key, value| active_span.set_tag("usr.#{key}", value) unless value.nil? }
+              active_span.set_tag("_dd.appsec.user.collection_mode", "sdk") if ::Datadog::AppSec.active_context
+
+              ::Datadog::AppSec::Instrumentation.gateway.push(
+                "identity.signup",
+                {framework: "sdk", user_id: user_id, user_login: user_login, session_id: user_options[:session_id]},
+              )
             end
           end
 
