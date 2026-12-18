@@ -177,7 +177,7 @@ namespace :dependency do
           puts "Updated #{file}"
         end
 
-        dependency = Gem::Specification.load("datadog.gemspec").dependencies.find { |dep| dep.name == gem }
+        dependency = Bundler.load_gemspec_uncached("datadog.gemspec").dependencies.find { |dep| dep.name == gem }
         LockfileEdit.new(gem, version, requirement: dependency.requirement.to_s).call
       end
     end
