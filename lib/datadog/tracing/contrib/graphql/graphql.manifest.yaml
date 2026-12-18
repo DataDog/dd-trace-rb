@@ -1,0 +1,11 @@
+_v: 1
+name: graphql
+display_name: GraphQL
+description: Instruments GraphQL query execution and resolver operations, and lets App and API Protection analyze and block
+  malicious query arguments.
+packages:
+- name: graphql
+category:
+- graphql.server
+systems: []
+creation_date: '2018-01-04'
