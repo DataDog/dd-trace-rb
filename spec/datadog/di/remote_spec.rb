@@ -453,8 +453,7 @@ RSpec.describe Datadog::DI::Remote do
         end
 
         it "errors the content, tracks no probe, and reports both errors" do
-          allow(component).to receive(:logger).and_return(logger)
-          allow(component).to receive(:telemetry).and_return(telemetry)
+          allow(component).to receive_messages(logger: logger, telemetry: telemetry)
           expect(component).to receive(:parse_probe_spec_and_notify) do |parsed_probe_spec|
             Datadog::DI::ProbeBuilder.build_from_remote_config(parsed_probe_spec, logger: logger)
           end
@@ -599,8 +598,7 @@ RSpec.describe Datadog::DI::Remote do
       let(:telemetry) { instance_double(Datadog::Core::Telemetry::Component) }
 
       it "logs and reports the error without calling the probe manager" do
-        allow(component).to receive(:logger).and_return(logger)
-        allow(component).to receive(:telemetry).and_return(telemetry)
+        allow(component).to receive_messages(logger: logger, telemetry: telemetry)
         expect(component).not_to receive(:probe_manager)
         expect_lazy_log(logger, :debug,
           /unhandled exception removing probes.*Datadog::Core::Remote::Configuration::Error: Invalid type for id: expected String: 42/)
