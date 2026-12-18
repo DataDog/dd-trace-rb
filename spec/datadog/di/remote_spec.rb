@@ -668,9 +668,7 @@ RSpec.describe Datadog::DI::Remote do
       end
     end
 
-    context "when a tracked probe is absent from repository contents" do
-      let(:probe_content) { {"id" => "11"} }
-
+    shared_examples "removes the absent probe" do
       it "removes the absent probe" do
         expect(component).to receive(:probe_manager).at_least(:once).and_return(probe_manager)
         expect_lazy_log(logger, :trace, /removing probe #{probe.id} withdrawn from remote configuration/)
@@ -680,13 +678,33 @@ RSpec.describe Datadog::DI::Remote do
       end
     end
 
-    context "when a content carries a non-String probe id" do
-      let(:probe_content) { {"id" => 42} }
+    context "when a tracked probe is absent from repository contents" do
+      context "and the content carries a String probe id" do
+        let(:probe_content) { {"id" => "11"} }
+
+        include_examples "removes the absent probe"
+      end
+
+      context "and the content carries a non-String probe id" do
+        let(:probe_content) { {"id" => 42} }
+
+        include_examples "removes the absent probe"
+      end
+
+      context "and the content carries no probe id" do
+        let(:probe_content) { {"type" => "LOG_PROBE"} }
+
+        include_examples "removes the absent probe"
+      end
+    end
+
+    context "when a content is not a JSON object" do
+      let(:probe_content) { [] }
 
       it "skips removal" do
         expect(component).not_to receive(:probe_manager)
         expect_lazy_log(logger, :debug,
-          /skipping withdrawn-probe reconcile.*Datadog::Core::Remote::Configuration::Error: Invalid type for id: expected String: 42/)
+          /skipping withdrawn-probe reconcile.*Datadog::Core::Remote::Configuration::Error: Invalid type for LIVE_DEBUGGING remote config: expected Hash: \[\]/)
 
         described_class.send(:remove_withdrawn_probes, repository, component)
       end

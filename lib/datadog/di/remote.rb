@@ -270,7 +270,8 @@ module Datadog
         # LIVE_DEBUGGING contents in the repository. Reconciles backend deletions that
         # produced no delete change for {.receivers}. Skips removal while a
         # LIVE_DEBUGGING content fails to parse, because that content can hold any
-        # tracked probe.
+        # tracked probe. A content whose probe id is missing or is not a String
+        # holds no tracked probe, because ProbeBuilder rejects such ids.
         def remove_withdrawn_probes(repository, component)
           # @type var present_probe_ids: Array[String]
           present_probe_ids = []
@@ -278,8 +279,8 @@ module Datadog
           repository.contents.each do |content|
             next unless content.path.product == PRODUCT
 
-            begin
-              present_probe_ids << ProbeBuilder.fetch_probe_id(content.parse_json_object)
+            probe_spec = begin
+              content.parse_json_object
             rescue => exc
               component.logger.debug do
                 "di: skipping withdrawn-probe reconcile, a LIVE_DEBUGGING content failed to parse: " \
@@ -288,6 +289,9 @@ module Datadog
               content_failed_to_parse = true
               break
             end
+
+            probe_id = probe_spec["id"]
+            present_probe_ids << probe_id if probe_id.is_a?(String)
           end
           return if content_failed_to_parse
 
