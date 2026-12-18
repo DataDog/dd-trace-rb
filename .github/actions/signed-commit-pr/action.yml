@@ -1,8 +1,8 @@
 name: 'Signed commit and pull request'
 
 description: >-
-  Creates a GitHub-signed commit from the working tree via GraphQL, and opens or
-  updates a pull request for it.
+  Creates a GitHub-signed commit from the working tree via the Git database API,
+  and opens or updates a pull request for it.
 
 # Exists because create-pull-request with `sign-commits: true` rebuilds the
 # commit over REST, one blob request per file: ~10 minutes on a gemfiles/
