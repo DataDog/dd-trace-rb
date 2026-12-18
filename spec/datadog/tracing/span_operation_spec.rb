@@ -1067,6 +1067,76 @@ RSpec.describe Datadog::Tracing::SpanOperation do
       expect(Datadog.logger).to have_received(:warn).with("Attribute custom_attr8 must be a finite number: Infinity.")
     end
   end
+
+  describe "lazy allocation of events, links, span_events, and metadata" do
+    it "does not allocate Events, links, span_events, or metadata during a plain lifecycle" do
+      trace_op = Datadog::Tracing::TraceOperation.new
+      op = trace_op.build_span("work")
+      op.start
+      op.clear_tag("missing")
+      finished = op.finish
+
+      expect(op.instance_variable_get(:@events)).to be_nil
+      expect(op.instance_variable_get(:@links)).to be_nil
+      expect(op.instance_variable_get(:@span_events)).to be_nil
+      expect(op.instance_variable_get(:@meta)).to be_nil
+      expect(op.instance_variable_get(:@metrics)).to be_nil
+      expect(op.instance_variable_get(:@metastruct)).to be_nil
+      expect(trace_op).to be_finished
+      expect(trace_op.flush!.spans).to eq([finished])
+    end
+
+    it "lazily initializes and binds trace callbacks when on_error proc is provided" do
+      trace_op = Datadog::Tracing::TraceOperation.new
+      handled = nil
+      on_error = proc { |_span, error| handled = error.message }
+
+      expect do
+        trace_op.measure("work", on_error: on_error) do
+          raise "boom"
+        end
+      end.to raise_error(RuntimeError, "boom")
+
+      expect(handled).to eq("boom")
+      expect(trace_op).to be_finished
+      expect(trace_op.flush!.spans.length).to eq(1)
+    end
+
+    it "lazily initializes and binds trace callbacks when an error occurs during measure" do
+      trace_op = Datadog::Tracing::TraceOperation.new
+
+      expect do
+        trace_op.measure("work") do
+          raise "boom"
+        end
+      end.to raise_error(RuntimeError, "boom")
+
+      expect(trace_op).to be_finished
+      spans = trace_op.flush!.spans
+      expect(spans.length).to eq(1)
+      expect(spans.first.status).to eq(Datadog::Tracing::Metadata::Ext::Errors::STATUS)
+    end
+
+    it "lazily initializes links and span_events and propagates them to the finished span" do
+      op = described_class.new("work")
+      op.links << :link
+      op.span_events << :event
+      finished = op.finish
+
+      expect(finished.links).to eq([:link])
+      expect(finished.events).to eq([:event])
+    end
+
+    it "removes existing tags via clear_tag without allocating when meta is absent" do
+      op = described_class.new("work")
+      expect(op.clear_tag("a")).to be_nil
+      expect(op.instance_variable_get(:@meta)).to be_nil
+
+      op.set_tag("a", "1")
+      expect(op.clear_tag("a")).to eq("1")
+      expect(op.get_tag("a")).to be_nil
+    end
+  end
 end
 
 RSpec.describe Datadog::Tracing::SpanOperation::Events do

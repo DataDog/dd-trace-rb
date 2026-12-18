@@ -440,7 +440,7 @@ module Datadog
             event_span_op.set_tag(Tracing::Metadata::Ext::TAG_BASE_SERVICE, @default_service)
             event_span_op.set_tag(Tracing::Metadata::Ext::TAG_SVC_SRC, Tracing::Metadata::Ext::SVC_SRC_MANUAL) unless event_span_op.get_tag(Tracing::Metadata::Ext::TAG_SVC_SRC)
           else
-            event_span_op.send(:meta).delete(Tracing::Metadata::Ext::TAG_SVC_SRC)
+            event_span_op.clear_tag(Tracing::Metadata::Ext::TAG_SVC_SRC)
           end
         end
 
@@ -494,14 +494,11 @@ module Datadog
       )
         trace = _trace || start_trace(continue_from: continue_from)
 
-        events = SpanOperation::Events.new(logger: logger)
-
         if block
           # Ignore start time if a block has been given
           trace.measure(
             name,
             logger: logger,
-            events: events,
             on_error: on_error,
             resource: resource,
             service: service,
@@ -515,7 +512,6 @@ module Datadog
           span = trace.build_span(
             name,
             logger: logger,
-            events: events,
             on_error: on_error,
             resource: resource,
             service: service,
@@ -533,18 +529,24 @@ module Datadog
 
       # rubocop:enable Lint/UnderscorePrefixedVariableName
       def resolve_tags(tags, service)
-        merged_tags = if @tags.any? && tags
+        has_default_tags = !@tags.empty?
+        has_span_tags = !(tags.nil? || tags.empty?)
+        return nil unless has_default_tags || has_span_tags
+
+        strip_version = service && service != @default_service
+        if has_default_tags && has_span_tags
           # Combine default tags with provided tags,
           # preferring provided tags.
-          @tags.merge(tags)
-        else
-          # Use provided tags or default tags if none.
-          tags || @tags.dup
+          merged_tags = @tags.merge(tags)
+          merged_tags.delete(Core::Environment::Ext::TAG_VERSION) if strip_version
+          return merged_tags
         end
-        # Remove version tag if service is not the default service
-        if merged_tags.key?(Core::Environment::Ext::TAG_VERSION) && service && service != @default_service
-          merged_tags.delete(Core::Environment::Ext::TAG_VERSION)
-        end
+
+        resolved = has_span_tags ? tags : @tags
+        return resolved unless strip_version && resolved.key?(Core::Environment::Ext::TAG_VERSION)
+
+        merged_tags = resolved.dup
+        merged_tags.delete(Core::Environment::Ext::TAG_VERSION)
         merged_tags
       end
 

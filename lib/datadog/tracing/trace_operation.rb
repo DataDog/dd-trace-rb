@@ -295,29 +295,18 @@ module Datadog
         # Necessary when this trace continues from another, e.g. distributed trace.
         parent_id = parent ? parent.id : @parent_span_id || 0
 
-        # Build events
-        span_events = events || SpanOperation::Events.new(logger: logger)
-
-        # Before start: activate the span, publish events.
-        # Runs before caller-supplied subscribers: before_start is published once per span,
-        # so an exception in an earlier subscriber would skip activation for good.
-        span_events.before_start.subscriptions.unshift(proc { |span_op| start_span(span_op) })
-
-        # Before finish: allow enrichment before the span is finalized, publish events.
-        span_events.before_finish.subscribe do |span_op|
-          before_finish_span(span_op)
-        end
-
-        # After finish: deactivate the span, record, publish events.
-        span_events.after_finish.subscribe do |span, span_op|
-          finish_span(span, span_op, parent)
+        if events
+          bind_span_events!(events)
+          trace_op = nil
+        else
+          trace_op = self
         end
 
         # Build a new span operation
         SpanOperation.new(
           op_name,
           logger: logger,
-          events: span_events,
+          events: events,
           on_error: on_error,
           parent_id: parent_id,
           links: (@root_span.nil? ? @span_links : nil),
@@ -328,6 +317,7 @@ module Datadog
           trace_id: trace_id,
           type: type,
           id: id,
+          trace_op: trace_op,
         )
       rescue => e
         logger.debug { "Failed to build new span: #{e.class}: #{e.message}" }
@@ -564,6 +554,23 @@ module Datadog
         @active_span = span_op
       end
 
+      def bind_span_events!(span_events)
+        # Before start: activate the span, publish events.
+        # Runs before caller-supplied subscribers: before_start is published once per span,
+        # so an exception in an earlier subscriber would skip activation for good.
+        span_events.before_start.subscriptions.unshift(proc { |span_op| start_span(span_op) })
+
+        # Before finish: allow enrichment before the span is finalized, publish events.
+        span_events.before_finish.subscribe do |span_op|
+          before_finish_span(span_op)
+        end
+
+        # After finish: deactivate the span, record, publish events.
+        span_events.after_finish.subscribe do |span, span_op|
+          finish_span(span, span_op)
+        end
+      end
+
       def start_span(span_op)
         activate_span!(span_op)
 
@@ -589,7 +596,7 @@ module Datadog
       #
       # Without auto_finish, the trace can still receive spans
       # until explicitly finished.
-      def finish_span(span, span_op, parent)
+      def finish_span(span, span_op, _parent = nil)
         # Save finished span & root span
         @spans << span unless span.nil?
 
