@@ -4,7 +4,7 @@ PATH
     datadog (2.51.0.dev)
       cgi
       datadog-ruby_core_source (~> 3.5, >= 3.5.8)
-      libdatadog (~> 53.0.0.0.0)
+      libdatadog (~> 54.0.0.0.0)
       libddwaf (~> 2.0.1.1.0)
       logger
       msgpack
@@ -53,10 +53,10 @@ GEM
     json-schema (6.2.0)
       addressable (~> 2.8)
       bigdecimal (>= 3.1, < 5)
-    libdatadog (53.0.0.0.0)
-    libdatadog (53.0.0.0.0-aarch64-linux)
-    libdatadog (53.0.0.0.0-arm64-darwin)
-    libdatadog (53.0.0.0.0-x86_64-linux)
+    libdatadog (54.0.0.0.0)
+    libdatadog (54.0.0.0.0-aarch64-linux)
+    libdatadog (54.0.0.0.0-arm64-darwin)
+    libdatadog (54.0.0.0.0-x86_64-linux)
     libddwaf (2.0.1.1.0-aarch64-linux)
       ffi (~> 1.0)
     libddwaf (2.0.1.1.0-arm64-darwin)
@@ -199,10 +199,10 @@ CHECKSUMS
   io-console (0.9.4) sha256=a403304f32928ee85e56d457b4612ca43f2703b561a3258844992bd24085fbb1
   irb (1.18.0) sha256=de9454a0703a54704b9811a5ef31a60c86949fbf4013fcf244fabc7c775248e3
   json-schema (6.2.0) sha256=e8bff46ed845a22c1ab2bd0d7eccf831c01fe23bb3920caa4c74db4306813666
-  libdatadog (53.0.0.0.0) sha256=8d7a8ac945876899c00eba83bf71715919c7e68041f76d8cfff9642b3468a21d
-  libdatadog (53.0.0.0.0-aarch64-linux) sha256=b0ee26ed6c67420e1d89c974801307ed0cddde345ae429e33d33c0e5d5a28f32
-  libdatadog (53.0.0.0.0-arm64-darwin) sha256=e6fdc50396bd47e6214bf929e1e5d9fef3a23a72f169f62c9f9399d61522a584
-  libdatadog (53.0.0.0.0-x86_64-linux) sha256=a1ce8b54dd8ea5bcb38a47aaaa0a21a5884bb4d9a3ddbcb57230acdca7f62306
+  libdatadog (54.0.0.0.0) sha256=1a79aafc6a76e0e849034598d9ab4625c9381656e6c213b5a302eea72daa6a75
+  libdatadog (54.0.0.0.0-aarch64-linux) sha256=9742a587e1107f47acb93c1791df032f87f60870d2a7f6d501e4810b94edadc6
+  libdatadog (54.0.0.0.0-arm64-darwin) sha256=cf42234c40bd4f58c8c199f71258085403f69b65893f69d570955eb25edfca38
+  libdatadog (54.0.0.0.0-x86_64-linux) sha256=87f1b60f6fd3abab4db85e6a5c3be1346194b4a347d33caf61bf6c9153f50b9c
   libddwaf (2.0.1.1.0-aarch64-linux) sha256=b022ee27adad8e008cd31952fb53a9a1ceebc64ea6353615b540bb0148ce3128
   libddwaf (2.0.1.1.0-arm64-darwin) sha256=064b34e5dbcc466eeb56973d5e2e3b82afad46ab7f37e5c47bb8fa1a3910de93
   libddwaf (2.0.1.1.0-x86_64-darwin) sha256=d3c842143086e852a1dbe6282dfe51f16f5a82ac80281b405e77707c97e632f6
