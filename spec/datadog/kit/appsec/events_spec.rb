@@ -381,6 +381,19 @@ RSpec.describe Datadog::Kit::AppSec::Events do
       expect(user_argument).to eql(user_argument_dup)
     end
 
+    it "sends a single signup event with user data to AppSec" do
+      gateway = Datadog::AppSec::Instrumentation.gateway
+      allow(gateway).to receive(:push)
+
+      trace_op.measure("root") do
+        described_class.track_signup(trace_op, user: {id: "42", login: "hey"})
+      end
+
+      expect(gateway).to have_received(:push).once
+      expect(gateway).to have_received(:push)
+        .with("identity.signup", {framework: "sdk", user_id: "42", user_login: "hey", session_id: nil})
+    end
+
     it_behaves_like "uses AppSec context" do
       let(:event_tag) { "appsec.events.users.signup.track" }
       subject(:event) { described_class.track_signup(trace_op, user: {id: "42"}, foo: "bar") }

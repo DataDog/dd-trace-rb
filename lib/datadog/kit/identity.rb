@@ -39,18 +39,9 @@ module Datadog
         )
           raise ArgumentError, "missing required key: :id" if id.nil?
 
-          # enforce types
-
-          raise TypeError, ":id must be a String" unless id.is_a?(String)
-          raise TypeError, ":email must be a String" unless email.nil? || email.is_a?(String)
-          raise TypeError, ":name must be a String" unless name.nil? || name.is_a?(String)
-          raise TypeError, ":session_id must be a String" unless session_id.nil? || session_id.is_a?(String)
-          raise TypeError, ":role must be a String" unless role.nil? || role.is_a?(String)
-          raise TypeError, ":scope must be a String" unless scope.nil? || scope.is_a?(String)
-
-          others.each do |k, v|
-            raise TypeError, "#{k.inspect} must be a String" unless v.nil? || v.is_a?(String)
-          end
+          validate_user_attributes(
+            {id: id, email: email, name: name, session_id: session_id, role: role, scope: scope, **others},
+          )
 
           set_trace_and_span_context("set_user", trace, span) do |_active_trace, active_span|
             # set tags once data is known consistent
@@ -78,6 +69,13 @@ module Datadog
         # rubocop:enable Metrics/AbcSize
         # rubocop:enable Metrics/PerceivedComplexity
         # rubocop:enable Metrics/CyclomaticComplexity
+
+        # @api private
+        def validate_user_attributes(attributes)
+          attributes.each do |key, value|
+            raise TypeError, "#{key.inspect} must be a String" unless value.nil? || value.is_a?(String)
+          end
+        end
 
         private
 

@@ -211,7 +211,9 @@ RSpec.describe Datadog::Kit::AppSec::Events::V2 do
 
         sdk.track_user_signup("john.snow", "42")
 
-        expect(gateway).to have_received(:push).with("identity.signup", {framework: "sdk"})
+        expect(gateway).to have_received(:push).once
+        expect(gateway).to have_received(:push)
+          .with("identity.signup", {framework: "sdk", user_id: "42", user_login: "john.snow", session_id: nil})
       end
 
       it "does not send signup event to AppSec when user attributes are invalid" do
@@ -230,7 +232,7 @@ RSpec.describe Datadog::Kit::AppSec::Events::V2 do
           expect(gateway).to receive(:push)
             .with(
               "identity.signup",
-              {framework: "sdk", user_login: "john.snow"},
+              {framework: "sdk", user_id: nil, user_login: "john.snow", session_id: nil},
             )
             .and_call_original
 

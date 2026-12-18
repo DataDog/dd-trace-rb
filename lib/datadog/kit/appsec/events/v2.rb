@@ -174,11 +174,21 @@ module Datadog
               record_event_telemetry_metric(SIGNUP_EVENT)
 
               if user_attributes.key?(:id)
-                Kit::Identity.set_user(trace, span, **user_attributes) # steep:ignore InsufficientKeywordArguments
-                ::Datadog::AppSec::Instrumentation.gateway.push("identity.signup", {framework: "sdk"})
-              else
-                ::Datadog::AppSec::Instrumentation.gateway.push("identity.signup", {framework: "sdk", user_login: login})
+                Kit::Identity.validate_user_attributes(user_attributes)
+
+                user_attributes.each { |key, value| span.set_tag("usr.#{key}", value) unless value.nil? }
+                span.set_tag("_dd.appsec.user.collection_mode", "sdk") if ::Datadog::AppSec.active_context
               end
+
+              ::Datadog::AppSec::Instrumentation.gateway.push(
+                "identity.signup",
+                {
+                  framework: "sdk",
+                  user_id: user_attributes[:id],
+                  user_login: login,
+                  session_id: user_attributes[:session_id],
+                },
+              )
             end
 
             private

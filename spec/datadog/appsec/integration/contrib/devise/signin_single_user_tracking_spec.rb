@@ -377,13 +377,17 @@ RSpec.describe "Devise auto login and signup events tracking" do
     before { Datadog::AppSec::Monitor::Gateway::Watcher.watch_identity_events(gateway) }
 
     it "evaluates the login failure business logic address" do
-      expect_any_instance_of(Datadog::AppSec::Context).to receive(:run_waf)
-        .with({"server.business_logic.users.login.failure" => "invalid"}, anything)
-        .and_call_original
+      evaluated_data = []
+      allow_any_instance_of(Datadog::AppSec::Context).to receive(:run_waf)
+        .and_wrap_original do |original, data, *args|
+          evaluated_data << data
+          original.call(data, *args)
+        end
 
       post("/users/sign_in", {user: {email: "john.doe@example.com", password: "123456"}})
 
       expect(response).to be_unprocessable
+      expect(evaluated_data).to include({"server.business_logic.users.login.failure" => "invalid"})
     end
   end
 
