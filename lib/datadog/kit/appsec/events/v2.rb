@@ -67,14 +67,17 @@ module Datadog
               ::Datadog::AppSec::TraceKeeper.keep!(trace)
 
               record_event_telemetry_metric(LOGIN_SUCCESS_EVENT)
-              ::Datadog::AppSec::Instrumentation.gateway.push("appsec.events.user_lifecycle", LOGIN_SUCCESS_EVENT)
 
-              return Kit::Identity.set_user(trace, span, **user_attributes) if user_attributes.key?(:id) # steep:ignore InsufficientKeywordArguments
-
-              # NOTE: This is a fallback for the case when we don't have an ID,
-              #       but need to trigger WAF.
-              user = ::Datadog::AppSec::Instrumentation::Gateway::User.new(nil, login)
-              ::Datadog::AppSec::Instrumentation.gateway.push("identity.set_user", user)
+              if user_attributes.key?(:id)
+                ::Datadog::AppSec::Instrumentation.gateway.push("identity.login_success", {framework: "sdk"})
+                Kit::Identity.set_user(trace, span, **user_attributes) # steep:ignore InsufficientKeywordArguments
+              else
+                # NOTE: This is a fallback for the case when we don't have an ID,
+                #       but need to trigger WAF.
+                ::Datadog::AppSec::Instrumentation.gateway.push(
+                  "identity.login_success", {framework: "sdk", user_login: login},
+                )
+              end
             end
 
             # Attach user login failure information to the service entry span
@@ -122,10 +125,7 @@ module Datadog
               ::Datadog::AppSec::TraceKeeper.keep!(trace)
 
               record_event_telemetry_metric(LOGIN_FAILURE_EVENT)
-              ::Datadog::AppSec::Instrumentation.gateway.push("appsec.events.user_lifecycle", LOGIN_FAILURE_EVENT)
-
-              user = ::Datadog::AppSec::Instrumentation::Gateway::User.new(nil, login)
-              ::Datadog::AppSec::Instrumentation.gateway.push("identity.set_user", user)
+              ::Datadog::AppSec::Instrumentation.gateway.push("identity.login_failure", {framework: "sdk", user_login: login})
             end
 
             # Attach user signup information to the service entry span
@@ -174,13 +174,21 @@ module Datadog
               record_event_telemetry_metric(SIGNUP_EVENT)
 
               if user_attributes.key?(:id)
-                Kit::Identity.set_user(trace, span, **user_attributes) # steep:ignore InsufficientKeywordArguments
-              else
-                # NOTE: {Datadog::Kit::Identity.set_user} requires an ID,
-                #       but WAF can evaluate login alone
-                user = ::Datadog::AppSec::Instrumentation::Gateway::User.new(nil, login)
-                ::Datadog::AppSec::Instrumentation.gateway.push("identity.set_user", user)
+                Kit::Identity.validate_user_attributes(user_attributes)
+
+                user_attributes.each { |key, value| span.set_tag("usr.#{key}", value) unless value.nil? }
+                span.set_tag("_dd.appsec.user.collection_mode", "sdk") if ::Datadog::AppSec.active_context
               end
+
+              ::Datadog::AppSec::Instrumentation.gateway.push(
+                "identity.signup",
+                {
+                  framework: "sdk",
+                  user_id: user_attributes[:id],
+                  user_login: login,
+                  session_id: user_attributes[:session_id],
+                },
+              )
             end
 
             private

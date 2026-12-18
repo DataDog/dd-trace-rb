@@ -31,13 +31,11 @@ module Datadog
 
               if result
                 record_successful_signin(context, resource)
-                Instrumentation.gateway.push("appsec.events.user_lifecycle", Ext::EVENT_LOGIN_SUCCESS)
 
                 return result
               end
 
               record_failed_signin(context, resource)
-              Instrumentation.gateway.push("appsec.events.user_lifecycle", Ext::EVENT_LOGIN_FAILURE)
 
               result
             end
@@ -60,11 +58,8 @@ module Datadog
               context.span[Ext::TAG_DD_USR_LOGIN] = login
               context.span[Ext::TAG_DD_LOGIN_SUCCESS_MODE] = Configuration.auto_user_instrumentation_mode
 
-              # NOTE: We don't have a way to make one-shot receivers for events,
-              #       and because of that we will trigger an additional event even
-              #       if it was already done via the SDK
-              AppSec::Instrumentation.gateway.push(
-                "identity.set_user", AppSec::Instrumentation::Gateway::User.new(id, login),
+              Instrumentation.gateway.push(
+                "identity.login_success", {framework: "devise", user_id: id, user_login: login},
               )
             end
 
@@ -74,27 +69,27 @@ module Datadog
               context.span[Ext::TAG_LOGIN_FAILURE_TRACK] = "true"
               context.span[Ext::TAG_DD_LOGIN_FAILURE_MODE] = Configuration.auto_user_instrumentation_mode
 
-              unless resource
+              if resource
+                id = extractor.extract_id(resource)
+                login = extractor.extract_login(authentication_hash) || extractor.extract_login(resource)
+
+                if id
+                  context.span[Ext::TAG_DD_USR_ID] = id
+                  context.span[Ext::TAG_LOGIN_FAILURE_USR_ID] ||= id
+                end
+
+                context.span[Ext::TAG_DD_USR_LOGIN] = login
+                context.span[Ext::TAG_LOGIN_FAILURE_USR_LOGIN] ||= login
+                context.span[Ext::TAG_LOGIN_FAILURE_USR_EXISTS] ||= "true"
+              else
                 login = extractor.extract_login(authentication_hash)
 
                 context.span[Ext::TAG_DD_USR_LOGIN] = login
                 context.span[Ext::TAG_LOGIN_FAILURE_USR_LOGIN] ||= login
                 context.span[Ext::TAG_LOGIN_FAILURE_USR_EXISTS] ||= "false"
-
-                return
               end
 
-              id = extractor.extract_id(resource)
-              login = extractor.extract_login(authentication_hash) || extractor.extract_login(resource)
-
-              if id
-                context.span[Ext::TAG_DD_USR_ID] = id
-                context.span[Ext::TAG_LOGIN_FAILURE_USR_ID] ||= id
-              end
-
-              context.span[Ext::TAG_DD_USR_LOGIN] = login
-              context.span[Ext::TAG_LOGIN_FAILURE_USR_LOGIN] ||= login
-              context.span[Ext::TAG_LOGIN_FAILURE_USR_EXISTS] ||= "true"
+              Instrumentation.gateway.push("identity.login_failure", {framework: "devise"})
             end
           end
         end
