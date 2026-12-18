@@ -15,8 +15,8 @@ class SignedCommit
   class Error < StandardError; end
 
   GITLINK = "160000"
-  # Text travels inline in tree requests, so this bounds each request's
-  # payload rather than its entry count.
+  # Bounds the raw inline content bytes per tree request, not the JSON payload
+  # or entry count. A larger file still goes alone in one request.
   CHUNK_BYTES = 2 * 1024 * 1024
 
   def initialize(repo:, message:)

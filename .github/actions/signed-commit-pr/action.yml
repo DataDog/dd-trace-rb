@@ -13,7 +13,10 @@ description: >-
 
 inputs:
   token:
-    description: 'Token with contents:write and pull_requests:write.'
+    description: >-
+      GitHub App installation token with contents:write and pull_requests:write.
+      GitHub signs the commit only for App tokens; with any other token the
+      action fails before moving `branch`.
     required: true
   branch:
     description: >-
