@@ -560,11 +560,7 @@ RSpec.describe Datadog::DI::Remote do
   end
 
   describe ".remove_probe" do
-    let(:component) do
-      instance_double(Datadog::DI::Component).tap do |component|
-        allow(component).to receive(:settings).and_return(settings)
-      end
-    end
+    let(:component) { instance_double(Datadog::DI::Component, settings: settings) }
 
     let(:content) do
       Datadog::Core::Remote::Configuration::Content.parse(
@@ -617,19 +613,11 @@ RSpec.describe Datadog::DI::Remote do
   describe ".remove_withdrawn_probes" do
     let(:logger) { instance_double(Datadog::DI::Logger) }
 
-    let(:component) do
-      instance_double(Datadog::DI::Component).tap do |component|
-        allow(component).to receive(:logger).and_return(logger)
-      end
-    end
+    let(:component) { instance_double(Datadog::DI::Component, logger: logger) }
 
     let(:probe_repository) { Datadog::DI::ProbeRepository.new }
 
-    let(:probe_manager) do
-      instance_double(Datadog::DI::ProbeManager).tap do |probe_manager|
-        allow(probe_manager).to receive(:probe_repository).and_return(probe_repository)
-      end
-    end
+    let(:probe_manager) { instance_double(Datadog::DI::ProbeManager, probe_repository: probe_repository) }
 
     let(:probe) do
       Datadog::DI::Probe.new(
