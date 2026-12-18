@@ -44,11 +44,6 @@ jobs:
       - name: Pin ${{ env.GEM }}
         run: bundle exec rake "dependency:${GEM}:pin[$VERSION]"
 
-      - name: Check edited lockfile
-        env:
-          BUNDLE_COOLDOWN: "0"
-        run: bundle install
-
       - run: git diff --color=always
 
       - name: Get GitHub Token via dd-octo-sts

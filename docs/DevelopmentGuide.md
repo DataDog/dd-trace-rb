@@ -183,8 +183,9 @@ The standalone form works even when a version bump prevents Bundler from loading
 This only edits lockfiles: update the gemspec or Gemfiles separately, then check
 the result with frozen installs and the relevant tests.
 The `dependency:<gem>:pin` tasks for Datadog-owned dependencies update both their
-pin sites and lockfiles, and the update workflow checks the edited parent
-lockfile before opening the PR; PR CI checks the matrix.
+pin sites and lockfiles.
+The update workflow leaves frozen installs and tests to PR CI so that newly
+released gems are not executed in the job authorised to create the PR.
 
 To install the dependencies, run `bundle exec rake dependency:install`.
 
