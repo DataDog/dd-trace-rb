@@ -66,13 +66,14 @@ default:
   # where plain "**" does not match nested files like lib/datadog/tracing.rb.
   - lib/**/*
   - ext/**/*
+  - bin/**/*
   - datadog.gemspec
-  - Gemfile.lock
   - .gitlab-ci.yml
   - .gitlab/install_datadog_deps.rb
+  - .gitlab/patch_gem_version.sh
   - .gitlab/prepare-oci-package.sh
   - .gitlab/one-pipeline.locked.yml
-  - lib-injection/requirements.json
+  - lib-injection/**/*
 
 # The Speedlab rules below only add SPEEDLAB_RUN / SPEEDLAB_RUN_JOBS to pipelines that the
 # next rule already matches, so every pipeline keeps its SSI routing. Speedlab cadence:
