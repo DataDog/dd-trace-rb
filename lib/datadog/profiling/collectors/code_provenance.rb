@@ -9,6 +9,11 @@ module Datadog
       # Collects library metadata for loaded files ($LOADED_FEATURES) in the Ruby VM.
       # The output of this class is a list of libraries which have been require'd (in particular, this is
       # not a list of ALL installed libraries).
+      # A library is included in the profile once a required file matches its path.
+      #
+      # Note that in situations where a library's path is nested inside another library, both of them can be included even
+      # if only the nested library was required. This helps make the maching easier, at the cost of perhaps including
+      # extra libraries that would not have been included.
       #
       # This metadata powers grouping and categorization of stack trace data.
       #
@@ -21,13 +26,10 @@ module Datadog
           standard_library_path: RbConfig::CONFIG.fetch("rubylibdir"),
           ruby_native_filename: Datadog::Profiling::Collectors::Stack._native_ruby_native_filename
         )
-          @libraries_by_name = {}
-          @libraries_by_path = {}
+          @recorded_library_names = Set.new
+          @unseen_libraries_by_path = {}
           @seen_files = Set.new
-          @seen_libraries = Set.new
-          @executable_paths = [Gem.bindir, bundler_bin_path].uniq.compact.freeze
-
-          record_library(
+          @seen_libraries = [
             Library.new(
               kind: "standard library",
               name: "stdlib",
@@ -35,7 +37,8 @@ module Datadog
               path: standard_library_path,
               extra_paths: [ruby_native_filename],
             ),
-          )
+          ]
+          @executable_paths = [Gem.bindir, bundler_bin_path].uniq.compact.freeze
         end
 
         # @rbs loaded_files: ::Array[::String]
@@ -43,44 +46,48 @@ module Datadog
         # @rbs return: self
         def refresh(loaded_files: $LOADED_FEATURES, loaded_specs: Gem.loaded_specs.values)
           record_loaded_specs(loaded_specs)
-          record_loaded_files(loaded_files)
+          record_loaded_files(loaded_files, common_library_prefix)
 
           self
         end
 
         #: () -> ::String
         def generate_json
-          JSON.generate(v1: seen_libraries.to_a)
+          JSON.generate(v1: seen_libraries)
         end
 
         private
 
-        attr_reader :libraries_by_name #: ::Hash[::String, Library]
-        attr_reader :libraries_by_path #: ::Hash[::String, Library]
+        attr_reader :recorded_library_names #: Set[String]
+        attr_reader :unseen_libraries_by_path #: ::Hash[::String, Library]
         attr_reader :seen_files #: ::Set[::String]
-        attr_reader :seen_libraries #: ::Set[Library]
+        attr_reader :seen_libraries #: Array[Library]
         attr_reader :executable_paths #: ::Array[::String]
 
         #: (Library) -> void
         def record_library(library)
-          libraries_by_name[library.name] = library
-          libraries_by_path[library.path] = library
+          recorded_library_names << library.name
+
+          # Ensure we have a trailing slash so we don't accidentally match `/home/foo.rb` to a `/home/foo` gem
+          path_with_trailing_slash = File.join(library.path, "/")
+
+          unseen_libraries_by_path[path_with_trailing_slash] = library
         end
 
-        # Ruby hash maps are guaranteed to keep the insertion order of keys. Here, we sort @libraries_by_path so
+        # Ruby hash maps are guaranteed to keep the insertion order of keys. Here, we sort @unseen_libraries_by_path so
         # that the hash can be iterated in reverse order of paths.
         #
         # Why we do this: We do this to make sure that if there are libraries with paths that are prefixes of other
-        # libraries, e.g. '/home/foo' and '/home/foo/bar', we match to the longest path first.
+        # libraries, e.g. '/home/foo' and '/home/foo/bar', we match to the longest unseen path first.
         # When reverse sorting paths as strings, '/home/foo/bar' will come before '/home/foo'.
         #
-        # This way, when we iterate the @libraries_by_path hash, we know the first hit will also be the longest.
-        #
-        # Alternatively/in the future we could instead use a trie to match paths, but I doubt for the data sizes we're
-        # looking at that a trie is that much faster than using Ruby's built-in native collections.
+        # This way, when we iterate the @unseen_libraries_by_path hash, we know the first hit will also be the longest.
+        # (Note that because we remove a library after we've seen it, after matching '/home/foo/bar' it's quite likely
+        # that we'll also match '/home/foo', and that's an accepted trade-off to make this matching cheaper -- the
+        # backend doesn't particularly mind and will do the correct thing)
         #: () -> void
         def sort_libraries_by_longest_path_first
-          @libraries_by_path = @libraries_by_path.sort.reverse!.to_h
+          @unseen_libraries_by_path = @unseen_libraries_by_path.sort.reverse!.to_h
         end
 
         #: (::Array[::Gem::BasicSpecification]) -> void
@@ -88,7 +95,7 @@ module Datadog
           recorded_library = false
 
           loaded_specs.each do |spec|
-            next if libraries_by_name.key?(spec.name)
+            next if recorded_library_names.include?(spec.name)
 
             extra_paths = [(spec.extension_dir if spec.extensions.any?)]
             spec.executables&.each do |executable|
@@ -112,18 +119,47 @@ module Datadog
           sort_libraries_by_longest_path_first if recorded_library
         end
 
-        #: (::Array[::String]) -> void
-        def record_loaded_files(loaded_files)
-          loaded_files.each do |file_path|
-            next if seen_files.include?(file_path)
+        #: (::Array[::String], String) -> void
+        def record_loaded_files(loaded_files, common_prefix)
+          unmatched_directories = Set.new #: Set[String]
 
-            seen_files << file_path
+          loaded_files.each do |file_path|
+            next unless seen_files.add?(file_path)
+
+            # Quickly check if the current file is even inside any of the unseen_libraries_by_path
+            next unless file_path.start_with?(common_prefix)
+
+            # Cache result of checking the directory
+            directory = File.dirname(file_path)
+            next if unmatched_directories.include?(directory)
 
             # NOTE: Don't use .find, it allocates a lot more memory (see commit that added this note for details)
-            libraries_by_path.any? do |library_path, library|
-              seen_libraries << library if file_path.start_with?(library_path)
+            matched = unseen_libraries_by_path.any? do |library_path, library|
+              next unless file_path.start_with?(library_path)
+
+              seen_libraries << library
+              # We accept that another file from a nested gem can mark its enclosing gem as seen
+              # so that later files only have to be checked against libraries still awaiting a match.
+              unseen_libraries_by_path.delete(library_path)
             end
+
+            # After a hit, a sibling file can still match an enclosing gem, hence we don't cache a directory as
+            # unmatched in that situation, since it could still match again
+            unmatched_directories << directory unless matched
           end
+        end
+
+        # @rbs return: String
+        def common_library_prefix
+          return "" if unseen_libraries_by_path.empty?
+
+          paths = unseen_libraries_by_path.keys
+          prefix = paths.first.dup #: String
+
+          # In a sorted collection, a prefix shared by the first and last paths contains every path between them.
+          last = paths.last #: String
+          prefix.chop! until last.start_with?(prefix)
+          prefix
         end
 
         # This is intended to mirror bundler's `Bundler.bin_path` with one key difference: the bundler version of the
