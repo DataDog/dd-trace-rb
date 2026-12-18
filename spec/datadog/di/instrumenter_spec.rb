@@ -1847,6 +1847,7 @@ RSpec.describe Datadog::DI::Instrumenter do
         end
 
         it "invokes the callback only once" do
+          freeze_rate_limiter_clock
           hook_line(probe) do |payload|
             observed_calls << payload
           end
@@ -1855,8 +1856,6 @@ RSpec.describe Datadog::DI::Instrumenter do
             HookLineRecursiveTestClass.new.infinitely_recursive
           end.to raise_error(SystemStackError)
 
-          # Expect the stack to be exhausted in under one second, thus
-          # generating one snapshot.
           expect(observed_calls.length).to eq 1
 
           expect(observed_calls[0]).to be_a(Datadog::DI::Context)
