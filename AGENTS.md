@@ -107,7 +107,7 @@ no external grant needed. No local trigger otherwise.
 - Use `git commit --amend` unless the user explicitly and clearly requests it; create a new commit by default
 - Push commits to a remote unless the user explicitly requests it
 - Commit secrets, tokens, or credentials
-- Edit the generated `gemfiles/ruby_X.Y_<group>.gemfile` files or their locks; regenerate them with `bundle exec rake dependency:generate`. The base `gemfiles/ruby-X.Y.gemfile` files are edited by hand, then locked with `bundle exec rake 'dependency:lock[gemfiles/ruby-X.Y.gemfile]'`
+- Manually edit generated `gemfiles/ruby_X.Y_<group>.gemfile` files or their locks. Regenerate gemfiles with `bundle exec rake dependency:generate`, then lock them with `bundle exec rake dependency:lock`. For single-gem version edits only, use `dependency:edit[GEM,VERSION,REQUIREMENT]` (or the Datadog-owned gem pin tasks), then validate separately with frozen installs and tests. The base `gemfiles/ruby-X.Y.gemfile` files are edited by hand, then locked with `bundle exec rake 'dependency:lock[gemfiles/ruby-X.Y.gemfile]'`
 - Change versioning (`lib/datadog/version.rb`, `CHANGELOG.md`)
 - Leave resources open; terminate threads and close files
 - Make breaking public API changes
