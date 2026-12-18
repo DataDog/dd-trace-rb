@@ -94,6 +94,7 @@ appraise 'httprb-5' do
 end
 
 build_coverage_matrix('stripe', min: '5.15.0')
+build_coverage_matrix('store_model', min: '1.0.0')
 build_coverage_matrix('opensearch', [2], gem: 'opensearch-ruby', meta: { 'json' => '< 3' })
 build_coverage_matrix('elasticsearch', [7], meta: { 'json' => '< 3' })
 build_coverage_matrix('faraday', meta: { 'faraday-follow_redirects' => nil })

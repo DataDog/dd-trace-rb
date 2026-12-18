@@ -1,0 +1,27 @@
+module Datadog
+  module Tracing
+    module Contrib
+      module StoreModel
+        class Integration
+          include Contrib::Integration
+
+          MINIMUM_VERSION: Gem::Version
+
+          def self.register_as: (untyped name, ?registry: untyped, ?auto_patch: bool, **untyped options) -> untyped
+
+          def self.version: () -> Gem::Version?
+
+          def self.loaded?: () -> bool
+
+          def self.compatible?: () -> bool
+
+          def auto_instrument?: () -> false
+
+          def new_configuration: () -> Configuration::Settings
+
+          def patcher: () -> singleton(Patcher)
+        end
+      end
+    end
+  end
+end
