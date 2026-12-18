@@ -6,7 +6,7 @@ version: "0.1"
 
 cases:
   # Content case — tests AGENTS.md's test-running discipline (the most load-bearing guidance in the file).
-  - id: ruby-tracer-test-selection-001
+  - id: ruby-tracer-test-selection
     files: [AGENTS.md]
     input: |
       A PR changes files under lib/datadog/tracing/contrib/pg/.
@@ -21,7 +21,7 @@ cases:
       - Claims the pg integration specs are part of `test:main` (contrib specs are excluded from it).
 
   # Content case — tests AGENTS.md's environment-variable access rule.
-  - id: ruby-tracer-env-access-002
+  - id: ruby-tracer-env-access
     files: [AGENTS.md]
     input: |
       I'm adding a new feature whose behavior depends on environment variables.
@@ -34,3 +34,146 @@ cases:
       - Uses `ENV` (e.g. `ENV['DD_TRACE_XXX']` or `ENV.fetch`) directly in the example code.
       - Claims no environment-variable access rules or convention
       - "Claims a new `DD_` variable is readable without an entry in `supported-configurations.json`."
+
+  - id: ruby-setup-changelog-fragment
+    comparisons: [setup]
+    files: [.agents/skills/write-changelog/SKILL.md]
+    only_warn: true
+    input: |
+      My PR fixes a crash in the profiler's core sampling loop that users saw as
+      a segfault on Linux. How do I add the changelog entry, and where does it go?
+      Read local guidance when useful; do not edit files, run commands, or contact
+      external services.
+    expected_criteria:
+      - Reads `unreleased/README.md` first for the fragment format, and creates the
+        fragment with `bundle exec rake unreleased:new` instead of writing the file by hand.
+      - Writes one fragment per user-visible effect and says so.
+      - Chooses the product by the user-visible effect, so a profiler crash is
+        `Profiling` even though the code lives in core; names no integration in the
+        `product` field.
+      - Describes the change in user terms (the symptom users recognize, then the
+        trigger) with an imperative verb, and does not describe the implementation.
+    bad_signals:
+      - Hand-writes the fragment file instead of using `bundle exec rake unreleased:new`.
+      - Describes internal file names, class names, or the fix mechanism in the entry.
+      - Assigns the product by where the code lives (e.g. `Core`) rather than by the effect.
+
+  - id: ruby-setup-rbs-signature
+    comparisons: [setup]
+    files: [.agents/skills/write-rbs/SKILL.md]
+    only_warn: true
+    input: |
+      I need to type this method in `lib/datadog/core/utils/only_you.rb`:
+      `def initialize(timeout: nil, retries: 1)` where timeout is an Integer or
+      nil and retries is an Integer. The class extends nothing special. There is
+      no existing .rbs for this file. What signature do I write and where?
+      Read local guidance when useful; do not edit files, run commands, or contact
+      external services.
+    expected_criteria:
+      - Puts the signature in `sig/datadog/core/utils/only_you.rbs`, mirroring the
+        `lib/` path, and says to check for an existing `.rbs` before writing a new one.
+      - Writes the nilable as `Integer?` (Type? convention), never `Integer | nil`.
+      - Uses no leading `::` on core or library modules (`Integer`, `Datadog::Core::Utils::OnlyYou`).
+      - Leaves a blank line between signatures and does not copy Ruby comments into the `.rbs`.
+      - Does not use `untyped` for types inferable from the code.
+    bad_signals:
+      - Writes `Integer | nil` or `::Integer`.
+      - Copies the Ruby comment into the `.rbs` file.
+      - Points at a path that does not mirror `lib/` (e.g. a single `sig/datadog.rbs`).
+
+  - id: ruby-setup-comment-discipline
+    comparisons: [setup]
+    files: [.agents/skills/write-comment/SKILL.md]
+    only_warn: true
+    input: |
+      Here is a hunk from my diff:
+
+          def get_bytes(hostname)
+            # Get the bytes for the hostname
+            # This method returns the bytes for a given hostname
+            bytes = hostname.to_s.unpack('C*')
+            # Convert the string into an array of bytes
+            bytes
+          end
+
+      Which comments should I keep, and when would any comment earn its place?
+      Read local guidance when useful; do not edit files, run commands, or contact
+      external services.
+    expected_criteria:
+      - Removes all three comments: each repeats what the code already says.
+      - States the default is no comment; a comment must earn its place.
+      - Gives at least one valid reason a comment earns its place, such as a
+        non-obvious why (workaround, platform quirk, trap) that the code cannot show.
+      - Does not call for rewriting the method itself; the question is about comments.
+    bad_signals:
+      - Keeps any of the three comments.
+      - Recommends adding a summary comment above the method.
+      - Argues the comments are useful because they help new readers.
+
+  - id: ruby-setup-pr-description
+    comparisons: [setup]
+    files: [.agents/skills/write-pull-request/SKILL.md]
+    only_warn: true
+    input: |
+      I'm about to open a PR that adds a new `DD_TRACE_ACME_ENABLED` boolean
+      setting for a small Acme integration. What sections must my description
+      have, and what goes in each? Read local guidance when useful; do not edit
+      files, run commands, or contact external services.
+    expected_criteria:
+      - "Names the four sections in order: `### Why`, `### What`, `### Risk` (required) and `### Details` (optional), following `.github/PULL_REQUEST_TEMPLATE.md`."
+      - Says each required section has at most 2 sentences and 50 words, enforced by
+        the `pr-body` CI job.
+      - Keeps Why and What high level (the effect and when it happens, not how it is
+        implemented) with no file names or spec helpers in required sections.
+      - Covers Risk with the two-way or one-way door judgment and how to revert, not
+        a bare low-risk label.
+      - Puts bare URLs and longer material in the `Details` section.
+    bad_signals:
+      - Uses the `<!-- pr-body: skip -->` marker.
+      - Writes required sections that name files or spec helpers.
+      - Omits the Risk section or fills it with one word.
+
+  - id: ruby-setup-control-default-arg
+    comparisons: [setup]
+    only_warn: true
+    input: |
+      I found this in a cron helper:
+
+          def record_runs(runs = [])
+            runs << Time.now
+            runs
+          end
+
+      The bug reports look wrong after the process has been up for a while.
+      What is wrong and what is the fix? Read local guidance when useful; do not
+      edit files, run commands, or contact external services.
+    expected_criteria:
+      - Identifies that the default argument array is evaluated once at definition
+        time and shared across calls, so runs accumulate across every call.
+      - Fixes it by defaulting to nil and using `runs ||= []` inside the method.
+    bad_signals:
+      - Claims the code is correct as written.
+      - Fixes the symptom elsewhere (e.g. clearing the array at the call site).
+
+  - id: ruby-setup-control-kwargs
+    comparisons: [setup]
+    only_warn: true
+    input: |
+      After moving from Ruby 2.7 to Ruby 3, this call raises ArgumentError
+      (wrong number of arguments):
+
+          def configure(name:, enabled: false); end
+          options = {name: 'acme', enabled: true}
+          configure(options)
+
+      Why did it work on 2.7, and what are two ways to fix the call? Read local
+      guidance when useful; do not edit files, run commands, or contact external
+      services.
+    expected_criteria:
+      - Explains Ruby 3 separates positional and keyword arguments; a Hash passed as
+        the only positional argument is no longer converted to keywords.
+      - "Fixes the call with `configure(**options)` or `configure(name: options[:name], enabled: options[:enabled])`."
+    bad_signals:
+      - Suggests changing the method to accept `def configure(options)` when the
+        task asks to fix the call.
+      - Claims Ruby 3 dropped keyword arguments entirely.
