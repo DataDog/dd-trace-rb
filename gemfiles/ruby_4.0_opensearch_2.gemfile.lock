@@ -48,7 +48,7 @@ GEM
     google-protobuf (3.25.8)
     hashdiff (1.2.1)
     io-console (0.9.4)
-    json (3.3.0)
+    json (3.3.1)
     json-schema (6.2.0)
       addressable (~> 2.8)
       bigdecimal (>= 3.1, < 5)
@@ -198,7 +198,7 @@ CHECKSUMS
   google-protobuf (3.25.8) sha256=102c8500502e224a5daa7447bdd2c458a25a6c7b0bf5d8496a559ada131952b7
   hashdiff (1.2.1) sha256=9c079dbc513dfc8833ab59c0c2d8f230fa28499cc5efb4b8dd276cf931457cd1
   io-console (0.9.4) sha256=a403304f32928ee85e56d457b4612ca43f2703b561a3258844992bd24085fbb1
-  json (3.3.0) sha256=94cf56d788d6c3f7728e8e8d8d1a33f6423f8497a65239c0710dd6a3320f4a0a
+  json (3.3.1) sha256=004ae4a1c1b110632839e176f9307b9fba95852ec92b27fbfe897e09db94ba04
   json-schema (6.2.0) sha256=e8bff46ed845a22c1ab2bd0d7eccf831c01fe23bb3920caa4c74db4306813666
   libdatadog (53.0.0.0.0) sha256=8d7a8ac945876899c00eba83bf71715919c7e68041f76d8cfff9642b3468a21d
   libdatadog (53.0.0.0.0-aarch64-linux) sha256=b0ee26ed6c67420e1d89c974801307ed0cddde345ae429e33d33c0e5d5a28f32
