@@ -241,9 +241,12 @@ RSpec.describe Datadog::OpenFeature::Agentless::Transport do
 
     it "does not retry inside the transport" do
       accepted_connections = SizedQueue.new(2)
+      # `response` sends the request while RSpec keeps its memoization lock.
+      # A thread evaluating `server` during the request waits for the request timeout.
+      listener = server
       server_thread = Thread.new do
         loop do
-          connection = server.accept
+          connection = listener.accept
           begin
             accepted_connections.push(true)
           ensure
@@ -257,7 +260,7 @@ RSpec.describe Datadog::OpenFeature::Agentless::Transport do
       begin
         expect(response.error).not_to be_nil
       ensure
-        server.close
+        listener.close
         server_thread.join(1)
       end
 

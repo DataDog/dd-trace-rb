@@ -111,7 +111,9 @@ module Datadog
         @flag_selection = Configuration::FlagSelection.canonicalize(flag_selection)
         @metadata = ::OpenFeature::SDK::Provider::ProviderMetadata.new(name: NAME).freeze
         @initialization_mutex = Mutex.new
+        @initialization_condition = ConditionVariable.new
         @initializing = false
+        @ready_recovery_pending = false
         @initialization_thread = nil
         @awaiting_ready_after_fork = false
         @initialization_failed = false
@@ -137,6 +139,7 @@ module Datadog
           @initialization_failed = false
           @provider_error_observed = false
           @ready_pending = false
+          @ready_recovery_pending = false
           @ready_dispatch_claimed = false
           @stale_emitted = false
           @stale_pending = false
@@ -153,16 +156,42 @@ module Datadog
 
           @waiting_component = component
         end
+        # A replacement component keeps this deadline, so Datadog.configure does not extend or shorten initialization.
+        initialization_deadline = component.initialization_deadline
         # Shutdown publishes this flag through the component lock; taking our mutex here would invert lock order.
-        wait_result = component.wait_for_configuration { @shutdown }
+        wait_result = component.wait_for_configuration(initialization_deadline) { @shutdown }
         cancel_initialization_if_shutdown!
+        # Datadog.configure replaces the component tree, so keep waiting on the replacement.
+        while wait_result == Component::CONFIGURATION_SHUTDOWN
+          replacement = reactivate_until(initialization_deadline)
+          if replacement == Component::CONFIGURATION_TIMEOUT
+            wait_result = Component::CONFIGURATION_TIMEOUT
+            break
+          end
+          break unless replacement && !replacement.equal?(component)
+
+          component = replacement #: Component
+          @initialization_mutex.synchronize do
+            raise INITIALIZATION_CANCELLED_MESSAGE if @shutdown
+
+            @waiting_component = component
+          end
+          wait_result = component.wait_for_configuration(initialization_deadline) { @shutdown }
+          cancel_initialization_if_shutdown!
+        end
 
         case wait_result
         when Component::CONFIGURATION_READY
-          @initialization_mutex.synchronize { @initializing = false } unless ready_handler_installed
+          end_initialization unless ready_handler_installed
           Datadog.logger.debug { "Feature Flags: provider initialized successfully" }
         when Component::CONFIGURATION_TIMEOUT
           message = "Feature Flags provider initialization timed out while waiting for configuration"
+          if remote_configuration_not_polling?
+            message += ": Remote Configuration polling starts with the first request through Datadog's Rack " \
+              "middleware. With set_provider, the provider becomes ready when the flags arrive; raise " \
+              "initialization_timeout_ms if the first request comes later, or use the agentless configuration " \
+              "source in processes that serve no request"
+          end
           Datadog.logger.error(message)
           fail_initialization(component, message)
         else
@@ -191,6 +220,8 @@ module Datadog
 
           @shutdown = true
           @initializing = false
+          @ready_recovery_pending = false
+          @initialization_condition.broadcast
           @initialization_thread = nil
           error_handler = @error_handler
           initialization_ready_handler = @initialization_ready_handler
@@ -283,9 +314,16 @@ module Datadog
 
       def after_fork(component)
         handler = @initialization_mutex.synchronize do
-          return if @shutdown || !@initializing || @initialization_thread&.alive?
+          return if @shutdown || @initialization_thread&.alive?
+          # A timed-out provider recovers through the SDK's PROVIDER_ERROR, which the parent dispatches.
+          awaiting_error_dispatch = @initialization_failed && !@provider_error_observed
+          return unless @initializing || awaiting_error_dispatch
 
           @initializing = false
+          @initialization_failed = false
+          @ready_pending = false
+          @ready_recovery_pending = false
+          @initialization_condition.broadcast
           @initialization_thread = nil
           @waiting_component = nil
           @awaiting_ready_after_fork = true
@@ -298,6 +336,66 @@ module Datadog
           @configuration&.remove_handler(::OpenFeature::SDK::ProviderEvent::PROVIDER_READY, handler)
         end
         configuration_changed(Component::CONFIGURATION_READY) if component&.configuration_received?
+      end
+
+      # Initialization ends after the SDK marks the provider ready, or when it fails or is cancelled.
+      # A timed-out provider that received flags still owes the SDK the READY that recovers it.
+      def wait_for_initialization(timeout_seconds)
+        deadline = Core::Utils::Time.get_time + timeout_seconds
+        @initialization_mutex.synchronize do
+          while @initializing || @ready_recovery_pending
+            remaining = deadline - Core::Utils::Time.get_time
+            return false unless remaining.positive?
+
+            @initialization_condition.wait(@initialization_mutex, remaining)
+          end
+        end
+        true
+      end
+
+      def end_ready_recovery
+        @initialization_mutex.synchronize do
+          @ready_recovery_pending = false
+          @initialization_condition.broadcast
+        end
+      end
+
+      def end_initialization
+        @initialization_mutex.synchronize do
+          @initializing = false
+          @initialization_condition.broadcast
+        end
+      end
+
+      def remote_configuration_not_polling?
+        components = Datadog.send(:components, allow_initialization: false)
+        return false unless components
+
+        components.send(:open_feature_activation)&.delivery_source == Configuration::Source::REMOTE_CONFIG &&
+          !components.remote&.started?
+      end
+
+      # Datadog.configure holds its lock while the replacement starts, so a stalled startup must not hold
+      # initialization past its deadline. A lookup that times out finishes on its own once the lock is released.
+      def reactivate_until(deadline)
+        remaining = deadline - Core::Utils::Time.get_time
+        return Component::CONFIGURATION_TIMEOUT unless remaining.positive?
+
+        lookup = Thread.new do
+          OpenFeature.reactivate_provider(self)
+        # A lookup that fails after the timeout has no caller, and Thread.abort_on_exception would re-raise its
+        # error in the main thread.
+        rescue => e
+          e
+        end
+        lookup.name = "Datadog::OpenFeature::Provider#reactivate_until"
+        lookup.report_on_exception = false
+        return Component::CONFIGURATION_TIMEOUT unless lookup.join(remaining)
+
+        result = lookup.value
+        raise result if result.is_a?(StandardError)
+
+        result
       end
 
       def fail_initialization(component, message)
@@ -314,12 +412,14 @@ module Datadog
           @initialization_ready_handler = nil
           @stale_pending = false
           @initializing = false
+          @initialization_condition.broadcast
           @initialization_thread = nil
           if @shutdown
             [true, handler]
           else
             @initialization_failed = true
             @ready_pending ||= !!component&.configuration_received?
+            @ready_recovery_pending = @ready_pending
             [false, handler]
           end
         end
@@ -336,7 +436,10 @@ module Datadog
 
       def cancel_initialization_if_shutdown!
         cancelled = @initialization_mutex.synchronize do
-          @initializing = false if @shutdown
+          if @shutdown
+            @initializing = false
+            @initialization_condition.broadcast
+          end
           @shutdown
         end
         raise INITIALIZATION_CANCELLED_MESSAGE if cancelled
@@ -397,7 +500,10 @@ module Datadog
             end
           end
         end
-        emit_state_event(::OpenFeature::SDK::ProviderEvent::PROVIDER_READY) if emit_ready
+        return unless emit_ready
+
+        emit_claimed_ready
+        end_ready_recovery
       end
 
       def provider_ready(_details)
@@ -409,6 +515,7 @@ module Datadog
           handler = @initialization_ready_handler
           @initialization_ready_handler = nil
           @initializing = false
+          @initialization_condition.broadcast
           @initialization_thread = nil
           if @stale_pending && !@shutdown
             @stale_pending = false
@@ -423,6 +530,7 @@ module Datadog
       end
 
       def configuration_changed(event)
+        ready_claimed = false
         event_type = @initialization_mutex.synchronize do
           if @shutdown
             nil
@@ -438,6 +546,7 @@ module Datadog
             elsif @initialization_failed && !@provider_error_observed
               @stale_emitted = false
               @ready_pending = true
+              @ready_recovery_pending = true
               nil
             elsif @stale_emitted
               @stale_emitted = false
@@ -445,16 +554,18 @@ module Datadog
             elsif @initialization_failed
               if @provider_error_observed && !@ready_dispatch_claimed
                 @ready_dispatch_claimed = true
-                ::OpenFeature::SDK::ProviderEvent::PROVIDER_READY
+                ready_claimed = true
               else
                 @ready_pending = true
-                nil
               end
+              nil
             end
           elsif event == Component::CONFIGURATION_CHANGED && !@initializing
             ::OpenFeature::SDK::ProviderEvent::PROVIDER_CONFIGURATION_CHANGED
           elsif event == Component::CONFIGURATION_LOST
             @ready_pending = false
+            @ready_recovery_pending = false
+            @initialization_condition.broadcast
             if @initializing
               @stale_pending = true
               nil
@@ -465,7 +576,28 @@ module Datadog
           end
         end
 
-        emit_state_event(event_type) if event_type
+        if ready_claimed
+          emit_claimed_ready
+        elsif event_type
+          emit_state_event(event_type)
+        end
+      end
+
+      # Datadog.configure can kill the poller before the SDK records READY, so the claim is released for the
+      # replacement's READY. A delivered READY keeps it, even after its handlers moved the provider to STALE.
+      def emit_claimed_ready
+        dispatched = false
+        begin
+          emit_state_event(::OpenFeature::SDK::ProviderEvent::PROVIDER_READY)
+          dispatched = true
+        ensure
+          if !dispatched && @configuration&.send(:provider_state, self) == ::OpenFeature::SDK::ProviderState::ERROR
+            @initialization_mutex.synchronize do
+              @ready_dispatch_claimed = false
+              @ready_pending = true
+            end
+          end
+        end
       end
 
       def emit_state_event(event_type)
@@ -500,10 +632,12 @@ module Datadog
 
         result = fetch_engine_value(engine, flag_key, default_value, expected_type, evaluation_context)
 
-        # Build metadata before branching so provider-returned details carry eval-entry time.
-        flag_meta = build_flag_metadata(result, eval_time_ms)
+        span_hook = span_enrichment_hook if @evaluation_telemetry_enabled && !result.error?
 
-        record_dependency_evaluations(result, evaluation_context, eval_time_ms)
+        # Build metadata before branching so provider-returned details carry eval-entry time.
+        flag_meta = build_flag_metadata(result, eval_time_ms, span_enrichment: !span_hook.nil?)
+
+        record_dependency_evaluations(result, evaluation_context, eval_time_ms, span_enrichment: !span_hook.nil?)
 
         if result.error?
           return sdk_error_details(default_value, result.error_code, result.error_message, result.reason, flag_meta)
@@ -513,7 +647,7 @@ module Datadog
         # way to attach `ffe_*` tags across all supported OpenFeature SDK versions, since older
         # SDKs do not dispatch provider hooks. Guarded so enrichment can never break evaluation.
         if @evaluation_telemetry_enabled && !evaluation_telemetry_opted_out?(evaluation_context)
-          enrich_span(flag_key, result, evaluation_context)
+          enrich_span(flag_key, result, evaluation_context, span_hook)
         end
 
         details = sdk_success_details(result, flag_meta)
@@ -558,7 +692,7 @@ module Datadog
         snapshot
       end
 
-      def record_dependency_evaluations(result, evaluation_context, eval_time_ms)
+      def record_dependency_evaluations(result, evaluation_context, eval_time_ms, span_enrichment: false)
         return unless @evaluation_telemetry_enabled
         return if result.dependency_evaluations.nil? || result.dependency_evaluations.empty?
 
@@ -566,7 +700,7 @@ module Datadog
         return unless component
 
         result.dependency_evaluations.each do |key, dependency, _eligible|
-          metadata = build_flag_metadata(dependency, eval_time_ms)
+          metadata = build_flag_metadata(dependency, eval_time_ms, span_enrichment: span_enrichment)
           details = sdk_success_details(dependency, metadata)
           if dependency.error?
             details = sdk_error_details(dependency.value, dependency.error_code, dependency.error_message, dependency.reason, metadata)
@@ -644,7 +778,7 @@ module Datadog
         )
       end
 
-      def build_flag_metadata(result, eval_time_ms)
+      def build_flag_metadata(result, eval_time_ms, span_enrichment: false)
         metadata = result.flag_metadata&.dup || {}
         metadata[Ext::METADATA_OBSERVE_FULL_EVALUATION_DATA] =
           metadata[Ext::METADATA_OBSERVE_FULL_EVALUATION_DATA] == true
@@ -656,13 +790,16 @@ module Datadog
           serial_id = result.serial_id
           metadata[Ext::METADATA_SPLIT_SERIAL_ID] = serial_id unless serial_id.nil?
         elsif !@exposures_enabled
-          # Keeps exposure data the engine may return out of ExposureHook results.
+          # Exposure decisions stay disabled even when span enrichment needs the serial ID.
           metadata.delete(Ext::METADATA_DO_LOG)
           metadata.delete(Ext::METADATA_SPLIT_SERIAL_ID)
           metadata.delete(Ext::METADATA_EXPOSURE_CACHE_HIT)
         end
         features = result.features
         SplitFeatures.write(metadata, features) if features && !features.empty?
+
+        serial_id = result.serial_id
+        metadata[Ext::METADATA_SPLIT_SERIAL_ID] = serial_id if !serial_id.nil? && span_enrichment
 
         # Eval-time stamped at provider entry; the EVP hook reads 'dd.eval.timestamp_ms' for
         # accurate first/last_evaluation bounds (it falls back to hook-fire time when absent).
@@ -675,13 +812,9 @@ module Datadog
       # wrapper. Reads the split serial id / do-log flag directly off the Datadog
       # `ResolutionDetails` struct and the targeting key off the built evaluation
       # context. A nil hook (gate off or component absent) is a no-op.
-      def enrich_span(flag_key, result, evaluation_context)
-        hook = span_enrichment_hook
+      def enrich_span(flag_key, result, evaluation_context, hook)
         return unless hook
 
-        # Hook resolved first so the common gate-off path short-circuits without
-        # resolving the tracer. With the gate on but no active trace there is
-        # nowhere to attach tags, so skip before building the capture call.
         return unless Datadog::Tracing.active_trace
 
         hook.capture(
@@ -702,6 +835,10 @@ module Datadog
 
       def span_enrichment_hook
         Datadog.send(:components).open_feature&.span_enrichment_hook
+      # Hook discovery must not replace a successful flag assignment.
+      rescue => e
+        Datadog.logger.debug { "OpenFeature: span enrichment dispatch failed: #{e.class}: #{e.message}" }
+        nil
       end
 
       # No component means no DebugLoggingHook and no raw-data warning, so only non-raw fields are logged.

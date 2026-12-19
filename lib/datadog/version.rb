@@ -3,7 +3,7 @@
 module Datadog
   module VERSION
     MAJOR = 2
-    MINOR = 50
+    MINOR = 51
     PATCH = 0
     PRE = "dev"
     BUILD = nil

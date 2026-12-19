@@ -79,7 +79,6 @@ module Datadog
       # The guardrails metric emitter.
       # @return [GuardrailsTelemetry]
       attr_reader :guardrails_telemetry
-      attr_reader :agent_settings
       attr_reader :probe_repository
       attr_reader :probe_notification_builder
 
@@ -217,6 +216,7 @@ module Datadog
 
       attr_reader :wake
       attr_reader :thread
+      attr_reader :agent_settings
 
       # Convenience method to keep line length reasonable in the rest of the file.
       def min_send_interval
@@ -234,9 +234,7 @@ module Datadog
       #
       # @return [DI::Transport::Diagnostics::Transport]
       def status_transport
-        # The transport chain types its logger as Core::Logger but only
-        # calls debug on it, which the DI logger facade provides.
-        @status_transport ||= DI::Transport::HTTP.diagnostics(agent_settings: agent_settings, logger: logger) # steep:ignore ArgumentTypeMismatch
+        @status_transport ||= DI::Transport::HTTP.diagnostics(agent_settings: agent_settings, logger: logger)
       end
 
       def do_send_status(batch)
@@ -247,9 +245,7 @@ module Datadog
       #
       # @return [DI::Transport::Input::Transport]
       def snapshot_transport
-        # The transport chain types its logger as Core::Logger but only
-        # calls debug on it, which the DI logger facade provides.
-        @snapshot_transport ||= DI::Transport::HTTP.input(agent_settings: agent_settings, logger: logger, # steep:ignore ArgumentTypeMismatch
+        @snapshot_transport ||= DI::Transport::HTTP.input(agent_settings: agent_settings, logger: logger,
           telemetry: telemetry, guardrails_telemetry: guardrails_telemetry)
       end
 

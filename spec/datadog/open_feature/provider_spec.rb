@@ -569,6 +569,7 @@ RSpec.describe Datadog::OpenFeature::Provider do
     let(:component) do
       instance_double(
         Datadog::OpenFeature::Component,
+        initialization_deadline: 30.0,
         wait_for_configuration: wait_result,
         configuration_received?: false,
         wake_configuration_waiters: nil,
@@ -598,6 +599,87 @@ RSpec.describe Datadog::OpenFeature::Provider do
 
       expect(Datadog::OpenFeature).to have_received(:activate_provider).with(provider)
       expect(component).to have_received(:wait_for_configuration)
+    end
+
+    context "when Datadog.configure replaces the component during initialization" do
+      let(:replacement) do
+        instance_double(
+          Datadog::OpenFeature::Component,
+          initialization_deadline: 90.0,
+          configuration_received?: false,
+          wake_configuration_waiters: nil,
+        )
+      end
+
+      it "waits on the replacement until the original deadline" do
+        deadlines = []
+        allow(component).to receive(:wait_for_configuration) do |deadline|
+          deadlines << deadline
+          Datadog::OpenFeature::Component::CONFIGURATION_SHUTDOWN
+        end
+        allow(replacement).to receive(:wait_for_configuration) do |deadline|
+          deadlines << deadline
+          Datadog::OpenFeature::Component::CONFIGURATION_READY
+        end
+        allow(Datadog::Core::Utils::Time).to receive(:get_time).and_return(10.0)
+        allow(Datadog::OpenFeature).to receive(:reactivate_provider).with(provider).and_return(replacement)
+
+        expect { provider.init }.not_to raise_error
+
+        expect(deadlines).to eq([30.0, 30.0])
+      end
+
+      it "keeps a lookup error that arrives after the timeout inside the lookup thread" do
+        lookup = Queue.new
+        lookup_threads = Queue.new
+        allow(component).to receive(:wait_for_configuration)
+          .and_return(Datadog::OpenFeature::Component::CONFIGURATION_SHUTDOWN)
+        allow(Datadog::Core::Utils::Time).to receive(:get_time).and_return(29.95)
+        allow(Datadog::OpenFeature).to receive(:reactivate_provider).with(provider) do
+          lookup_threads << Thread.current
+          lookup.pop
+          raise "late lookup failure"
+        end
+
+        expect { provider.init }.to raise_error(RuntimeError, /timed out/)
+        lookup << true
+
+        lookup_thread = Timeout.timeout(5) { lookup_threads.pop }
+        expect(lookup_thread.join(5)).to eq(lookup_thread)
+      end
+
+      it "raises a lookup error to an initialization still waiting for it" do
+        allow(component).to receive(:wait_for_configuration)
+          .and_return(Datadog::OpenFeature::Component::CONFIGURATION_SHUTDOWN)
+        allow(Datadog::Core::Utils::Time).to receive(:get_time).and_return(10.0)
+        allow(Datadog::OpenFeature).to receive(:reactivate_provider).with(provider).and_raise("lookup failure")
+
+        expect { provider.init }.to raise_error(RuntimeError, "lookup failure")
+      end
+
+      it "times out when the replacement lookup outlasts the deadline" do
+        lookup = Queue.new
+        lookup_threads = Queue.new
+        allow(component).to receive(:wait_for_configuration)
+          .and_return(Datadog::OpenFeature::Component::CONFIGURATION_SHUTDOWN)
+        allow(replacement).to receive(:wait_for_configuration)
+        allow(Datadog::Core::Utils::Time).to receive(:get_time).and_return(29.95)
+        allow(Datadog::OpenFeature).to receive(:reactivate_provider).with(provider) do
+          lookup_threads << Thread.current
+          lookup.pop
+        end
+
+        begin
+          expect { provider.init }
+            .to raise_error(RuntimeError, "Feature Flags provider initialization timed out while waiting for configuration")
+          expect(replacement).not_to have_received(:wait_for_configuration)
+        ensure
+          lookup << replacement
+        end
+
+        lookup_thread = Timeout.timeout(5) { lookup_threads.pop }
+        expect(lookup_thread.join(5)).to eq(lookup_thread)
+      end
     end
 
     describe "openfeature-sdk hook support" do
@@ -1476,6 +1558,92 @@ RSpec.describe Datadog::OpenFeature::Provider do
         end
       ensure
         writer.stop
+      end
+    end
+  end
+
+  context "serial ID metadata" do
+    let(:metadata) { {"existing" => "kept"}.freeze }
+    let(:serial_id) { 12345 }
+    let(:span_enrichment_hook) { instance_double(Datadog::OpenFeature::Hooks::SpanEnrichmentHook) }
+    let(:component) { instance_double(Datadog::OpenFeature::Component, span_enrichment_hook: span_enrichment_hook) }
+    let(:components) { instance_double(Datadog::Core::Configuration::Components, open_feature: component) }
+    let(:details) do
+      Datadog::OpenFeature::ResolutionDetails.new(
+        value: "enabled", reason: "STATIC", variant: "enabled",
+        flag_metadata: metadata, serial_id: serial_id, log?: false, error?: false,
+      )
+    end
+
+    before do
+      allow(engine).to receive(:fetch_value).and_return(details)
+      allow(Datadog).to receive(:send).with(:components).and_return(components)
+      allow(Datadog::Tracing).to receive(:active_trace).and_return(nil)
+    end
+
+    subject(:evaluation_details) { provider.fetch_string_value(flag_key: "flag", default_value: "default") }
+
+    it "includes the serial ID without requiring an active span or mutating existing metadata" do
+      expect(evaluation_details.flag_metadata).to include("existing" => "kept", "__dd_split_serial_id" => 12345)
+      expect(metadata).to eq("existing" => "kept")
+    end
+
+    [12345, 0, nil].each do |selected_serial_id|
+      context "when the hook lookup fails with serial ID #{selected_serial_id.inspect}" do
+        let(:serial_id) { selected_serial_id }
+
+        it "preserves the successful flag assignment" do
+          expect(component).to receive(:span_enrichment_hook).once.and_raise(StandardError, "lookup failed")
+
+          expect(evaluation_details.value).to eq("enabled")
+          expect(evaluation_details.variant).to eq("enabled")
+          expect(evaluation_details.reason).to eq("STATIC")
+          expect(evaluation_details.error_code).to be_nil
+          expect(evaluation_details.flag_metadata).to include("existing" => "kept")
+          expect(evaluation_details.flag_metadata).not_to have_key("__dd_split_serial_id")
+          expect(metadata).to eq("existing" => "kept")
+        end
+      end
+    end
+
+    context "when evaluation telemetry is disabled" do
+      let(:provider) { described_class.new(evaluation_telemetry_enabled: false) }
+
+      it "does not look up the hook or add span enrichment metadata" do
+        expect(provider).not_to receive(:span_enrichment_hook)
+        expect(evaluation_details.flag_metadata).not_to have_key("__dd_split_serial_id")
+      end
+    end
+
+    context "when the serial ID is zero" do
+      let(:serial_id) { 0 }
+
+      it "preserves zero" do
+        expect(evaluation_details.flag_metadata["__dd_split_serial_id"]).to eq(0)
+      end
+    end
+
+    context "when the serial ID is missing" do
+      let(:serial_id) { nil }
+
+      it "omits the serial ID key" do
+        expect(evaluation_details.flag_metadata).not_to have_key("__dd_split_serial_id")
+      end
+    end
+
+    context "when the engine metadata is nil" do
+      let(:metadata) { nil }
+
+      it "creates metadata with the serial ID" do
+        expect(evaluation_details.flag_metadata["__dd_split_serial_id"]).to eq(12345)
+      end
+    end
+
+    context "when span enrichment is disabled" do
+      let(:span_enrichment_hook) { nil }
+
+      it "does not add a serial ID" do
+        expect(evaluation_details.flag_metadata).not_to have_key("__dd_split_serial_id")
       end
     end
   end

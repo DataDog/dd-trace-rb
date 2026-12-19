@@ -82,13 +82,15 @@ module Datadog
 
       def shutdown!: () -> void
 
-      def reconfigure!: (String? configuration) -> void
+      def reconfigure!: (String? configuration, ?notify: bool) -> configuration_event?
 
       def exposure_logging_hook: () -> Hooks::ExposureLoggingHook?
 
       def debug_logging_hook: () -> Hooks::DebugLoggingHook?
 
-      def wait_for_configuration: () ?{ () -> bool } -> configuration_wait_result
+      def initialization_deadline: () -> Float
+
+      def wait_for_configuration: (?Float deadline) ?{ () -> bool } -> configuration_wait_result
 
       def wake_configuration_waiters: () -> void
 

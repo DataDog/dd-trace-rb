@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "uri"
+
 require_relative "agent_settings_resolver"
 require_relative "components_state"
 require_relative "ext"
@@ -7,6 +9,7 @@ require_relative "deprecations"
 require_relative "../diagnostics/environment_logger"
 require_relative "../diagnostics/health"
 require_relative "../logger"
+require_relative "../metrics/dogstatsd"
 require_relative "../runtime/metrics"
 require_relative "../telemetry/component"
 require_relative "../workers/runtime_metrics"
@@ -37,13 +40,44 @@ module Datadog
         # Class-level constant to ensure fork patch is applied only once
         PATCH_ONLY_ONCE = Utils::OnlyOnce.new
 
+        DOGSTATSD_UDP_URL_PREFIX = "udp://"
+        DOGSTATSD_UNIX_URL_PREFIX = "unix://"
+        DOGSTATSD_UDP_PORTS = (1..65_535).freeze
+        private_constant :DOGSTATSD_UDP_URL_PREFIX, :DOGSTATSD_UNIX_URL_PREFIX, :DOGSTATSD_UDP_PORTS
+
         class << self
-          def build_health_metrics(settings, logger, telemetry)
+          # Builds the health metrics client.
+          #
+          # @param settings [Configuration::Settings]
+          # @param logger [Core::Logger]
+          # @param telemetry [Core::Telemetry::Component]
+          # @param statsd [Datadog::Statsd, nil] the client that {.build_statsd} built
+          # @return [Core::Diagnostics::Health::Metrics]
+          def build_health_metrics(settings, logger, telemetry, statsd:)
             settings = settings.health_metrics
-            options = {enabled: settings.enabled}
-            options[:statsd] = settings.statsd unless settings.statsd.nil?
+            options = {enabled: settings.enabled, statsd: settings.statsd || statsd}
 
             Core::Diagnostics::Health::Metrics.new(telemetry: telemetry, logger: logger, **options)
+          end
+
+          # Builds the DogStatsD client that the components share, or
+          # returns nil when the installed dogstatsd-ruby is missing or
+          # fails the {Core::Metrics::Dogstatsd.supported?} gate.
+          #
+          # @param logger [Core::Logger] receives the warning for an invalid DD_DOGSTATSD_URL
+          # @return [Datadog::Statsd, nil]
+          def build_statsd(logger)
+            version = Core::Metrics::Dogstatsd.installed_version
+            return unless Core::Metrics::Dogstatsd.supported?(version)
+
+            require "datadog/statsd"
+
+            options = Core::Metrics::Dogstatsd.single_thread_supported?(version) ? {single_thread: true} : {}
+            dogstatsd_env_client(options, logger) || Datadog::Statsd.new(
+              Core::Metrics::Dogstatsd.default_hostname,
+              Core::Metrics::Dogstatsd.default_port,
+              **options,
+            )
           end
 
           # Decides whether to build the SymbolDatabase component, for the
@@ -85,9 +119,15 @@ module Datadog
             logger
           end
 
-          def build_runtime_metrics(settings, logger, telemetry)
-            options = {enabled: settings.runtime_metrics.enabled}
-            options[:statsd] = settings.runtime_metrics.statsd unless settings.runtime_metrics.statsd.nil?
+          # Builds the runtime metrics client.
+          #
+          # @param settings [Configuration::Settings]
+          # @param logger [Core::Logger]
+          # @param telemetry [Core::Telemetry::Component]
+          # @param statsd [Datadog::Statsd, nil] the client that {.build_statsd} built
+          # @return [Core::Runtime::Metrics]
+          def build_runtime_metrics(settings, logger, telemetry, statsd:)
+            options = {enabled: settings.runtime_metrics.enabled, statsd: settings.runtime_metrics.statsd || statsd}
             options[:services] = [settings.service] unless settings.service.nil?
             options[:experimental_runtime_id_enabled] = settings.runtime_metrics.experimental_runtime_id_enabled
             options[:class_count_enabled] = settings.runtime_metrics.class_count_enabled
@@ -96,11 +136,18 @@ module Datadog
             Core::Runtime::Metrics.new(logger: logger, telemetry: telemetry, **options)
           end
 
-          def build_runtime_metrics_worker(settings, logger, telemetry)
+          # Builds the runtime metrics worker.
+          #
+          # @param settings [Configuration::Settings]
+          # @param logger [Core::Logger]
+          # @param telemetry [Core::Telemetry::Component]
+          # @param statsd [Datadog::Statsd, nil] the client that {.build_statsd} built
+          # @return [Core::Workers::RuntimeMetrics]
+          def build_runtime_metrics_worker(settings, logger, telemetry, statsd:)
             # NOTE: Should we just ignore building the worker if its not enabled?
             options = settings.runtime_metrics.opts.merge(
               enabled: settings.runtime_metrics.enabled,
-              metrics: build_runtime_metrics(settings, logger, telemetry),
+              metrics: build_runtime_metrics(settings, logger, telemetry, statsd: statsd),
               logger: logger,
             )
 
@@ -170,6 +217,87 @@ module Datadog
             # Reconfiguration can replace components after registration, so dispatch to the latest instance in the child.
             Datadog.send(:components, allow_initialization: false)&.after_fork
           end
+
+          private
+
+          # Builds a statsd client for the endpoint named by DD_DOGSTATSD_URL or
+          # DD_DOGSTATSD_SOCKET, when neither DD_AGENT_HOST nor DD_METRIC_AGENT_PORT is set.
+          #
+          # The endpoint is passed to dogstatsd-ruby explicitly: its own environment
+          # resolution depends on its version and raises for combinations such as
+          # DD_DOGSTATSD_SOCKET with DD_DOGSTATSD_PORT, even when DD_DOGSTATSD_URL is set.
+          #
+          # @param options [Hash] keyword arguments for Datadog::Statsd.new
+          # @param logger [Core::Logger] receives the warning for an invalid DD_DOGSTATSD_URL
+          # @return [Datadog::Statsd, nil] nil when these variables name no usable endpoint
+          def dogstatsd_env_client(options, logger)
+            return if DATADOG_ENV.key?(Ext::Agent::ENV_DEFAULT_HOST) ||
+              DATADOG_ENV.key?(Ext::Metrics::ENV_DEFAULT_PORT)
+
+            dogstatsd_url = DATADOG_ENV[Ext::Metrics::ENV_DOGSTATSD_URL].to_s
+            unless dogstatsd_url.empty?
+              url_statsd_client = dogstatsd_url_client(dogstatsd_url, options, logger)
+              return url_statsd_client if url_statsd_client
+            end
+
+            dogstatsd_socket_path = DATADOG_ENV[Ext::Metrics::ENV_DOGSTATSD_SOCKET].to_s
+            uds_statsd_client(dogstatsd_socket_path, options) unless dogstatsd_socket_path.empty?
+          end
+
+          # Builds a statsd client for a udp://HOST[:PORT] or unix://PATH DD_DOGSTATSD_URL.
+          #
+          # @param dogstatsd_url [String] the DD_DOGSTATSD_URL value
+          # @param options [Hash] keyword arguments for Datadog::Statsd.new
+          # @param logger [Core::Logger] receives the warning for an invalid DD_DOGSTATSD_URL
+          # @return [Datadog::Statsd, nil] nil, after logging a warning, for any other value
+          def dogstatsd_url_client(dogstatsd_url, options, logger)
+            if dogstatsd_url.start_with?(DOGSTATSD_UNIX_URL_PREFIX)
+              socket_path = dogstatsd_url.delete_prefix(DOGSTATSD_UNIX_URL_PREFIX)
+              return uds_statsd_client(socket_path, options) unless socket_path.empty?
+            elsif dogstatsd_url.start_with?(DOGSTATSD_UDP_URL_PREFIX)
+              udp_uri = parse_udp_uri(dogstatsd_url)
+              return Datadog::Statsd.new(udp_uri.hostname, udp_uri.port || Core::Metrics::Ext::DEFAULT_PORT, **options) if udp_uri
+            end
+
+            # Omits the value, which can carry credentials.
+            logger.warn(
+              "Ignoring invalid #{Ext::Metrics::ENV_DOGSTATSD_URL}: " \
+              "expected udp://HOST[:PORT] or unix://PATH.",
+            )
+            nil
+          end
+
+          # Parses a udp://HOST[:PORT] URL.
+          #
+          # @param udp_url [String] a URL that starts with udp://
+          # @return [URI::Generic, nil] nil when udp_url is malformed, has no host, has an empty
+          #   port or a port outside 1-65535, or has user information, a path, a query or a fragment
+          def parse_udp_uri(udp_url)
+            # URI.parse discards an empty user information or port field, so the raw URL is checked.
+            return if udp_url.include?("@") || udp_url.end_with?(":")
+
+            udp_uri = URI.parse(udp_url)
+            return if udp_uri.hostname.to_s.empty?
+            return if !udp_uri.path.to_s.empty? || udp_uri.query || udp_uri.fragment
+
+            udp_port = udp_uri.port
+            return if udp_port && !DOGSTATSD_UDP_PORTS.cover?(udp_port)
+
+            udp_uri
+          rescue URI::InvalidURIError
+            nil
+          end
+
+          # Builds a statsd client that sends to a Unix domain socket.
+          #
+          # @param socket_path [String] the Unix domain socket path
+          # @param options [Hash] keyword arguments for Datadog::Statsd.new
+          # @return [Datadog::Statsd]
+          def uds_statsd_client(socket_path, options)
+            # dogstatsd-ruby 3.x reads socket_path from a positional options hash that
+            # follows host and port.
+            Datadog::Statsd.new(nil, nil, socket_path: socket_path, **options)
+          end
         end
 
         attr_reader \
@@ -191,6 +319,13 @@ module Datadog
           :data_streams,
           :symbol_database,
           :profiler_unavailable_reason
+
+        # The DogStatsD client that {.build_statsd} built for these
+        # components, or nil when dogstatsd-ruby is missing or incompatible.
+        # The components close it in {#shutdown!}.
+        #
+        # @return [Datadog::Statsd, nil]
+        attr_reader :statsd
 
         def initialize(settings)
           @settings = settings
@@ -231,8 +366,9 @@ module Datadog
 
           build_profiler
 
-          @runtime_metrics = self.class.build_runtime_metrics_worker(settings, @logger, telemetry)
-          @health_metrics = self.class.build_health_metrics(settings, @logger, telemetry)
+          @statsd = self.class.build_statsd(@logger)
+          @runtime_metrics = self.class.build_runtime_metrics_worker(settings, @logger, telemetry, statsd: @statsd)
+          @health_metrics = self.class.build_health_metrics(settings, @logger, telemetry, statsd: @statsd)
           @appsec = Datadog::AppSec::Component.build_appsec_component(settings, telemetry: telemetry)
           @ai_guard = Datadog::AIGuard::Component.build(settings, logger: @logger, telemetry: telemetry)
           @open_feature_activation = OpenFeature::Activation.new(
@@ -278,6 +414,13 @@ module Datadog
           if defined?(::Rails::Railtie)
             require_relative "../contrib/rails/railtie"
           end
+        end
+
+        # Returns the DogStatsD clients that the components submit through.
+        #
+        # @return [Array<Datadog::Statsd>]
+        def statsd_clients
+          [statsd, runtime_metrics.metrics.statsd, health_metrics.statsd].compact.uniq
         end
 
         # Called when a fork is detected
@@ -366,7 +509,7 @@ module Datadog
           symbol_database&.shutdown!
 
           begin
-            @open_feature_activation.shutdown!
+            @open_feature_activation.shutdown!(replacement&.open_feature_activation)
           rescue => e
             # Feature Flags is optional and must never interrupt library shutdown.
             description = "Feature Flags delivery failed to shut down"
@@ -388,36 +531,16 @@ module Datadog
           profiler&.shutdown!
 
           # Shutdown workers
-          runtime_metrics.stop(true, close_metrics: false)
+          runtime_metrics.stop(true)
 
           # Shutdown Data Streams Monitoring processor
           data_streams&.stop(true)
           @retiring_data_streams_lock.synchronize { @retiring_data_streams.dup }.each { |processor| processor.stop(true) }
 
-          # Shutdown the old metrics, unless they are still being used.
-          # (e.g. custom Statsd instances.)
-          #
-          # TODO: This violates the encapsulation created by Runtime::Metrics and
-          # Health::Metrics, by directly manipulating `statsd` and changing
-          # it's lifecycle management.
-          # If we need to directly have ownership of `statsd` lifecycle, we should
-          # have direct ownership of it.
-          old_statsd = [
-            runtime_metrics.metrics.statsd,
-            health_metrics.statsd,
-          ].compact.uniq
-
-          new_statsd = if replacement
-            [
-              replacement.runtime_metrics.metrics.statsd,
-              replacement.health_metrics.statsd,
-            ].compact.uniq
-          else
-            []
-          end
-
-          unused_statsd = (old_statsd - (old_statsd & new_statsd))
-          unused_statsd.each(&:close)
+          # Close the DogStatsD clients, except the customer-supplied ones
+          # that the replacement components keep using.
+          kept_statsd = replacement ? replacement.statsd_clients : []
+          (statsd_clients - kept_statsd).each(&:close)
 
           Core::ProcessDiscovery.shutdown!
 
@@ -494,9 +617,11 @@ module Datadog
           profiling_settings_values != @profiler_settings_values
         end
 
-        private
+        protected
 
         attr_reader :open_feature_activation
+
+        private
 
         # Values of every profiling setting, including nested groups.
         def profiling_settings_values(settings_object = settings.profiling)

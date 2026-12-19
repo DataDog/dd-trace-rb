@@ -548,6 +548,24 @@ RSpec.describe Datadog::Core::Crashtracking::Component do
       describe "OTel thread context capture" do
         before do
           skip "OTel thread context capture is only supported on Linux" if PlatformHelpers.mac?
+
+          should_skip = case File.read("/proc/sys/kernel/yama/ptrace_scope").strip
+          when "2"
+            cap_eff = File.read("/proc/self/status")[/^CapEff:\s*([[:xdigit:]]+)$/, 1]
+            cap_sys_ptrace_bit = 19
+            cap_eff && cap_eff.hex[cap_sys_ptrace_bit].zero?
+          when "3"
+            true
+          end
+
+          if should_skip
+            skip(
+              "OTel thread context capture requires ptrace access. Run this spec with " \
+              "ptrace_scope set to 0 or 1, or with CAP_SYS_PTRACE at ptrace_scope 2.",
+            )
+          end
+        rescue Errno::ENOENT, Errno::EACCES
+          # Unclear if we can run the spec, let's try it!
         end
 
         let(:otel_thread_contexts) {
