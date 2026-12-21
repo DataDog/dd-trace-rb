@@ -217,6 +217,18 @@ RSpec.describe Datadog::Kit::AppSec::Events do
       end
     end
 
+    it "sends a single login failure event with only the user login to AppSec" do
+      gateway = Datadog::AppSec::Instrumentation.gateway
+      allow(gateway).to receive(:push)
+
+      trace_op.measure("root") do
+        described_class.track_login_failure(trace_op, user_id: "42", user_exists: true, "usr.login": "hey")
+      end
+
+      expect(gateway).to have_received(:push).once
+      expect(gateway).to have_received(:push).with("identity.login_failure", {framework: "sdk", user_login: "hey"})
+    end
+
     it "sets additional user login data from other string keys as tags", ruby: ">= 2.7" do
       trace_op.measure("root") do |span, _|
         expect {

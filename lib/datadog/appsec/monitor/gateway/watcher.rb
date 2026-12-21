@@ -22,6 +22,7 @@ module Datadog
           BUSINESS_LOGIC_ADDRESSES = {
             "identity.login_success" => "server.business_logic.users.login.success",
             "identity.login_failure" => "server.business_logic.users.login.failure",
+            "identity.signup" => "server.business_logic.users.signup",
           }.freeze
 
           class << self

@@ -56,10 +56,17 @@ RSpec.describe Datadog::AppSec::Monitor::Gateway::Watcher do
       )
     end
 
-    it "evaluates only user data on signup" do
+    it "evaluates user data and the business logic address in a single WAF call on signup" do
       gateway.push("identity.signup", {framework: "devise", user_id: "42", user_login: "alice"})
 
-      expect(context).to have_received(:run_waf).once.with({"usr.id" => "42", "usr.login" => "alice"}, anything)
+      expect(context).to have_received(:run_waf).once.with(
+        {
+          "usr.id" => "42",
+          "usr.login" => "alice",
+          "server.business_logic.users.signup" => "invalid",
+        },
+        anything,
+      )
     end
 
     it "evaluates only user data on authenticated request" do
