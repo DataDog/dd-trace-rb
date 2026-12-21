@@ -246,11 +246,9 @@ module Datadog
       attr_reader :span_resource
 
       # The tags of the spans of a span probe, or nil for the other probe
-      # types. Each user-specified tag that contains a colon is split at
-      # its first colon into a key and a value, a later tag of a key
-      # replaces an earlier one, and +debugger.probeid+ with the probe id
-      # replaces a user-specified tag of that key. A user-specified tag
-      # without a colon is skipped.
+      # types: each user-specified tag that contains a colon, split at its
+      # first colon into a key and a value, and +debugger.probeid+ with the
+      # probe id. A later tag of a key replaces an earlier one.
       #
       # @return [Hash{String => String}, nil]
       attr_reader :span_tags

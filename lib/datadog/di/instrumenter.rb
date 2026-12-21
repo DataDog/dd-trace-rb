@@ -42,10 +42,6 @@ module Datadog
     # guarantee correctness of. With the state stored in Probes, it is
     # straightforward to determine if a Probe has been successfully instrumented,
     # and thus requires cleanup, and to properly clean it up.
-    # Instrumenter also keeps an index from the instrumentation module of each
-    # installed method probe to the probe, with which it reads the probed
-    # method past the wrappers of other probes and keeps the span probes of a
-    # method outside its other method probes.
     #
     # Note that the upstream code is responsible for generally storing Probes.
     # This is normally accomplished by ProbeManager. ProbeManager stores all
@@ -600,11 +596,9 @@ module Datadog
       attr_reader :method_probes_by_module
 
       # Returns the method of +cls+ that a method probe on +method_name+
-      # wraps: the first method of that name in the ancestors of +cls+
-      # whose owner is no instrumentation module of an installed method
-      # probe. Returns nil when the class has no such method, because it
-      # will be defined later (classes can be reopened in Ruby) or because
-      # a method_missing handler provides it. The caller holds the lock.
+      # wraps, past the wrapper methods of the installed method probes, or
+      # nil when the class does not define the method yet or provides it
+      # through method_missing. Call with the lock acquired.
       #
       # @param cls [Module] the target class
       # @param method_name [String] the name of the probed method
@@ -623,10 +617,9 @@ module Datadog
       # Moves the instrumentation modules of the span probes on
       # +method_name+ ahead of the other modules that +cls+ prepends, in
       # their current order, so the span probes of a method run outside its
-      # other method probes. A copy of a module keeps the wrapper method,
-      # whose closure holds the probe and the responder. The earlier module
-      # stays in the ancestors of the class, empty. The caller holds the
-      # lock.
+      # other method probes. A copy of a module carries the wrapper method,
+      # whose closure captures the probe and the responder. Call with the
+      # lock acquired.
       #
       # @param cls [Module] the target class
       # @param method_name [String] the name of the probed method
@@ -1039,11 +1032,8 @@ module Datadog
       # itself runs with the guard released, as for log probes, and the
       # method's return value and exceptions pass through unchanged.
       #
-      # Among the log and metric probes of a method, the probe created last
-      # runs outermost, because each method probe prepends its own module;
-      # the span probes of the method run outside them. Metric emission
-      # passes no rate limiter and no coordinated sampling. The condition
-      # of a metric probe is not evaluated.
+      # Metric emission passes no rate limiter and no coordinated sampling.
+      # The condition of a metric probe is not evaluated.
       #
       # @param args [Array] positional arguments passed to the probed method
       # @param kwargs [Hash{Symbol => Object}] keyword arguments passed to the probed method
@@ -1106,13 +1096,11 @@ module Datadog
       end
 
       # Span probe counterpart of #run_method_probe: runs the original
-      # method inside a span that the span probe creates, records the
-      # method's exception on the span, finishes the span, notifies the
-      # responder that the span finished, and runs the CPU circuit
-      # breaker. The caller holds the re-entrancy guard; the method itself
-      # runs with the guard released, and the method's return value and
-      # exceptions pass through unchanged. The span finishes after every
-      # exception of the method, as spans of the tracer's block API do.
+      # method inside the probe's span. The caller has entered the
+      # re-entrancy guard; the method runs with the guard released, and its
+      # return value and exceptions pass through unchanged. The span
+      # finishes after every exception of the method, fatal ones included,
+      # as spans of the tracer's block API do.
       #
       # @param probe [Datadog::DI::Probe] the span probe whose callback this invocation runs
       # @param responder [#probe_span_finished_callback, #probe_disabled_callback] callback target for the EMITTING
@@ -1158,8 +1146,7 @@ module Datadog
         nil
       end
 
-      # Finishes the span of a span probe execution: records the method's
-      # exception on the span, finishes the span, notifies the responder,
+      # Finishes the span of a span probe execution, notifies the responder
       # and runs the CPU circuit breaker. An exception of this processing is
       # reported, so the caller receives the method's own outcome.
       #
@@ -1184,10 +1171,9 @@ module Datadog
       end
 
       # Logs and reports to telemetry an exception that the runner of a
-      # metric probe or a span probe raised in its own processing, such as
-      # in the recording, the span start or finish, or a responder callback,
-      # and re-raises it when the exception is fatal or the settings
-      # propagate DI exceptions.
+      # metric probe or a span probe raised in its own processing, and
+      # re-raises it when the exception is fatal or the settings propagate
+      # DI exceptions.
       #
       # @param probe [Datadog::DI::Probe] the metric probe or span probe being run
       # @param exc [Exception] the exception raised during the probe processing

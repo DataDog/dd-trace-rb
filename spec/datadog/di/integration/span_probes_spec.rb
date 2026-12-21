@@ -29,7 +29,6 @@ RSpec.describe "Span probes integration" do
 
   let(:diagnostics_batches) { [] }
 
-  # The traces that the tracer writes when they finish.
   let(:written_traces) { [] }
 
   let(:trace_writer) do
@@ -41,14 +40,10 @@ RSpec.describe "Span probes integration" do
   let(:tracer) { Datadog::Tracing::Tracer.new(writer: trace_writer) }
 
   before do
-    # No agent implements the debugger endpoints in CI, so all transport
-    # requests are captured instead of reaching the network.
     allow(Datadog::DI::Transport::HTTP).to receive(:diagnostics).and_return(diagnostics_transport)
     allow(Datadog::DI::Transport::HTTP).to receive(:input).and_return(input_transport)
     allow(diagnostics_transport).to receive(:send_diagnostics) { |batch| diagnostics_batches << batch }
     allow(input_transport).to receive(:send_input)
-    # The span probe creates its span through the tracer of the built
-    # component tree; the examples build the DI component alone.
     allow(Datadog::DI).to receive(:built_tracer).and_return(tracer)
   end
 
@@ -61,8 +56,6 @@ RSpec.describe "Span probes integration" do
       settings.remote.enabled = true
       settings.dynamic_instrumentation.enabled = true
       settings.dynamic_instrumentation.internal.development = true
-      # Propagation is off so the error paths under test report their
-      # error statuses instead of re-raising past the reporting code.
       settings.dynamic_instrumentation.internal.propagate_all_exceptions = false
     end
   end

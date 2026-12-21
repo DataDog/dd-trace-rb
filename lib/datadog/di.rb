@@ -164,11 +164,10 @@ module Datadog
       end
 
       # Starts a span through the tracer of the built component tree and
-      # makes it the active span: a child of the active span, or the root
-      # span of a new trace when no trace is active. The caller finishes the
-      # span. Returns nil when tracing is not loaded, the tree is not built
-      # or the tracer is disabled, because a disabled tracer writes none of
-      # the spans that it creates.
+      # makes it the active span; the caller finishes the span. Returns nil
+      # when tracing is not loaded, the tree is not built or the tracer is
+      # disabled, because a disabled tracer writes none of the spans that it
+      # creates.
       #
       # @param name [String] operation name of the span
       # @param resource [String, nil] resource of the span

@@ -59,7 +59,6 @@ RSpec.describe "Datadog::DI::Instrumenter span probes" do
       metric_emitter: instance_double(Datadog::DI::MetricEmitter, available?: true))
   end
 
-  # The traces that the tracer writes when they finish.
   let(:written_traces) { [] }
 
   let(:trace_writer) do
