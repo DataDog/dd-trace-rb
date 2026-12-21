@@ -43,6 +43,8 @@ module Datadog
 
       @metric_unavailable_warning: Core::Utils::OnlyOnce
 
+      @method_probes_by_module: Hash[Module, Probe]
+
       def initialize: (Datadog::Core::Configuration::Settings settings, Serializer serializer, DI::Logger logger, guardrails_telemetry: GuardrailsTelemetry, capture_expression_evaluator: CaptureExpressionEvaluator, correlation_sampler: CorrelationSampler, ?metric_emitter: MetricEmitter?, ?code_tracker: CodeTracker?, ?telemetry: Core::Telemetry::Component?) -> void
 
       attr_reader settings: Datadog::Core::Configuration::Settings
@@ -103,6 +105,10 @@ module Datadog
       private
 
       attr_reader lock: Thread::Mutex
+
+      attr_reader method_probes_by_module: Hash[Module, Probe]
+
+      def probed_method: (Module cls, String method_name) -> UnboundMethod?
 
       def rate_limit_skip_limit: (String reason) -> String
 

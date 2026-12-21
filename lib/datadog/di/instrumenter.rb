@@ -126,6 +126,7 @@ module Datadog
         @code_tracker = code_tracker
         @global_log_rate_limiter = Datadog::Core::TokenBucket.new(GLOBAL_LOG_RATE_LIMIT)
         @correlation_sampler = correlation_sampler
+        @method_probes_by_module = {}.compare_by_identity
 
         @lock = Mutex.new
       end
@@ -269,17 +270,7 @@ module Datadog
 
         cls = symbolize_class_name(probe.type_name)
         method_name = probe.method_name!
-        target_method = begin
-          cls.instance_method(method_name)
-        rescue NameError
-          # The target method is not defined.
-          # This could be because it will be explicitly defined later
-          # (since classes can be reopened in Ruby)
-          # or the method is virtual (provided by a method_missing handler).
-          # In these cases we do not have a source location for the
-          # target method here.
-          nil
-        end
+        target_method = lock.synchronize { probed_method(cls, method_name) }
 
         # Reject method probes whose target method resolves to Kernel#lambda,
         # including inherited targets. Every class inherits Kernel#lambda, so a
@@ -383,6 +374,8 @@ module Datadog
           cls.send(:prepend, mod)
 
           DI.instrumented_count_inc(:method)
+
+          method_probes_by_module[mod] = probe
         end
       end
 
@@ -395,6 +388,7 @@ module Datadog
           if mod = probe.instrumentation_module
             mod.send(:remove_method, probe.method_name)
             probe.instrumentation_module = nil
+            method_probes_by_module.delete(mod)
 
             DI.instrumented_count_dec(:method)
           end
@@ -590,6 +584,32 @@ module Datadog
       private
 
       attr_reader :lock
+
+      # The installed method probes by their instrumentation modules,
+      # compared by identity. Read and changed under the lock.
+      # @return [Hash{Module => Probe}]
+      attr_reader :method_probes_by_module
+
+      # Returns the method of +cls+ that a method probe on +method_name+
+      # wraps: the first method of that name in the ancestors of +cls+
+      # whose owner is no instrumentation module of an installed method
+      # probe. Returns nil when the class has no such method, because it
+      # will be defined later (classes can be reopened in Ruby) or because
+      # a method_missing handler provides it. The caller holds the lock.
+      #
+      # @param cls [Module] the target class
+      # @param method_name [String] the name of the probed method
+      # @return [UnboundMethod, nil]
+      def probed_method(cls, method_name)
+        # @type var target_method: UnboundMethod?
+        target_method = cls.instance_method(method_name)
+        while target_method && method_probes_by_module.key?(target_method.owner)
+          target_method = target_method.super_method
+        end
+        target_method
+      rescue NameError
+        nil
+      end
 
       # Decides whether a probe hit is admitted for emission. A capturing
       # hit delegates the whole decision to the correlation sampler, and
