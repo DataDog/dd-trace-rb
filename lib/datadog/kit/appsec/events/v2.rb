@@ -69,8 +69,20 @@ module Datadog
               record_event_telemetry_metric(LOGIN_SUCCESS_EVENT)
 
               if user_attributes.key?(:id)
-                ::Datadog::AppSec::Instrumentation.gateway.push("identity.login_success", {framework: "sdk"})
-                Kit::Identity.set_user(trace, span, **user_attributes) # steep:ignore InsufficientKeywordArguments
+                Kit::Identity.validate_user_attributes(user_attributes)
+
+                user_attributes.each { |key, value| span.set_tag("usr.#{key}", value) unless value.nil? }
+                span.set_tag("_dd.appsec.user.collection_mode", "sdk") if ::Datadog::AppSec.active_context
+
+                ::Datadog::AppSec::Instrumentation.gateway.push(
+                  "identity.login_success",
+                  {
+                    framework: "sdk",
+                    user_id: user_attributes[:id],
+                    user_login: login,
+                    session_id: user_attributes[:session_id],
+                  },
+                )
               else
                 # NOTE: This is a fallback for the case when we don't have an ID,
                 #       but need to trigger WAF.

@@ -60,6 +60,17 @@ RSpec.describe Datadog::Kit::AppSec::Events::V2 do
         expect(gateway).to have_received(:push).with("identity.login_success", {framework: "sdk", user_login: "john.snow"})
       end
 
+      it "sends a single login success event with user data to AppSec" do
+        gateway = ::Datadog::AppSec::Instrumentation.gateway
+        allow(gateway).to receive(:push)
+
+        sdk.track_user_login_success("john.snow", "42")
+
+        expect(gateway).to have_received(:push).once
+        expect(gateway).to have_received(:push)
+          .with("identity.login_success", {framework: "sdk", user_id: "42", user_login: "john.snow", session_id: nil})
+      end
+
       it "sets additional user data as tags on service entry span" do
         expect { sdk.track_user_login_success("john.snow", "13") }
           .to change { span.tags }.to include(
