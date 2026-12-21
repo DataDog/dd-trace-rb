@@ -76,19 +76,12 @@ module Datadog
 
                 ::Datadog::AppSec::Instrumentation.gateway.push(
                   "identity.login_success",
-                  {
-                    framework: "sdk",
-                    user_id: user_attributes[:id],
-                    user_login: login,
-                    session_id: user_attributes[:session_id],
-                  },
+                  {framework: "sdk", user_id: user_attributes[:id], user_login: login, session_id: user_attributes[:session_id]},
                 )
               else
                 # NOTE: This is a fallback for the case when we don't have an ID,
                 #       but need to trigger WAF.
-                ::Datadog::AppSec::Instrumentation.gateway.push(
-                  "identity.login_success", {framework: "sdk", user_login: login},
-                )
+                ::Datadog::AppSec::Instrumentation.gateway.push("identity.login_success", {framework: "sdk", user_login: login})
               end
             end
 
@@ -194,12 +187,7 @@ module Datadog
 
               ::Datadog::AppSec::Instrumentation.gateway.push(
                 "identity.signup",
-                {
-                  framework: "sdk",
-                  user_id: user_attributes[:id],
-                  user_login: login,
-                  session_id: user_attributes[:session_id],
-                },
+                {framework: "sdk", user_id: user_attributes[:id], user_login: login, session_id: user_attributes[:session_id]},
               )
             end
 
