@@ -26,6 +26,7 @@ module Datadog
       PROBE_TYPES = { # steep:ignore IncompatibleAssignment
         "LOG_PROBE" => :log,
         "METRIC_PROBE" => :metric,
+        "SPAN_PROBE" => :span,
       }.freeze
 
       METRIC_KIND_STRINGS = { # steep:ignore IncompatibleAssignment
@@ -74,7 +75,10 @@ module Datadog
         metric_value = nil
         tags = []
         if type_symbol == :metric
-          metric_kind, metric_name, metric_value, tags = build_metric_fields(config)
+          metric_kind, metric_name, metric_value = build_metric_fields(config)
+        end
+        if type_symbol == :metric || type_symbol == :span
+          tags = build_tags(config)
         end
         Probe.new(
           id: config.fetch("id"),
@@ -133,13 +137,13 @@ module Datadog
       end
 
       # Parses the metric fields of a METRIC_PROBE payload. The metric name
-      # and tag array are validated by the Probe constructor; the kind is
-      # mapped here because the payload carries it as a string, and the
-      # value expression is compiled here like the condition is.
+      # is validated by the Probe constructor; the kind is mapped here
+      # because the payload carries it as a string, and the value
+      # expression is compiled here like the condition is.
       #
       # @param config [Hash] remote configuration probe specification
-      # @return [Array] metric kind, metric name, compiled value expression
-      #   or nil, and tag array
+      # @return [Array] metric kind, metric name, and compiled value
+      #   expression or nil
       def self.build_metric_fields(config)
         kind = METRIC_KIND_STRINGS[config["kind"]] or raise ArgumentError, "Unknown or missing metric kind: #{config["kind"].inspect} for metric probe: #{config["id"]}"
 
@@ -152,16 +156,25 @@ module Datadog
           EL::Expression.new(value_spec["dsl"], compiled, regexps: regexps)
         end
 
+        [kind, config["metricName"], value]
+      end
+
+      # Parses the tags of a METRIC_PROBE or SPAN_PROBE payload. A null
+      # +tags+ is an empty array; the Probe constructor validates the
+      # entries.
+      #
+      # @param config [Hash] remote configuration probe specification
+      # @return [Array] the tag array of the payload
+      # @raise [ArgumentError] when +tags+ is present and is not an array
+      def self.build_tags(config)
         raw_tags = config["tags"]
-        tags = if raw_tags.nil?
+        if raw_tags.nil?
           []
         elsif Array === raw_tags
           raw_tags
         else
-          raise ArgumentError, "Metric probe #{config["id"]} tags must be an array, got: #{raw_tags.class}"
+          raise ArgumentError, "Probe #{config["id"]} tags must be an array, got: #{raw_tags.class}"
         end
-
-        [kind, config["metricName"], value, tags]
       end
 
       def self.dedup_capture_expressions(capture_expressions, probe_id, logger)

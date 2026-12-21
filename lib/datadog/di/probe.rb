@@ -33,7 +33,7 @@ module Datadog
     #
     # @api private
     class Probe
-      KNOWN_TYPES = %i[log metric].freeze
+      KNOWN_TYPES = %i[log metric span].freeze
 
       METRIC_KINDS = %i[count gauge histogram distribution].freeze
 
@@ -57,6 +57,16 @@ module Datadog
           raise ArgumentError, "Unknown probe type: #{type}"
         end
 
+        if type == :metric || type == :span
+          unless Array === tags && tags.all? { |tag| String === tag }
+            raise ArgumentError, "#{type.to_s.capitalize} probe tags must be an array of strings: #{id}"
+          end
+
+          if capture_snapshot || !capture_expressions.empty? || template || template_segments
+            raise ArgumentError, "#{type.to_s.capitalize} probe must not specify log probe capture or template fields: #{id}"
+          end
+        end
+
         if type == :metric
           unless METRIC_KINDS.include?(metric_kind)
             raise ArgumentError, "Unknown metric kind: #{metric_kind.inspect} (expected one of #{METRIC_KINDS.inspect})"
@@ -66,19 +76,11 @@ module Datadog
             raise ArgumentError, "Metric probe must have a non-empty metricName: #{id}"
           end
 
-          unless Array === tags && tags.all? { |tag| String === tag }
-            raise ArgumentError, "Metric probe tags must be an array of strings: #{id}"
-          end
-
           if metric_value && !(EL::Expression === metric_value)
             raise ArgumentError, "Metric probe value must be a compiled expression: #{id}"
           end
-
-          if capture_snapshot || !capture_expressions.empty? || template || template_segments
-            raise ArgumentError, "Metric probe must not specify log probe capture or template fields: #{id}"
-          end
         elsif metric_kind || metric_name || metric_value
-          raise ArgumentError, "Log probe must not specify metric probe fields: #{id}"
+          raise ArgumentError, "#{type.to_s.capitalize} probe must not specify metric probe fields: #{id}"
         end
 
         # Probe should be inferred to be a line probe if the specification
@@ -109,8 +111,8 @@ module Datadog
           raise ArgumentError, "Unhandled probe type: neither method nor line probe: #{id}"
         end
 
-        if type == :metric && line_no
-          raise ArgumentError, "Metric probes on lines are not supported: #{id}"
+        if line_no && (type == :metric || type == :span)
+          raise ArgumentError, "#{type.to_s.capitalize} probes on lines are not supported: #{id}"
         end
 
         @id = id
@@ -132,6 +134,10 @@ module Datadog
         @metric_name = metric_name
         @metric_value = metric_value
         @tags = tags
+        if type == :span
+          @span_resource = "#{type_name}.#{method_name}"
+          @span_tags = build_span_tags(id, tags)
+        end
         evaluate_at = :exit if evaluate_at.nil?
         unless EVALUATE_AT_VALUES.include?(evaluate_at)
           raise ArgumentError, "Unknown evaluate_at value: #{evaluate_at.inspect} (expected one of #{EVALUATE_AT_VALUES.inspect})"
@@ -227,10 +233,27 @@ module Datadog
       # @return [EL::Expression, nil]
       attr_reader :metric_value
 
-      # The user-specified tags of a metric probe, as unparsed strings.
+      # The user-specified tags of a metric probe or a span probe, as
+      # unparsed strings.
       #
       # @return [Array<String>]
       attr_reader :tags
+
+      # The resource of the spans of a span probe, the type name and the
+      # method name joined by a period, or nil for the other probe types.
+      #
+      # @return [String, nil]
+      attr_reader :span_resource
+
+      # The tags of the spans of a span probe, or nil for the other probe
+      # types. Each user-specified tag that contains a colon is split at
+      # its first colon into a key and a value, a later tag of a key
+      # replaces an earlier one, and +debugger.probeid+ with the probe id
+      # replaces a user-specified tag of that key. A user-specified tag
+      # without a colon is skipped.
+      #
+      # @return [Hash{String => String}, nil]
+      attr_reader :span_tags
 
       # Consumes one token from the probe's own rate limiter and reports
       # whether this probe hit is admitted; a probe with no rate limiter is
@@ -384,6 +407,24 @@ module Datadog
 
       def disable!
         @enabled = false
+      end
+
+      private
+
+      # Builds the frozen span tags of a span probe from its user-specified
+      # tags and its id.
+      #
+      # @param id [String] the probe id
+      # @param tags [Array<String>] the user-specified tags
+      # @return [Hash{String => String}]
+      def build_span_tags(id, tags)
+        span_tags = {}
+        tags.each do |tag|
+          key, value = tag.split(":", 2)
+          span_tags[key] = value if value
+        end
+        span_tags["debugger.probeid"] = id
+        span_tags.freeze
       end
     end
   end

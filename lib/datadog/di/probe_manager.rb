@@ -302,7 +302,8 @@ module Datadog
 
       # Sends the EMITTING status for the probe once per probe lifetime,
       # using the probe's emitting_notified flag. The probe tracker computes
-      # "last captured" for metric probes from the metric query.
+      # "last captured" for metric probes from the metric query, and for
+      # span probes from the span query.
       #
       # @param probe [Probe] the probe that is emitting
       # @return [void]
@@ -343,6 +344,19 @@ module Datadog
       def probe_metric_recorded_callback(probe)
         notify_emitting(probe)
         probe_notifier_worker.schedule_metric_flush
+      end
+
+      # Callback invoked when the span of a span probe execution finishes,
+      # whether the probed method returned or raised.
+      #
+      # Sends the EMITTING status once per the probe's lifetime, after the
+      # first finished span. Executions that create no span do not reach
+      # this callback.
+      #
+      # @param probe [Probe] the probe whose span finished
+      # @return [void]
+      def probe_span_finished_callback(probe)
+        notify_emitting(probe)
       end
 
       # Callback invoked when a probe expression fails to evaluate.

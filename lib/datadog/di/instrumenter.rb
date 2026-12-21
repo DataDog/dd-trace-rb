@@ -42,6 +42,10 @@ module Datadog
     # guarantee correctness of. With the state stored in Probes, it is
     # straightforward to determine if a Probe has been successfully instrumented,
     # and thus requires cleanup, and to properly clean it up.
+    # Instrumenter also keeps an index from the instrumentation module of each
+    # installed method probe to the probe, with which it reads the probed
+    # method past the wrappers of other probes and keeps the span probes of a
+    # method outside its other method probes.
     #
     # Note that the upstream code is responsible for generally storing Probes.
     # This is normally accomplished by ProbeManager. ProbeManager stores all
@@ -86,6 +90,10 @@ module Datadog
       # is missing or fails {Core::Metrics::Dogstatsd.supported?}.
       METRIC_DEPENDENCY_REQUIRED_REASON = "dogstatsd-ruby >= 3.3.0 (excluding 5.0.x, 5.1.x, 5.2.x) is required; " \
         "install or upgrade the gem in the application"
+
+      # Operation name of the spans that span probes create.
+      # @return [String]
+      SPAN_PROBE_OPERATION_NAME = "dd.dynamic.span"
 
       # Canonical guardrails skip reason recorded for each correlation sampler
       # drop decision.
@@ -375,6 +383,7 @@ module Datadog
 
           DI.instrumented_count_inc(:method)
 
+          move_span_probes_outermost(cls, method_name)
           method_probes_by_module[mod] = probe
         end
       end
@@ -611,6 +620,33 @@ module Datadog
         nil
       end
 
+      # Moves the instrumentation modules of the span probes on
+      # +method_name+ ahead of the other modules that +cls+ prepends, in
+      # their current order, so the span probes of a method run outside its
+      # other method probes. A copy of a module keeps the wrapper method,
+      # whose closure holds the probe and the responder. The earlier module
+      # stays in the ancestors of the class, empty. The caller holds the
+      # lock.
+      #
+      # @param cls [Module] the target class
+      # @param method_name [String] the name of the probed method
+      # @return [void]
+      def move_span_probes_outermost(cls, method_name)
+        cls.ancestors.take_while { |ancestor| !ancestor.equal?(cls) }.reverse_each do |mod|
+          probe = method_probes_by_module[mod]
+          next unless probe && probe.type == :span && probe.method_name == method_name
+
+          moved_mod = mod.dup
+          mod.send(:remove_method, method_name)
+          cls.send(:prepend, moved_mod)
+          method_probes_by_module.delete(mod)
+          method_probes_by_module[moved_mod] = probe
+          probe.instrumentation_module = moved_mod
+          logger.trace { "di: moved span probe #{probe.id} outside the other method probes on #{probe.location}" }
+        end
+        nil
+      end
+
       # Decides whether a probe hit is admitted for emission. A capturing
       # hit delegates the whole decision to the correlation sampler, and
       # every denial is recorded as the canonical rate-limit skip metric.
@@ -750,7 +786,7 @@ module Datadog
       # @param target_block [Proc, nil] block argument passed to the probed method
       # @param target_self [any] the receiver of the probed method invocation
       # @param probe [Datadog::DI::Probe] the probe whose callback this invocation runs
-      # @param responder [#probe_executed_callback, #probe_expression_evaluation_failed_callback, #probe_metric_recorded_callback, #probe_disabled_callback]
+      # @param responder [#probe_executed_callback, #probe_expression_evaluation_failed_callback, #probe_metric_recorded_callback, #probe_span_finished_callback, #probe_disabled_callback]
       #   callback target invoked with the built Context
       # @param loc [Array(String, Integer), nil] source location of the probed method, or nil for virtual/lazily-defined methods
       # @param method_name [String] name of the probed method, used as the synthetic top stack frame label
@@ -769,6 +805,9 @@ module Datadog
         DI.enter_probe
         if probe.type == :metric
           return run_metric_probe(args, kwargs, target_self, probe, responder) { yield }
+        end
+        if probe.type == :span
+          return run_span_probe(probe, responder) { yield }
         end
 
         # The trace is captured at admission, before the customer method
@@ -1000,10 +1039,11 @@ module Datadog
       # itself runs with the guard released, as for log probes, and the
       # method's return value and exceptions pass through unchanged.
       #
-      # The probe created last runs outermost, because each method probe
-      # prepends its own module. Metric emission passes no rate limiter and
-      # no coordinated sampling. The condition of a metric probe is not
-      # evaluated.
+      # Among the log and metric probes of a method, the probe created last
+      # runs outermost, because each method probe prepends its own module;
+      # the span probes of the method run outside them. Metric emission
+      # passes no rate limiter and no coordinated sampling. The condition
+      # of a metric probe is not evaluated.
       #
       # @param args [Array] positional arguments passed to the probed method
       # @param kwargs [Hash{Symbol => Object}] keyword arguments passed to the probed method
@@ -1021,7 +1061,7 @@ module Datadog
             record_metric(probe, build_metric_context(args, kwargs, target_self, probe), responder)
             check_and_disable_if_exceeded(probe, responder, di_start_time)
           rescue Exception => di_exc # standard:disable Lint/RescueException
-            report_metric_probe_failure(di_exc)
+            report_probe_runner_failure(probe, di_exc)
           end
 
           DI.leave_probe
@@ -1052,7 +1092,7 @@ module Datadog
             )
             check_and_disable_if_exceeded(probe, responder, di_start_time, di_duration)
           rescue Exception => di_exc # standard:disable Lint/RescueException
-            report_metric_probe_failure(di_exc)
+            report_probe_runner_failure(probe, di_exc)
           end
 
           if exc
@@ -1065,19 +1105,99 @@ module Datadog
         DI.leave_probe
       end
 
-      # Logs and reports to telemetry an exception that the metric probe
-      # runner raised outside the value expression evaluation, such as in
-      # the recording or in the recorded callback, and re-raises it when
-      # the exception is fatal or the settings propagate DI exceptions.
+      # Span probe counterpart of #run_method_probe: runs the original
+      # method inside a span that the span probe creates, records the
+      # method's exception on the span, finishes the span, notifies the
+      # responder that the span finished, and runs the CPU circuit
+      # breaker. The caller holds the re-entrancy guard; the method itself
+      # runs with the guard released, and the method's return value and
+      # exceptions pass through unchanged. The span finishes after every
+      # exception of the method, as spans of the tracer's block API do.
       #
-      # @param exc [Exception] the exception raised during the metric probe processing
+      # @param probe [Datadog::DI::Probe] the span probe whose callback this invocation runs
+      # @param responder [#probe_span_finished_callback, #probe_disabled_callback] callback target for the EMITTING
+      #   and disabled statuses
+      # @yield invokes the original method via super and returns its value
+      # @return [Object] the original method's return value, or re-raises its exception
+      def run_span_probe(probe, responder)
+        # @type var exc: Exception?
+        exc = nil
+        begin
+          di_start_time = Process.clock_gettime(Process::CLOCK_THREAD_CPUTIME_ID)
+          span = start_probe_span(probe)
+          di_duration = Process.clock_gettime(Process::CLOCK_THREAD_CPUTIME_ID) - di_start_time
+
+          DI.leave_probe
+          begin
+            yield
+          rescue Exception => exc # standard:disable Lint/RescueException
+            raise
+          ensure
+            DI.enter_probe
+            finish_probe_span(probe, responder, span, exc, di_duration)
+          end
+        ensure
+          DI.leave_probe
+        end
+      end
+
+      # Starts the span of a span probe execution. An exception of the start
+      # is reported, and the execution continues without a span.
+      #
+      # @param probe [Datadog::DI::Probe] the span probe
+      # @return [Datadog::Tracing::SpanOperation, nil] the span, or nil when
+      #   the tracer is disabled or not built, or the start failed
+      def start_probe_span(probe)
+        span = DI.start_span(SPAN_PROBE_OPERATION_NAME, resource: probe.span_resource, tags: probe.span_tags)
+        unless span
+          logger.trace { "di: span probe #{probe.id} created no span: the tracer is disabled or not built" }
+        end
+        span
+      rescue Exception => exc # standard:disable Lint/RescueException
+        report_probe_runner_failure(probe, exc)
+        nil
+      end
+
+      # Finishes the span of a span probe execution: records the method's
+      # exception on the span, finishes the span, notifies the responder,
+      # and runs the CPU circuit breaker. An exception of this processing is
+      # reported, so the caller receives the method's own outcome.
+      #
+      # @param probe [Datadog::DI::Probe] the span probe
+      # @param responder [#probe_span_finished_callback, #probe_disabled_callback] callback target for the EMITTING
+      #   and disabled statuses
+      # @param span [Datadog::Tracing::SpanOperation, nil] the span, or nil when the execution created none
+      # @param exc [Exception, nil] the exception that the method raised, or nil when it returned
+      # @param di_duration [Float] the thread CPU time of the processing before the method ran, in seconds
       # @return [void]
-      def report_metric_probe_failure(exc)
+      def finish_probe_span(probe, responder, span, exc, di_duration)
+        di_start_time = Process.clock_gettime(Process::CLOCK_THREAD_CPUTIME_ID)
+        if span
+          span.set_error(exc) if exc
+          span.finish
+          logger.trace { "di: finished span of span probe #{probe.id}" }
+          responder.probe_span_finished_callback(probe)
+        end
+        check_and_disable_if_exceeded(probe, responder, di_start_time, di_duration)
+      rescue Exception => di_exc # standard:disable Lint/RescueException
+        report_probe_runner_failure(probe, di_exc)
+      end
+
+      # Logs and reports to telemetry an exception that the runner of a
+      # metric probe or a span probe raised in its own processing, such as
+      # in the recording, the span start or finish, or a responder callback,
+      # and re-raises it when the exception is fatal or the settings
+      # propagate DI exceptions.
+      #
+      # @param probe [Datadog::DI::Probe] the metric probe or span probe being run
+      # @param exc [Exception] the exception raised during the probe processing
+      # @return [void]
+      def report_probe_runner_failure(probe, exc)
         Datadog::DI.reraise_if_fatal(exc)
         raise exc if settings.dynamic_instrumentation.internal.propagate_all_exceptions
 
-        logger.debug { "di: unhandled exception in metric method probe: #{exc.class}: #{exc.message} (#{Array(exc.backtrace).first})" }
-        telemetry&.report(exc, description: "Unhandled exception in metric method probe")
+        logger.debug { "di: unhandled exception in #{probe.type} method probe: #{exc.class}: #{exc.message} (#{Array(exc.backtrace).first})" }
+        telemetry&.report(exc, description: "Unhandled exception in #{probe.type} method probe")
       end
 
       # Splits a Ruby < 3 splat-captured argument list into positional

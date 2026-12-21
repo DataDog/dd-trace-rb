@@ -62,4 +62,53 @@ RSpec.describe Datadog::DI do
   describe ".active_span" do
     include_examples "a non-initializing active read", :active_span
   end
+
+  describe ".start_span" do
+    def start_test_span
+      described_class.start_span("dd.dynamic.span", resource: "Foo.bar", tags: {"debugger.probeid" => "probe-1"})
+    end
+
+    context "with a built component tree" do
+      before do
+        Datadog.configure {}
+      end
+
+      after do
+        Datadog.send(:reset!)
+      end
+
+      it "starts the active span as a child of the active span, with the resource and the tags" do
+        Datadog::Tracing.trace("di start span parent") do |parent|
+          span = start_test_span
+
+          expect(Datadog::Tracing.active_span).to equal(span)
+          expect(span.name).to eq "dd.dynamic.span"
+          expect(span.resource).to eq "Foo.bar"
+          expect(span.get_tag("debugger.probeid")).to eq "probe-1"
+          expect(span.parent_id).to eq parent.id
+
+          span.finish
+          expect(Datadog::Tracing.active_span).to equal(parent)
+        end
+      end
+
+      context "with the tracer disabled" do
+        before do
+          Datadog.configure { |c| c.tracing.enabled = false }
+        end
+
+        it "returns nil" do
+          expect(start_test_span).to be_nil
+        end
+      end
+    end
+
+    context "with no components" do
+      it "returns nil" do
+        expect(Datadog).to receive(:components).with(allow_initialization: false).and_return(nil)
+
+        expect(start_test_span).to be_nil
+      end
+    end
+  end
 end

@@ -8,15 +8,21 @@ module Datadog
     #
     # @api private
     class ProcResponder
-      def initialize(executed_proc, failed_proc = nil, recorded_proc: nil)
+      def initialize(executed_proc, failed_proc = nil, recorded_proc: nil, span_finished_proc: nil)
         @executed_proc = executed_proc
         @failed_proc = failed_proc
         @recorded_proc = recorded_proc
+        @span_finished_proc = span_finished_proc
       end
 
       attr_reader :executed_proc
       attr_reader :failed_proc
       attr_reader :recorded_proc
+
+      # The proc that {#probe_span_finished_callback} calls, or nil when the
+      # responder serves no span probe.
+      # @return [Proc, nil]
+      attr_reader :span_finished_proc
 
       def probe_executed_callback(context)
         executed_proc.call(context)
@@ -36,6 +42,19 @@ module Datadog
         end
 
         recorded_proc.call(probe)
+      end
+
+      # Calls the span finished proc with the probe whose span finished.
+      #
+      # @param probe [Probe] the span probe whose span finished
+      # @return [void]
+      # @raise [NotImplementedError] when the responder has no span finished proc
+      def probe_span_finished_callback(probe)
+        if span_finished_proc.nil?
+          raise NotImplementedError, "Span finished proc not provided"
+        end
+
+        span_finished_proc.call(probe)
       end
 
       def probe_disabled_callback(probe, duration)
