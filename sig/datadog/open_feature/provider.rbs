@@ -19,7 +19,11 @@ module Datadog
 
       @initialization_mutex: Thread::Mutex
 
+      @initialization_condition: Thread::ConditionVariable
+
       @initializing: bool
+
+      @ready_recovery_pending: bool
 
       @initialization_thread: Thread?
 
@@ -51,13 +55,19 @@ module Datadog
 
       @enable_evaluation_telemetry_opt_out_parameter: bool
 
+      @evaluation_telemetry_enabled: bool
+
+      @exposures_enabled: bool
+
       @flag_selection: Configuration::FlagSelection?
 
       attr_reader metadata: ::OpenFeature::SDK::Provider::ProviderMetadata
 
       def initialize: (?experimentation_opt_out_mode: (String | Symbol)?,
                        ?enable_evaluation_telemetry_opt_out_parameter: bool?,
-                       ?flag_selection: flag_selection_option?) -> void
+                       ?flag_selection: flag_selection_option?,
+                       ?evaluation_telemetry_enabled: bool,
+                       ?exposures_enabled: bool) -> void
 
       def init: () -> void
 
@@ -105,6 +115,12 @@ module Datadog
 
       attr_reader flag_selection: Configuration::FlagSelection?
 
+      def telemetry_hooks: (Component? component) -> Array[Hooks::FlagEvalMetricsHook | Hooks::FlagEvalEVPHook | Hooks::EvaluationTelemetryOptOutHook]
+
+      def validate_switch: (Symbol name, bool option) -> bool
+
+      def log_disabled_switches: () -> void
+
       def resolve_experimentation_opt_out_mode: (String mode) -> experimentation_opt_out_mode
 
       def evaluation_telemetry_opted_out?: (::OpenFeature::SDK::EvaluationContext? evaluation_context) -> bool
@@ -112,6 +128,14 @@ module Datadog
       def warn_if_hooks_unsupported: () -> void
 
       def after_fork: (Component? component) -> void
+
+      def wait_for_initialization: (Float | Integer timeout_seconds) -> bool
+
+      def end_ready_recovery: () -> void
+
+      def end_initialization: () -> void
+
+      def remote_configuration_not_polling?: () -> bool
 
       def fail_initialization: (Component? component, String message) -> bot
 
@@ -125,11 +149,15 @@ module Datadog
 
       def install_error_handler: () -> void
 
+      def reactivate_until: (Float deadline) -> (Component | :timeout)?
+
       def provider_error: (Hash[Symbol, untyped] details) -> void
 
       def provider_ready: (Hash[Symbol, untyped] details) -> void
 
       def configuration_changed: (Component::configuration_event event) -> void
+
+      def emit_claimed_ready: () -> void
 
       def emit_state_event: (String event_type) -> void
 
@@ -149,6 +177,23 @@ module Datadog
         Integer eval_time_ms
       ) -> ::OpenFeature::SDK::Provider::ResolutionDetails
 
+      def pending_exposures: (
+        ResolutionDetails result,
+        String flag_key,
+        ::OpenFeature::SDK::EvaluationContext? evaluation_context
+      ) -> Array[ExposureResolutionDetails::exposure]
+
+      def snapshot_exposure_result: (ResolutionDetails result) -> ResolutionDetails
+
+      def record_dependency_evaluations: (
+        ResolutionDetails result,
+        ::OpenFeature::SDK::EvaluationContext? evaluation_context,
+        Integer eval_time_ms,
+        ?span_enrichment: bool
+      ) -> void
+
+      def capture_dependency_telemetry: () { () -> void } -> void
+
       def fetch_engine_value: (
         EvaluationEngine engine,
         String flag_key,
@@ -160,7 +205,7 @@ module Datadog
       def sdk_success_details: (
         ResolutionDetails result,
         Hash[String, untyped] flag_meta
-      ) -> ::OpenFeature::SDK::Provider::ResolutionDetails
+      ) -> ExposureResolutionDetails
 
       def sdk_error_details: (
         ::OpenFeature::SDK::Provider::ResolutionDetails::value_t default_value,
@@ -172,14 +217,18 @@ module Datadog
 
       def build_flag_metadata: (
         ResolutionDetails result,
-        Integer eval_time_ms
+        Integer eval_time_ms,
+        ?span_enrichment: bool
       ) -> Hash[String, untyped]
 
       def enrich_span: (
         String flag_key,
         ResolutionDetails result,
-        ::OpenFeature::SDK::EvaluationContext? evaluation_context
+        ::OpenFeature::SDK::EvaluationContext? evaluation_context,
+        Hooks::SpanEnrichmentHook? hook
       ) -> void
+
+      def exposure?: (ResolutionDetails result) -> bool
 
       def span_enrichment_hook: () -> Hooks::SpanEnrichmentHook?
 

@@ -17,9 +17,10 @@ module Datadog
       class Transport
         FLAG_SELECTION_IGNORED_HEADER = "DD-Flag-Selection-Ignored"
 
-        def initialize(endpoint:, api_key:, timeout_seconds:)
+        def initialize(endpoint:, api_key:, service:, timeout_seconds:)
           @endpoint = endpoint
           @api_key = endpoint.managed? ? api_key : nil
+          @service = service
           @timeout_seconds = timeout_seconds
         end
 
@@ -51,10 +52,8 @@ module Datadog
           username = uri.user
           return unless username
 
-          request.basic_auth(
-            URI::RFC2396_PARSER.unescape(username),
-            URI::RFC2396_PARSER.unescape(uri.password.to_s),
-          )
+          parser = defined?(URI::RFC2396_PARSER) ? URI::RFC2396_PARSER : URI::DEFAULT_PARSER #: URI::RFC2396_Parser
+          request.basic_auth(parser.unescape(username), parser.unescape(uri.password.to_s))
         end
 
         # Only a 200 is applied, so no other status can report that the full configuration loaded.
@@ -71,6 +70,8 @@ module Datadog
           }
           api_key = @api_key
           headers[Core::Transport::Ext::HTTP::HEADER_DD_API_KEY] = api_key if api_key
+          service = @service
+          headers["DD-Service"] = service if service
           headers["If-None-Match"] = etag if etag
           headers
         end

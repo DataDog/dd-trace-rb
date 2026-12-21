@@ -371,11 +371,15 @@ RSpec.describe Datadog::Core::Remote::Component::Barrier do
 
   shared_context("lifter thread") do
     let(:thr) do
+      # Resolve lets here: killing the thread while it memoizes a let raises ThreadError on join.
+      lift_delay = delay
+      lift_record = record
+      lift_barrier = barrier
       Thread.new do
         loop do
-          sleep delay
-          record << :lift
-          barrier.lift
+          sleep lift_delay
+          lift_record << :lift
+          lift_barrier.lift
         end
       end
     end
