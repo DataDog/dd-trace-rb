@@ -41,11 +41,13 @@ module Datadog
       # @param rate [Numeric] Allowance rate, in units per second
       #  if rate is negative, always allow
       #  if rate is zero, never allow
-      # @param max_tokens [Numeric] Limit of available tokens
+      # @param max_tokens [Numeric, nil] Limit of available tokens
+      #  if nil, the larger of rate and 1
       # @raise [ArgumentError] when rate or max_tokens is not a number
-      def initialize(rate, max_tokens = rate)
+      def initialize(rate, max_tokens = nil)
         super()
 
+        max_tokens = [rate, 1].max if max_tokens.nil?
         initialize_bucket(rate, max_tokens)
 
         @total_messages = 0

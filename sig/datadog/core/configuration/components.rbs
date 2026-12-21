@@ -4,15 +4,23 @@ module Datadog
       class Components
         PATCH_ONLY_ONCE: Core::Utils::OnlyOnce
 
-        def self.build_health_metrics: (Settings settings, Core::Logger logger, Core::Telemetry::Component telemetry) -> Diagnostics::Health::Metrics
+        DOGSTATSD_UDP_URL_PREFIX: "udp://"
+
+        DOGSTATSD_UNIX_URL_PREFIX: "unix://"
+
+        DOGSTATSD_UDP_PORTS: Range[Integer]
+
+        def self.build_health_metrics: (Settings settings, Core::Logger logger, Core::Telemetry::Component telemetry, statsd: Datadog::Statsd?) -> Diagnostics::Health::Metrics
+
+        def self.build_statsd: (Core::Logger logger) -> Datadog::Statsd?
 
         def self.enable_symbol_database?: (Settings settings, Datadog::DI::Component? dynamic_instrumentation) -> bool
 
         def self.build_logger: (Settings settings) -> Core::Logger
 
-        def self.build_runtime_metrics: (Settings settings, Core::Logger logger, Core::Telemetry::Component telemetry) -> Core::Runtime::Metrics
+        def self.build_runtime_metrics: (Settings settings, Core::Logger logger, Core::Telemetry::Component telemetry, statsd: Datadog::Statsd?) -> Core::Runtime::Metrics
 
-        def self.build_runtime_metrics_worker: (Settings settings, Core::Logger logger, Core::Telemetry::Component telemetry) -> Core::Workers::RuntimeMetrics
+        def self.build_runtime_metrics_worker: (Settings settings, Core::Logger logger, Core::Telemetry::Component telemetry, statsd: Datadog::Statsd?) -> Core::Workers::RuntimeMetrics
 
         def self.build_telemetry: (Settings settings, untyped agent_settings, Core::Logger logger) -> Core::Telemetry::Component
 
@@ -23,6 +31,16 @@ module Datadog
         def self.reconfigure_profiler: () -> void
 
         def self.reconfigure_data_streams: () -> nil
+
+        def self.after_fork_in_child: () -> void
+
+        private def self.dogstatsd_env_client: (Hash[Symbol, bool] options, Core::Logger logger) -> Datadog::Statsd?
+
+        private def self.dogstatsd_url_client: (String dogstatsd_url, Hash[Symbol, bool] options, Core::Logger logger) -> Datadog::Statsd?
+
+        private def self.parse_udp_uri: (String udp_url) -> URI::Generic?
+
+        private def self.uds_statsd_client: (String socket_path, Hash[Symbol, bool] options) -> Datadog::Statsd
 
         attr_reader settings: Settings
 
@@ -48,6 +66,8 @@ module Datadog
 
         attr_reader runtime_metrics: Core::Workers::RuntimeMetrics
 
+        attr_reader statsd: Datadog::Statsd?
+
         attr_reader telemetry: Core::Telemetry::Component
 
         attr_reader tracer: untyped
@@ -67,6 +87,8 @@ module Datadog
         @retiring_data_streams_lock: Thread::Mutex
 
         def initialize: (Settings settings) -> void
+
+        def statsd_clients: () -> Array[Datadog::Statsd]
 
         def after_fork: () -> void
 
@@ -88,9 +110,9 @@ module Datadog
 
         def open_feature: () -> Datadog::OpenFeature::Component?
 
-        private
-
         attr_reader open_feature_activation: Datadog::OpenFeature::Activation
+
+        private
 
         @profiler_settings_values: Hash[Symbol, untyped]
 

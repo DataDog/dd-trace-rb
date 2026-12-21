@@ -4,6 +4,8 @@ module Datadog
       type result = Result::Ok
                   | Result::Match
                   | Result::Error
+
+      type ruleset_version = String
     end
   end
 end

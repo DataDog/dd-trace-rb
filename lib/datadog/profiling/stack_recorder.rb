@@ -55,7 +55,7 @@ module Datadog
         status, result = @no_concurrent_serialize_mutex.synchronize { self.class._native_serialize(self) }
 
         if status == :ok
-          start, finish, encoded_profile, profile_stats = result
+          start, finish, encoded_profile, profile_stats = result #: serialized_profile_data
 
           Datadog.logger.debug { "Encoded profile covering #{start.iso8601} to #{finish.iso8601}" }
 
@@ -74,7 +74,7 @@ module Datadog
         status, result = @no_concurrent_serialize_mutex.synchronize { self.class._native_serialize(self) }
 
         if status == :ok
-          _start, _finish, encoded_profile = result
+          _start, _finish, encoded_profile = result #: serialized_profile_data
 
           encoded_profile
         else
