@@ -39,7 +39,7 @@ if [[ -z "${uses_sha}" || -z "${ref_sha}" ]]; then
 fi
 
 if [[ "${uses_sha}" != "${ref_sha}" ]]; then
-  echo "::error file=${TARGET}::The uses:@${uses_sha} pin and the ref: ${ref_sha} pin must match. The 'Update System Tests' workflow always keeps these in sync; a mismatch means one of them was hand-edited."
+  echo "::error file=${TARGET}::The uses:@${uses_sha} pin and the ref: ${ref_sha} pin must match"
   exit 1
 fi
 
