@@ -206,7 +206,16 @@ RSpec.describe "Devise sign up tracking with auto user instrumentation" do
       post("/users", form_data)
     end
 
+    let(:registrations_controller) do
+      stub_const("TestRegistrationsController", Class.new(Devise::RegistrationsController)).class_eval do
+        def respond_with(*)
+          head :unprocessable_entity
+        end
+      end
+    end
+
     it "does not track sign up event" do
+      expect(response).to be_unprocessable
       expect(User.count).to eq(0)
       expect(http_service_entry_span.tags).not_to have_key("appsec.events.users.signup.track")
       expect(gateway).not_to have_received(:push).with("identity.signup", anything)
