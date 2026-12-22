@@ -25,10 +25,8 @@ RSpec.describe Datadog::Profiling::Collectors::Stack do
     # we restore "<top (required)>" here because the only scopes collected in these examples
     # are the top levels of required files. Class and module bodies can also be collected,
     # which is why the LabelScope spec checks the raw sample directly.
-    stacks.fetch(:gathered).map do |frame|
-      next frame unless frame.label.start_with?("<top (freed)>")
-
-      ProfileHelpers::Frame.new(frame.label.sub("<top (freed)>", "<top (required)>"), frame.path, frame.lineno).freeze
+    stacks.fetch(:gathered).each do |frame|
+      frame.label = frame.label.sub("<top (freed)>", "<top (required)>")
     end.freeze
   end
   let(:native_filenames_enabled) { false }
