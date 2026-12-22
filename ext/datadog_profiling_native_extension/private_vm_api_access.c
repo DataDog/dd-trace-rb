@@ -1158,7 +1158,7 @@ static ssize_t rb_gen_method_name(VALUE owner, VALUE method_name, char *buf, siz
   }
 }
 
-static ssize_t calculate_iseq_label(VALUE owner, const rb_iseq_t *iseq, char *buf, size_t buf_size) {
+static ssize_t calculate_iseq_label(VALUE owner, const rb_iseq_t *iseq, char *buf, size_t buf_size, bool allow_allocation) {
   switch (ISEQ_BODY(iseq)->type) {
     case ISEQ_TYPE_TOP:
     case ISEQ_TYPE_CLASS:
@@ -1181,12 +1181,12 @@ static ssize_t calculate_iseq_label(VALUE owner, const rb_iseq_t *iseq, char *bu
       size_t suffix_len = sizeof(suffix) - 1;
 
       // Only use the result if there is enough space for both parts
-      ssize_t written = calculate_iseq_label(owner, method_iseq, buf, buf_size);
+      ssize_t written = calculate_iseq_label(owner, method_iseq, buf, buf_size, allow_allocation);
       if (written > 0 && (written + suffix_len) <= buf_size) {
         memcpy(buf + written, suffix, suffix_len);
         return written + suffix_len;
       } else if (written == ONLY_METHOD_NAME) {
-        VALUE method_name = ddtrace_alloc_free_rb_iseq_base_label(iseq);
+        VALUE method_name = ddtrace_location_base_label(NULL, iseq, allow_allocation);
         size_t method_name_len = RSTRING_LEN(method_name);
         if ((method_name_len + suffix_len) <= buf_size) {
           memcpy(buf, RSTRING_PTR(method_name), method_name_len);
@@ -1202,7 +1202,7 @@ static ssize_t calculate_iseq_label(VALUE owner, const rb_iseq_t *iseq, char *bu
     case ISEQ_TYPE_ENSURE:
     case ISEQ_TYPE_EVAL:
       iseq = ISEQ_PARENT(iseq);
-      return calculate_iseq_label(owner, iseq, buf, buf_size);
+      return calculate_iseq_label(owner, iseq, buf, buf_size, allow_allocation);
 
     default:
       // Upstream: rb_bug("calculate_iseq_label: unreachable");
@@ -1211,7 +1211,7 @@ static ssize_t calculate_iseq_label(VALUE owner, const rb_iseq_t *iseq, char *bu
 }
 
 // MRI: location_label()
-ssize_t ddtrace_location_label(const rb_callable_method_entry_t *cme, const rb_iseq_t *iseq, char *buf, size_t buf_size) {
+ssize_t ddtrace_location_label(const rb_callable_method_entry_t *cme, const rb_iseq_t *iseq, char *buf, size_t buf_size, bool allow_allocation) {
   // The upstream `location_label` uses `location_cfunc_p` instead of testing `iseq == NULL`, which checks cme->def->type.
   // Between capturing the stack and naming its frames, a refinement can replace cme->def
   // with a VM_METHOD_TYPE_REFINED definition. The captured frame is still a C frame with
@@ -1229,17 +1229,17 @@ ssize_t ddtrace_location_label(const rb_callable_method_entry_t *cme, const rb_i
     return rb_gen_method_name(cme->owner, method_name, buf, buf_size);
   } else {
     VALUE owner = cme ? cme->owner : Qnil;
-    return calculate_iseq_label(owner, iseq, buf, buf_size);
+    return calculate_iseq_label(owner, iseq, buf, buf_size, allow_allocation);
   }
 }
 
 // Returns a String or Qfalse (like rb_id2str())
-VALUE ddtrace_location_base_label(const rb_callable_method_entry_t *cme, const rb_iseq_t *iseq) {
+VALUE ddtrace_location_base_label(const rb_callable_method_entry_t *cme, const rb_iseq_t *iseq, bool allow_allocation) {
   // We test `iseq == NULL` and not `location_cfunc_p` for the same reason as `ddtrace_location_label` above
   if (iseq == NULL) {
     return rb_id2str(cme->def->original_id);
   } else {
-    return ddtrace_alloc_free_rb_iseq_base_label(iseq);
+    return allow_allocation ? rb_iseq_base_label(iseq) : ddtrace_alloc_free_rb_iseq_base_label(iseq);
   }
 }
 
