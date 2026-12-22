@@ -22,7 +22,7 @@ Other repositories:
 - [C++ (`dd-trace-cpp`)](https://github.com/DataDog/dd-trace-cpp)
 - [Rust (`libdatadog`)](https://github.com/DataDog/libdatadog)
 
-Env var names must match other SDKs; that rule is `CONV-1.2` in the conventions lens.
+Env var names must match other SDKs; that rule is `CONV-1.1` in the conventions lens.
 
 ## Don't flag
 - Warn-and-fall-back parsing of invalid env var values when other SDKs handle them the same way.
