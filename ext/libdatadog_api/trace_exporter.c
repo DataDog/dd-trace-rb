@@ -1509,6 +1509,18 @@ static VALUE _native_exporter_new(
   }
 
   /*
+   * Without this, the Agent ignores `_dd.top_level` and recomputes top-level
+   * spans per received chunk, so partially flushed children whose parent is in
+   * another chunk become service entry spans.
+   */
+  ddog_TraceExporterError *top_level_err =
+      ddog_trace_exporter_config_set_client_computed_top_level(config, true);
+  if (top_level_err != NULL) {
+    ddog_trace_exporter_config_free(config);
+    check_exporter_error("Failed to configure client-computed top-level", top_level_err);
+  }
+
+  /*
    * Create a SharedRuntime and attach it to the config before building the
    * exporter.  The exporter holds a clone of the runtime's Arc; we keep our
    * own handle in the wrapper to drive fork-safety hooks and to free it when
