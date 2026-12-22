@@ -5,11 +5,9 @@ module Datadog
 
       MAX_PENDING_SAMPLES: Integer
 
-      DEPENDENCY_REQUIRED_REASON: String
-
       @logger: DI::Logger
 
-      @statsd: Datadog::Statsd?
+      @statsd: Datadog::Statsd
 
       @telemetry: Core::Telemetry::Component?
 
@@ -27,19 +25,15 @@ module Datadog
 
       @pending_pid: Integer
 
-      def initialize: (DI::Logger logger, telemetry: Core::Telemetry::Component?, statsd: Datadog::Statsd?) -> void
+      def initialize: (DI::Logger logger, telemetry: Core::Telemetry::Component?, statsd: Datadog::Statsd) -> void
 
       attr_reader logger: DI::Logger
 
       attr_reader telemetry: Core::Telemetry::Component?
 
-      attr_reader statsd: Datadog::Statsd?
+      attr_reader statsd: Datadog::Statsd
 
       attr_reader last_emitted_at: Time?
-
-      def available?: () -> bool
-
-      def unavailable_reason: () -> String?
 
       def closed?: () -> bool
 
@@ -65,7 +59,7 @@ module Datadog
 
       def discard_inherited_entries: () -> void
 
-      def submit: (Datadog::Statsd client, Probe probe, Numeric value) -> void
+      def submit: (Probe probe, Numeric value) -> void
     end
   end
 end
