@@ -149,9 +149,8 @@ $defs << "-DROOT_FIBER_REQUIRES_SWITCH" if RUBY_VERSION >= "4.1"
 
 $defs << "-DHAVE_ZJIT_FRAME" if RUBY_VERSION >= "4.1"
 
-# TODO: When Ruby 4.1.0 stable is released, uncomment this and remove the "$CFLAGS += " -DNO_ISEQ_HELPERS" inside
-# create_makefile_with_core.
-# This is a temporary measure so we keep compiling on preview1 && preview2 which didn't yet have these helpers.
+# TODO: Once CI is updated from preview2 to 4.1 stable, uncomment this and remove the
+# ISeq helper check in create_makefile_with_core. Preview2 lacks these helpers.
 # $defs << "-DNO_ISEQ_HELPERS" if RUBY_VERSION < "4.1"
 
 # On older Rubies, there was no primitive mutex and condition variable implemented in `thread_sync.rb` (internal)
@@ -297,8 +296,8 @@ result = Datadog::RubyCoreSource
         (RUBY_VERSION < "3" || have_header("ractor_core.h") && have_header("internal/class.h", "vm_core.h"))
 
       if headers_available
-        # TODO: To be removed once we no longer need to compile on preview1 && preview2. See the matching
-        # "When Ruby 4.1.0 stable is released, uncomment this" note above.
+        # TODO: Remove this check once CI is updated from preview2 to 4.1 stable.
+        # See the NO_ISEQ_HELPERS definition above.
         $CFLAGS += " -DNO_ISEQ_HELPERS" unless have_func("iseq_body_iseq_size", "vm_core.h")
 
         # Enable these warnings last so -Werror doesn't make the header checks fail on warnings
