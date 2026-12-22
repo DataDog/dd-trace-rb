@@ -191,19 +191,37 @@ RSpec.describe Datadog::Core::Crashtracking::Component do
 
       let(:agent_base_url) { "http://#{hostname}:#{http_server_port}" }
 
+      let(:exception_class) { StandardError }
+      let(:exception) do
+        method_that_raises
+      rescue => e
+        e
+      end
+
       def method_that_raises
-        raise StandardError, "Test unhandled exception with backtrace"
+        raise exception_class, "Test unhandled exception with backtrace"
+      end
+
+      it "does not read the exception message" do
+        expect(exception).to_not receive(:message)
+        expect(described_class).to receive(:_native_report_ruby_exception).with("StandardError", anything).and_return(true)
+
+        build_crashtracker.report_unhandled_exception(exception)
+      end
+
+      context "when the exception class is anonymous" do
+        let(:exception_class) { Class.new(StandardError) }
+
+        it "reports a fixed class name" do
+          expect(described_class).to receive(:_native_report_ruby_exception).with("<anonymous>", anything).and_return(true)
+
+          build_crashtracker.report_unhandled_exception(exception)
+        end
       end
 
       it "reports the unhandled exception" do
         crashtracker = build_crashtracker(agent_base_url: agent_base_url, logger: logger)
         crashtracker.start
-        exception =
-          begin
-            method_that_raises
-          rescue => e
-            e
-          end
 
         crashtracker.report_unhandled_exception(exception)
 
@@ -240,13 +258,13 @@ RSpec.describe Datadog::Core::Crashtracking::Component do
 
         # Verify exception message
         expect(crash_report[:error][:message]).to eq(
-          "Process was terminated due to an unhandled exception of type 'StandardError'. Message: Test unhandled exception with backtrace",
+          "Process was terminated due to an unhandled exception of type 'StandardError'. Message: <no message>",
         )
 
         # Verify stack trace is present and complete
         stack_frames = crash_report[:error][:stack][:frames]
         expect(stack_frames).to be_an(Array)
-        expect(stack_frames.length).to be > 0
+        expect(stack_frames.length).to eq(exception.backtrace_locations.length)
         expect(crash_report[:error][:stack][:incomplete]).to be false
 
         # Verify that the stack frames match the exception backtrace

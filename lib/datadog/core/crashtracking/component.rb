@@ -118,15 +118,9 @@ module Datadog
             frames_data << ["<truncated>", "<truncated #{truncated_count} more frames>", 0]
           end
 
-          exception_message = exception.message
-          exception_type = exception.class.to_s
+          exception_type = exception.class.name || "<anonymous>"
 
-          success = self.class._native_report_ruby_exception(
-            exception_type,
-            exception_message,
-            frames_data,
-          )
-
+          success = self.class._native_report_ruby_exception(exception_type, frames_data)
           logger.debug("Crashtracker failed to report unhandled exception to crash tracker") unless success
         end
 

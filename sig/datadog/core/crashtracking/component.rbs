@@ -51,7 +51,6 @@ module Datadog
 
         def self._native_report_ruby_exception: (
           String exception_type,
-          String message,
           Array[[String, String, Integer]] frames_data,
         ) -> bool
       end
