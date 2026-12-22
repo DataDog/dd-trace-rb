@@ -15,7 +15,7 @@ UPDATE_INSTRUCTIONS="update the commit SHAs with the Update System Tests workflo
 token="${GH_TOKEN:-${GITHUB_TOKEN:-}}"
 
 if [[ -z "${token}" ]]; then
-  echo "Error: GH_TOKEN environment variable is not set"
+  echo "Error: neither GH_TOKEN nor GITHUB_TOKEN environment variables are set"
   exit 1
 fi
 
