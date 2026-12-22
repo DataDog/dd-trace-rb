@@ -15,6 +15,7 @@
 // We can't do anything about warnings in VM headers, so we just use this technique to suppress them.
 // See https://nelkinda.com/blog/suppress-warnings-in-gcc-and-clang/#d11e364 for details.
 #pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wshadow"
 #pragma GCC diagnostic ignored "-Wunused-parameter"
 #pragma GCC diagnostic ignored "-Wattributes"
 #pragma GCC diagnostic ignored "-Wpragmas"
@@ -314,15 +315,17 @@ VALUE thread_name_for(VALUE thread) {
   return thread_struct_from_object(thread)->name;
 }
 
-static VALUE noop_fiber_body(
-  DDTRACE_UNUSED VALUE _yielded_arg,
-  DDTRACE_UNUSED VALUE _callback_arg,
-  DDTRACE_UNUSED int _argc,
-  DDTRACE_UNUSED const VALUE *_argv,
-  DDTRACE_UNUSED VALUE _blockarg
-) {
-  return Qnil;
-}
+#ifdef ROOT_FIBER_REQUIRES_SWITCH
+  static VALUE noop_fiber_body(
+    DDTRACE_UNUSED VALUE _yielded_arg,
+    DDTRACE_UNUSED VALUE _callback_arg,
+    DDTRACE_UNUSED int _argc,
+    DDTRACE_UNUSED const VALUE *_argv,
+    DDTRACE_UNUSED VALUE _blockarg
+  ) {
+    return Qnil;
+  }
+#endif
 
 // This test validates the layout of the rb_thread_t structure. Because the fields we check are near the end of
 // the structure, if somehow we can't read the values we set, this probably means we're getting the structure wrong
@@ -335,16 +338,21 @@ static VALUE self_test_thread_struct_in_thread(DDTRACE_UNUSED void *unused) {
   VALUE thread = rb_thread_current();
   rb_thread_t *thread_struct = thread_struct_from_object(thread);
 
-  // Without a root fiber, Ruby includes the VM stack in the thread's reported size. Setting `th->root_fiber` makes
-  // Ruby account for the stack under that fiber instead, leaving it out of thread size.
-  // Ruby < 4.1 sets it in rb_fiber_current() (via root_fiber_alloc()). https://github.com/ruby/ruby/commit/eaa83e505f
-  // removed root_fiber_alloc(), so now only a fiber switch sets it, hence resuming a fiber that does nothing.
-  rb_fiber_resume(rb_fiber_new(noop_fiber_body, Qnil), 0, NULL);
+  // Check the size of the rb_thread_t struct first, when possible, to avoid out-of-bounds field reads if the runtime
+  // rb_thread_t is smaller than we expect. For a new thread with `th->root_fiber` set + no thread-local keys,
+  // we expect the reported size to be exactly the same as `rb_thread_t`.
+
+  // Ruby's thread_memsize() includes the VM stack if `th->root_fiber` is NULL, and we want to avoid that to compare the sizes.
+  // On Ruby < 4.1, rb_fiber_current() is enough as it sets `th->root_fiber` to the root Fiber.
+  // Since 4.1 (https://github.com/ruby/ruby/commit/eaa83e505f) only a fiber switch sets that field, so we resume a new fiber to set the field.
+  // TODO for 4.1.0: we can remove this whole new Fiber and resume thanks to https://github.com/ruby/ruby/pull/20847.
+  #ifdef ROOT_FIBER_REQUIRES_SWITCH
+    VALUE noop_fiber = rb_fiber_new(noop_fiber_body, Qnil);
+    rb_fiber_resume(noop_fiber, 0, NULL);
+    RB_GC_GUARD(noop_fiber);
+  #endif
   VALUE fiber = rb_fiber_current();
 
-  // Check size first, when possible, to avoid out-of-bounds field reads if Ruby's structure is smaller than we expect.
-  // For a new thread with a root fiber + no thread-local keys, we expect the reported size to be exactly the
-  // same as `rb_thread_t`
   if (RARRAY_LEN(rb_funcall(thread, rb_intern("keys"), 0)) == 0) {
     size_t actual_size = private_vm_api_global.thread_data_type->function.dsize(thread_struct);
     if (actual_size != sizeof(rb_thread_t)) {

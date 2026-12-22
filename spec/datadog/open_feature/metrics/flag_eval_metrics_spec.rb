@@ -155,6 +155,21 @@ RSpec.describe Datadog::OpenFeature::Metrics::FlagEvalMetrics do
         end
       end
 
+      context "with an active context" do
+        let(:context_key) { OpenTelemetry::Context.create_key("evaluation-opt-out-test") }
+        let(:active_context) { OpenTelemetry::Context.empty.set_value(context_key, "active") }
+
+        it "retains the active context" do
+          expect(counter).to receive(:add) do
+            expect(OpenTelemetry::Context.value(context_key)).to eq("active")
+          end
+
+          OpenTelemetry::Context.with_current(active_context) do
+            metrics.record("flag", variant: "on", reason: "STATIC")
+          end
+        end
+      end
+
       context "with static reason" do
         it "records metric with reason=static" do
           expect(counter).to receive(:add).with(

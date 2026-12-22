@@ -2888,6 +2888,8 @@ end
 
 See the [Dogstatsd documentation](https://www.rubydoc.info/github/DataDog/dogstatsd-ruby/master/frames) for more details about configuring `Datadog::Statsd`.
 
+When runtime metrics must be sent over a Unix Domain Socket, or to a host and port that differ from the trace Agent, set `DD_DOGSTATSD_URL` to `unix://PATH` or `udp://HOST[:PORT]` (for example `unix:///var/run/datadog/dsd.socket` or `udp://127.0.0.1:8125`; the port defaults to 8125), or set `DD_DOGSTATSD_SOCKET` to a UDS path. `DD_DOGSTATSD_URL` takes priority over `DD_DOGSTATSD_SOCKET`, and a `DD_DOGSTATSD_URL` in any other form is ignored with a warning. Both apply only when neither `DD_AGENT_HOST` nor `DD_METRIC_AGENT_PORT` is set; setting either of those keeps host/port resolution. This is how workloads instrumented by the Datadog Admission Controller reach the local DogStatsD socket without an explicit `DD_AGENT_HOST`.
+
 The stats are VM specific and will include:
 
 | Name                                        | Type    | Description                                                                                           | Available on                                                                                    |
@@ -2927,6 +2929,8 @@ Configure Feature Flags with environment variables or inside a `Datadog.configur
 | `c.feature_flags.initialization_timeout_ms` | `DD_EXPERIMENTAL_FLAGGING_PROVIDER_INITIALIZATION_TIMEOUT_MS` | `Integer` | Sets how long provider initialization waits for the first configuration, from `1` through `2147483647` milliseconds. | `30000` |
 
 `DD_EXPERIMENTAL_FLAGGING_PROVIDER_ENABLED` and `c.open_feature.enabled` are deprecated. When neither stable setting is explicitly configured, the legacy value `true` selects `remote_config` and `false` disables Feature Flags.
+
+With `remote_config`, flags arrive only after Remote Configuration polling starts, which happens on the first request through Datadog's Rack middleware. A provider set before that request waits up to `c.feature_flags.initialization_timeout_ms` for flags. If the first request comes later, `OpenFeature::SDK.set_provider_and_wait` raises, and `OpenFeature::SDK.set_provider` reports `PROVIDER_ERROR` and logs an error; with `set_provider`, the provider becomes ready when the flags arrive. Use `set_provider` so that boot does not block, and raise `c.feature_flags.initialization_timeout_ms` if the first request can come later than that. Processes that serve no request, such as job workers, Rake tasks, and preloading parent processes, never receive flags from `remote_config`. Use `agentless` for them, which needs `DD_API_KEY` on those hosts.
 
 Configuration polling sends the API key only to the managed Datadog endpoint. A custom agentless configuration URL is treated as opaque, and its query string is preserved without automatically adding `dd_env`.
 
@@ -3110,7 +3114,9 @@ seen = live.fetch_string_value(flag_key: "digest-subject-line", default_value: "
 
 #### Evaluation telemetry opt-out
 
-Set `dd_evaluation_telemetry_opt_out: true` in an evaluation context to suppress new flag evaluation events, `feature_flag.evaluations` metrics, and automatic flag span tags.
+Set `dd_evaluation_telemetry_opt_out: true` in an evaluation context to suppress new flag evaluation events and automatic flag span tags.
+Opt-out does not disable `feature_flag.evaluations` or alter the OpenTelemetry context used to record that metric.
+Opt-out does not redact debug logs: with debug logging enabled, evaluation logs can include the targeting key and evaluation context attributes.
 Suppression does not change flag values or experiment exposures.
 The parameter remains an ordinary context attribute: targeting rules can read it, and exposure reporting uses its existing attribute and deduplication rules.
 
@@ -3141,7 +3147,7 @@ OpenFeature::SDK.build_client.fetch_string_value(
 
 Set opt-out before evaluation. Context returned by application before hooks also applies, except when the SDK skips those hooks.
 With `openfeature-sdk` 0.6.3 or later, the SDK skips before hooks while the provider is not ready or fatal.
-A before hook's opt-out cannot suppress evaluation events or metrics on that path.
+A before hook's opt-out cannot suppress evaluation events on that path.
 To cover it, supply opt-out in the invocation, client, or global evaluation context.
 
 #### Flag selection
