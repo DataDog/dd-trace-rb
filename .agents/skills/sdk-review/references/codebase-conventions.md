@@ -8,11 +8,6 @@ Repo-specific idioms: configuration, logging, shared helpers, test patterns, and
 
 ## 1. Configuration and environment
 
-### CONV-1.1: Keep `DATADOG_ENV.fetch` defaults as `String?`
-- Flag: a non-string default passed to `DATADOG_ENV.fetch`, which widens the return type.
-- ❌ `DATADOG_ENV.fetch(Configuration::Ext::Metrics::ENV_DEFAULT_PORT, Ext::DEFAULT_PORT).to_i`
-- ✅ `DATADOG_ENV.fetch(Configuration::Ext::Metrics::ENV_DEFAULT_PORT, Ext::DEFAULT_PORT.to_s).to_i`
-
 ### CONV-1.2: Spell out words in env var constant names, but keep the env var string identical to other Datadog SDKs
 - Flag: an abbreviated constant name for an env var (`ENV_..._CTX`), or a new `DD_*` env var string that differs from the one other SDKs already use for the same setting, including expanding an abbreviation (`CTX`) or dropping an `EXPERIMENTAL` prefix.
 - Not when: no other SDK defines the setting yet; then follow the product's `DD_<PRODUCT>_*` prefix.
@@ -23,24 +18,12 @@ Repo-specific idioms: configuration, logging, shared helpers, test patterns, and
 
 The [write-rbs skill](../../write-rbs/SKILL.md) also applies.
 
-### CONV-2.1: Fix the type or the code instead of adding `steep:ignore` or casts
-- Flag: a new `steep:ignore` (especially for an argument type mismatch, or a `NoMethod` whose target is unclear), inline `#:` casts that compensate for a wrong signature, duplicated branches, or code rewritten only to attach an annotation. For a `respond_to?` guard or chain that Steep can't narrow, narrow with `is_a?` against the real type, or move the whole condition into a named predicate (for example, `datadog_ci_enabled?`). See [steep-annotations.md](../../write-rbs/references/steep-annotations.md).
-- ❌ `value.reset! if value.respond_to?(:reset!) # steep:ignore NoMethod`
-- ✅ `value.reset! if value.is_a?(Configuration::Base)`
-
-### CONV-2.2: Declare signatures for Ruby `private` methods under `private` in RBS
-- Flag: an RBS method declared public while the Ruby method is `private`, so explicit-receiver calls pass type checking and fail at runtime.
-
-### CONV-2.3: Put signatures for third-party or stdlib gaps in `vendor/rbs`, not `sig/`
-- Flag: a new `sig/` file declaring types for a gem or stdlib API; `sig/` carries only this gem's types.
-
-### CONV-2.4: Add `# @type` annotations only where Steep needs them
-- Flag: a new `# @type self:` or `# @type var:` annotation that fixes no Steep error.
-
 ## 3. Files, tests, and the test matrix
 
 ### CONV-3.1: Match directory and file names to module names
-- Flag: a directory or file named after a wire or endpoint name instead of its constant (`flagevaluation/` for `FlagEvaluation`).
+- Flag: a directory or file whose name is not the snake_case form of its constant, for example a name taken from a wire or endpoint name.
+- ❌ `lib/datadog/open_feature/flagevaluation/writer.rb` for `FlagEvaluation::Writer`
+- ✅ `lib/datadog/open_feature/flag_evaluation/writer.rb`
 
 ### CONV-3.2: Use `instance_double(RealClass)` and real SDK types in specs
 - Flag: every string-named double (`double("Writer")`), and every `Struct.new`, `OpenStruct`, or ad hoc class defined in a spec to stand in for a type that this gem or a dependency SDK defines. Report each file.
@@ -51,13 +34,10 @@ The [write-rbs skill](../../write-rbs/SKILL.md) also applies.
 - Flag: a PR adding support for a new major version while the matching `*-latest` entry stays disabled.
 
 ### CONV-3.4: Regenerate gemfile lockfiles when bumping dependency versions
-- Flag: a dependency version bump with no matching `gemfiles/*.lock` updates; regenerate them with `bundle exec rake dependency:generate`.
+- Flag: a dependency version bump with no matching `gemfiles/*.lock` updates; regenerate them with `bundle exec rake dependency:all`.
 
 ### CONV-3.5: Name shared test matrix groups generically
 - Flag: a new `Matrixfile` group named with a product prefix (`appsec-active-record`) when other suites could reuse it.
-
-### CONV-3.6: Don't add Unicode box-drawing dividers
-- Flag: comment dividers such as `# ─── Section ───` in code or specs.
 
 ## 4. Linting
 

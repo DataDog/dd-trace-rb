@@ -43,7 +43,7 @@ Where code belongs, who owns state, and API and type shape.
 - Not when: separate keyword arguments are a deliberate boundary that keeps an external SDK's types out of internal code.
 
 ### DES-2.5: Put conditions about an object's state in a named predicate on that object
-- Flag: compound checks of another object's attributes inline at the call site. (`respond_to?` chains silenced with `steep:ignore` are `CONV-2.1`.)
+- Flag: compound checks of another object's attributes inline at the call site.
 - ❌ `if probe.capture_snapshot? && probe.type == :method && !probe.capture_expressions.empty?`
 - ✅ `if probe.capture_entry_expressions?`
 
