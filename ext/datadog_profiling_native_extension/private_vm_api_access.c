@@ -1249,7 +1249,6 @@ VALUE ddtrace_alloc_free_rb_iseq_base_label(const rb_iseq_t *iseq) {
     // If GC collected the block's local root, local_iseq points to rb_iseq_freed_root.
     // Asking it for its own label ("<top (freed)>") avoids allocating a Ruby string to
     // recover the block's original scope (https://github.com/ruby/ruby/pull/20748).
-    // TODO: Find a way to recover the block's original base label after GC like Ruby 4.1 does, without allocating.
     const rb_iseq_t *local_iseq = ISEQ_LOCAL(iseq);
     if (local_iseq != NULL) iseq = local_iseq;
   #endif
