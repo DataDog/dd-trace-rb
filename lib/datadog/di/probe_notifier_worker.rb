@@ -8,7 +8,8 @@ require_relative "snapshot_event"
 module Datadog
   module DI
     # Background worker thread for sending probe statuses and snapshots
-    # to the backend (via the agent).
+    # to the backend (via the agent), and for submitting metric probe
+    # points to DogStatsD.
     #
     # The loop inside the worker rescues all exceptions to prevent termination
     # due to unhandled exceptions raised by any downstream code.
@@ -90,7 +91,8 @@ module Datadog
 
       # Starts the background worker thread.
       #
-      # The thread batches and sends probe statuses and snapshots to the agent.
+      # The thread batches and sends probe statuses and snapshots to the agent,
+      # and submits the metric emitter's pending points.
       # If the process forks, the thread is automatically restarted in the child.
       #
       # @return [void]
