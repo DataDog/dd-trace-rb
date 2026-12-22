@@ -1,0 +1,6 @@
+{
+  "type": "Changed",
+  "product": "AppSec",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6819",
+  "message": "Check failed logins tracked with `Datadog::Kit::AppSec::Events.track_login_failure` against login-based security rules, as `Datadog::Kit::AppSec::Events::V2.track_user_login_failure` already does."
+}

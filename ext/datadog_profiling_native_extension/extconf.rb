@@ -112,6 +112,14 @@ append_cflags "-Werror-implicit-function-declaration"
 # For more details see https://gcc.gnu.org/wiki/Visibility
 append_cflags "-fvisibility=hidden"
 
+# Let the linker discard unused native code and data, including bundled zstd APIs.
+if RUBY_PLATFORM.include?("linux")
+  append_cflags ["-ffunction-sections", "-fdata-sections"]
+  append_ldflags "-Wl,--gc-sections"
+elsif RUBY_PLATFORM.include?("darwin")
+  append_ldflags "-Wl,-dead_strip"
+end
+
 # Avoid legacy C definitions
 append_cflags "-Wold-style-definition"
 
@@ -136,6 +144,8 @@ elsif RUBY_PLATFORM.include?("darwin")
 end
 
 have_func "malloc_stats"
+
+$defs << "-DROOT_FIBER_REQUIRES_SWITCH" if RUBY_VERSION >= "4.1"
 
 $defs << "-DHAVE_ZJIT_FRAME" if RUBY_VERSION >= "4.1"
 
@@ -232,11 +242,19 @@ Datadog::LibdatadogExtconfHelpers.add_libdatadog_version_define
 # When requiring, we need to use the exact same string, including the version and the platform.
 EXTENSION_NAME = "datadog_profiling_native_extension.#{RUBY_VERSION}_#{RUBY_PLATFORM}".freeze
 
+# Configure miteruby folders for building with Make.
+$srcs = Dir["#{$srcdir}/*.c"]
+["miteruby", "miteruby/pprof", "miteruby/hashtable"].each do |directory|
+  $srcs.concat(Dir["#{$srcdir}/#{directory}/*.c"])
+  $headers.concat(Dir["#{$srcdir}/#{directory}/*.h"])
+  $VPATH.concat(["$(srcdir)/#{directory}"])
+end
+
+create_header
+
 # We rely on the datadog-ruby_core_source gem to get access to private VM headers.
 # This gem ships source code copies of these VM headers for the different Ruby VM versions;
 # see https://github.com/DataDog/datadog-ruby_core_source for details
-
-create_header
 
 require "datadog/ruby_core_source"
 dir_config("ruby") # allow user to pass in non-standard core include directory
@@ -264,7 +282,7 @@ Datadog::RubyCoreSource.define_singleton_method(:with_cppflags) do |newflags, &b
   super("#{Shellwords.escape(newflags)} #{$CPPFLAGS}", &block)
 end
 
-Datadog::RubyCoreSource
+result = Datadog::RubyCoreSource
   .create_makefile_with_core(
     proc do
       headers_available =
@@ -274,17 +292,22 @@ Datadog::RubyCoreSource
         (RUBY_VERSION < "3" || have_header("ractor_core.h") && have_header("internal/class.h", "vm_core.h"))
 
       if headers_available
-        # Warn on unused parameters to functions. Use `DDTRACE_UNUSED` to mark things as known-to-not-be-used.
-        # This is added as late as possible because in some Rubies we support (e.g. 3.3), adding this flag before
-        # checking if internal VM headers are available causes those checks to fail because of this warning (and not
-        # because the headers are not available.)
-        append_cflags "-Wunused-parameter"
+        # Enable these warnings last so -Werror doesn't make the header checks fail on warnings
+        # in Ruby's private headers.
+        append_cflags "-Wunused-parameter" # Use `DDTRACE_UNUSED` to mark things as known-to-not-be-used.
+        append_cflags "-Wshadow"
       end
 
       headers_available
     end,
     EXTENSION_NAME,
   )
+
+if result == :no_matching_headers
+  skip_building_extension!(Datadog::Profiling::NativeExtensionHelpers::Supported::NO_MATCHING_HEADERS)
+elsif result != true
+  skip_building_extension!(Datadog::Profiling::NativeExtensionHelpers::Supported::FAILED_TO_CREATE_MAKEFILE)
+end
 
 # rubocop:enable Style/GlobalVars
 # rubocop:enable Style/StderrPuts

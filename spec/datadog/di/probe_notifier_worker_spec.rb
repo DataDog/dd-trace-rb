@@ -40,7 +40,7 @@ RSpec.describe Datadog::DI::ProbeNotifierWorker do
   let(:telemetry) { nil }
 
   let(:guardrails_telemetry) do
-    Datadog::DI::GuardrailsTelemetry.new(settings: settings, logger: logger, telemetry: telemetry)
+    Datadog::DI::GuardrailsTelemetry.new(telemetry: telemetry)
   end
 
   let(:default_probe_repository) do
@@ -175,41 +175,11 @@ RSpec.describe Datadog::DI::ProbeNotifierWorker do
         context "when emitting the queueFull drop metric raises" do
           let(:telemetry) { telemetry_double_raising_on_inc }
 
-          it "keeps the drop contained and logs the telemetry failure" do
-            expect(telemetry).to receive(:report).with(instance_of(StandardError),
-              description: "Error emitting debugger.events.dropped metric")
-            expect_lazy_log_many(logger, :debug,
-              /dropping snapshot event because queue is full \(queueFull\)/,
-              /error emitting debugger.events.dropped metric.*StandardError.*telemetry down/)
-
-            expect { worker.add_snapshot(snapshot) }.not_to raise_error
-
-            expect(worker.send(:snapshot_queue).length).to eq(capacity + 1)
-          end
-        end
-
-        context "when emitting the queueFull drop metric raises and all exceptions propagate" do
-          let(:propagate_all_exceptions) { true }
-          let(:telemetry) { telemetry_double_raising_on_inc }
-
           it "raises the telemetry failure out of the enqueueing call" do
             expect_lazy_log(logger, :debug,
               "di: Datadog::DI::ProbeNotifierWorker: dropping snapshot event because queue is full (queueFull)")
 
             expect { worker.add_snapshot(snapshot) }.to raise_error(StandardError, "telemetry down")
-
-            expect(worker.send(:snapshot_queue).length).to eq(capacity + 1)
-          end
-        end
-
-        context "when emitting the queueFull drop metric raises a fatal exception" do
-          let(:telemetry) { telemetry_double_raising_on_inc(exception: SystemExit) }
-
-          it "re-raises the fatal exception out of the enqueueing call" do
-            expect_lazy_log(logger, :debug,
-              "di: Datadog::DI::ProbeNotifierWorker: dropping snapshot event because queue is full (queueFull)")
-
-            expect { worker.add_snapshot(snapshot) }.to raise_error(SystemExit)
 
             expect(worker.send(:snapshot_queue).length).to eq(capacity + 1)
           end
@@ -237,8 +207,78 @@ RSpec.describe Datadog::DI::ProbeNotifierWorker do
         worker.start
       end
 
+      let(:sending) { Queue.new }
+      let(:release_send) { Queue.new }
+      let(:stopping) { Queue.new }
+      let(:batches) { [] }
+      let(:snapshot) { {last: true} }
+      let(:status) { {status: "received"} }
+      after { release_send << true }
+
       it "stops the thread" do
         worker.stop
+        expect(worker.send(:thread)).to be nil
+      end
+
+      it "sends queued snapshots and statuses immediately when stopping" do
+        allow(settings.dynamic_instrumentation.internal).to receive(:min_send_interval).and_return(3600)
+        allow(input_transport).to receive(:send_input)
+        allow(diagnostics_transport).to receive(:send_diagnostics)
+        worker.add_snapshot({first: true}, probe: probe)
+        worker.flush
+
+        worker.add_snapshot(snapshot, probe: probe)
+        worker.add_status(status)
+        worker.stop
+
+        expect(input_transport).to have_received(:send_input).with(
+          [an_object_having_attributes(payload: snapshot)], anything, anything,
+        )
+        expect(diagnostics_transport).to have_received(:send_diagnostics).with([status])
+        expect(worker.send(:snapshot_queue)).to be_empty
+        expect(worker.send(:status_queue)).to be_empty
+      end
+
+      it "finishes an in-flight send and drains snapshots queued behind it" do
+        allow(input_transport).to receive(:send_input) do |snapshots, *_args|
+          batches << snapshots.map(&:payload)
+          if batches.length == 1
+            sending << true
+            release_send.pop
+          end
+        end
+        allow(logger).to receive(:trace) do |&block|
+          stopping << true if block.call.start_with?("di: stopping probe notifier:")
+        end
+
+        worker.add_snapshot({first: true}, probe: probe)
+        Timeout.timeout(2) { sending.pop }
+        worker.add_snapshot({last: true}, probe: probe)
+        stop_thread = Thread.new { worker.stop }
+        Timeout.timeout(2) { stopping.pop }
+        release_send << true
+
+        expect(stop_thread.join(2)).to eq(stop_thread)
+        expect(batches).to eq([[{first: true}], [{last: true}]])
+        expect(worker.send(:thread)).to be nil
+      ensure
+        stop_thread&.kill
+        stop_thread&.join
+      end
+
+      it "bounds shutdown when a send does not finish" do
+        allow(input_transport).to receive(:send_input) do
+          sending << true
+          release_send.pop
+        end
+        worker.add_snapshot({hello: "world"}, probe: probe)
+        Timeout.timeout(2) { sending.pop }
+        worker_thread = worker.send(:thread)
+
+        expect_lazy_log(logger, :debug, /did not stop within/)
+        Timeout.timeout(2) { worker.stop(0.01) }
+
+        expect(worker_thread.join(2)).to eq(worker_thread)
         expect(worker.send(:thread)).to be nil
       end
     end
@@ -589,9 +629,7 @@ RSpec.describe Datadog::DI::ProbeNotifierWorker do
         worker_settings, logger,
         agent_settings: agent_settings,
         telemetry: telemetry,
-        guardrails_telemetry: Datadog::DI::GuardrailsTelemetry.new(
-          settings: worker_settings, logger: logger, telemetry: telemetry,
-        ),
+        guardrails_telemetry: Datadog::DI::GuardrailsTelemetry.new(telemetry: telemetry),
         probe_repository: default_probe_repository,
         probe_notification_builder: default_probe_notification_builder,
       )

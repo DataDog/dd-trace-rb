@@ -31,20 +31,11 @@ module Datadog
 
         resource = create_resource
         provider = ::OpenTelemetry::SDK::Logs::LoggerProvider.new(resource: resource)
-        processor_configured = configure_log_record_processor(provider)
+        configure_log_record_processor(provider)
         ::OpenTelemetry.logger_provider = provider
-
-        disable_log_injection if processor_configured
       end
 
       private
-
-      def disable_log_injection
-        @logger.warn("OTel logs enabled: disabling Datadog log injection to prevent duplicate trace correlation fields")
-        Datadog.configure do |c|
-          c.tracing.log_injection = false
-        end
-      end
 
       def configure_log_record_processor(provider)
         exporter_name = @settings.opentelemetry.logs.exporter
