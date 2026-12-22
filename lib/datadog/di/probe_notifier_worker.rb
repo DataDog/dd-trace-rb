@@ -101,7 +101,7 @@ module Datadog
         @stop_requested = false
         logger.trace { "di: starting probe notifier: pid #{$$}" }
         @thread = Thread.new do
-          # Every call on this thread is DI-internal, so the thread holds the
+          # Every call on this thread is DI-internal, so the thread enters the
           # re-entrancy guard for its lifetime, and customer probes on methods
           # that the sends call (e.g. Hash#each in the metric submission)
           # reach the original method. A probe hit here would queue a point
