@@ -462,7 +462,7 @@ required procedure.
 
 Integrations are extensions to the trace library that add support for external dependencies (gems); they typically add auto-instrumentation to popular gems and frameworks. You will find many of our integrations in the `contrib` folder.
 
-For the pilot integration catalog, see [Integration manifests](./IntegrationManifests.md)
+For integration catalog metadata, see [Integration manifests](./IntegrationManifests.md)
 for the manifest schema, authoring and review workflow, and maintenance guidance.
 
 Some general guidelines for adding new integrations:
