@@ -89,9 +89,11 @@ module Datadog
               active_span.set_tag("appsec.events.#{LOGIN_FAILURE_EVENT}.track", "true")
               active_span.set_tag("_dd.appsec.events.#{LOGIN_FAILURE_EVENT}.sdk", "true")
 
+              user_login = nil
               others.each do |key, value|
                 raise ArgumentError, "key cannot be :track" if key.to_sym == :track
 
+                user_login = value if USER_LOGIN_KEYS.include?(key) && !value.nil?
                 active_span.set_tag("appsec.events.#{LOGIN_FAILURE_EVENT}.#{key}", value) unless value.nil?
               end
 
@@ -101,8 +103,7 @@ module Datadog
               active_span.set_tag("appsec.events.users.login.failure.usr.exists", user_exists)
 
               ::Datadog::AppSec::Instrumentation.gateway.push(
-                "identity.login_failure",
-                {framework: "sdk", user_login: others[:"usr.login"] || others["usr.login"]},
+                "identity.login_failure", {framework: "sdk", user_login: user_login},
               )
             end
           end
