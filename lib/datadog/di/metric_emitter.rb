@@ -26,20 +26,17 @@ module Datadog
       # samples.
       MAX_PENDING_SAMPLES = 1024
 
-      # Reason that {#unavailable_reason} returns, stating the dogstatsd-ruby
-      # versions that {Core::Metrics::Dogstatsd.supported?} accepts.
-      DEPENDENCY_REQUIRED_REASON = "dogstatsd-ruby >= 3.3.0 (excluding 5.0.x, 5.1.x, 5.2.x) is required; " \
-        "install or upgrade the gem in the application"
-
-      # Creates an emitter and logs whether metric probes are available.
+      # Creates an emitter and logs the dogstatsd-ruby version.
       #
       # @param logger [DI::Logger] logger for emitter diagnostics
       # @param telemetry [Core::Telemetry::Component, nil] component that
       #   flush errors are reported through
-      # @param statsd [Datadog::Statsd, nil] the DogStatsD client to submit
-      #   through, or nil when dogstatsd-ruby is missing or incompatible
+      # @param statsd [Datadog::Statsd] the DogStatsD client to submit through
       # @return [MetricEmitter]
+      # @raise [ArgumentError] when statsd is nil
       def initialize(logger, telemetry:, statsd:)
+        raise ArgumentError, "statsd must not be nil" if statsd.nil?
+
         @logger = logger
         @statsd = statsd
         @telemetry = telemetry
@@ -51,11 +48,7 @@ module Datadog
         @dropped_samples = {}.compare_by_identity
         @pending_pid = Process.pid
 
-        if statsd
-          logger.debug { "di: metric probe emitter using dogstatsd-ruby #{Core::Metrics::Dogstatsd.installed_version}" }
-        else
-          logger.debug { "di: metric probes are unavailable: #{unavailable_reason}" }
-        end
+        logger.debug { "di: metric probe emitter using dogstatsd-ruby #{Core::Metrics::Dogstatsd.installed_version}" }
       end
 
       # The logger for emitter diagnostics.
@@ -68,10 +61,9 @@ module Datadog
       # @return [Core::Telemetry::Component, nil]
       attr_reader :telemetry
 
-      # The DogStatsD client that the emitter submits through, or nil when
-      # dogstatsd-ruby is missing or incompatible.
+      # The DogStatsD client that the emitter submits through.
       #
-      # @return [Datadog::Statsd, nil]
+      # @return [Datadog::Statsd]
       attr_reader :statsd
 
       # The wall-clock time of the last flush that submitted at least one
@@ -79,21 +71,6 @@ module Datadog
       #
       # @return [Time, nil]
       attr_reader :last_emitted_at
-
-      # Reports whether the emitter has a client to submit through.
-      #
-      # @return [Boolean]
-      def available?
-        !statsd.nil?
-      end
-
-      # Returns the reason that metric probes are unavailable, or nil when
-      # the emitter is available.
-      #
-      # @return [String, nil]
-      def unavailable_reason
-        DEPENDENCY_REQUIRED_REASON unless available?
-      end
 
       # Reports whether {#close} has run.
       #
@@ -124,12 +101,9 @@ module Datadog
       # @param probe [Probe] the metric probe that executed
       # @param value [Integer, Float] the metric value
       # @return [Boolean] true when the emitter accepted the value; false
-      #   when the emitter is closed or unavailable, or the sample cap
-      #   dropped the value
+      #   when the emitter is closed or the sample cap dropped the value
       # @raise [Error::InternalError] when the probe has an unknown metric kind
       def record(probe, value)
-        return false unless available?
-
         lock.synchronize do
           # #close sets the closed flag under this lock before its final
           # flush, so that flush submits every value accepted here.
@@ -164,9 +138,6 @@ module Datadog
       #
       # @return [Boolean] true when the flush submitted at least one point
       def flush
-        client = statsd
-        return false unless client
-
         values, samples, dropped = lock.synchronize do
           discard_inherited_entries
           taken = [pending_values, pending_samples, dropped_samples] #: [Hash[Probe, Numeric], Hash[Probe, Array[Integer | Float]], Hash[Probe, Integer]]
@@ -184,13 +155,13 @@ module Datadog
         end
         return false if values.empty? && samples.empty?
 
-        values.each { |probe, value| submit(client, probe, value) }
+        values.each { |probe, value| submit(probe, value) }
         samples.each do |probe, probe_samples|
-          probe_samples.each { |sample| submit(client, probe, sample) }
+          probe_samples.each { |sample| submit(probe, sample) }
         end
         # dogstatsd-ruby defines flush from 5.0.0 on; earlier versions write
         # each point during its submission.
-        client.flush if client.respond_to?(:flush)
+        statsd.flush if statsd.respond_to?(:flush)
 
         @last_emitted_at = Core::Utils::Time.now
         logger.trace do
@@ -256,12 +227,11 @@ module Datadog
       # Submits a point to the client with the metric type that matches the
       # probe's metric kind.
       #
-      # @param client [Datadog::Statsd] the client to submit through
       # @param probe [Probe] the metric probe whose point is submitted
       # @param value [Numeric] the point's value
       # @return [void]
       # @raise [Error::InternalError] when the probe has an unknown metric kind
-      def submit(client, probe, value)
+      def submit(probe, value)
         name = "#{NAMESPACE}.#{probe.metric_name}"
         # dogstatsd-ruby deletes | and , from each tag and writes line feeds
         # unchanged. From 4.8.0 on, it adds tags from DD_ENV, DD_SERVICE,
@@ -269,13 +239,13 @@ module Datadog
         tags = probe.tags + ["debugger.probeid:#{probe.id}"]
         case probe.metric_kind
         when :count
-          client.count(name, value, tags: tags)
+          statsd.count(name, value, tags: tags)
         when :gauge
-          client.gauge(name, value, tags: tags)
+          statsd.gauge(name, value, tags: tags)
         when :histogram
-          client.histogram(name, value, tags: tags)
+          statsd.histogram(name, value, tags: tags)
         when :distribution
-          client.distribution(name, value, tags: tags)
+          statsd.distribution(name, value, tags: tags)
         else
           raise Error::InternalError, "unknown metric kind #{probe.metric_kind.inspect} of probe #{probe.id}"
         end

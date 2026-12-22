@@ -42,33 +42,8 @@ RSpec.describe Datadog::DI::MetricEmitter do
     context "without a client" do
       let(:statsd) { nil }
 
-      it "logs the unavailability reason at debug" do
-        expect(logger).to receive(:debug) do |&block|
-          expect(block.call).to eq(
-            "di: metric probes are unavailable: dogstatsd-ruby >= 3.3.0 (excluding 5.0.x, 5.1.x, 5.2.x) " \
-              "is required; install or upgrade the gem in the application",
-          )
-        end
-
-        emitter
-      end
-    end
-  end
-
-  describe "#available? and #unavailable_reason" do
-    context "with a client" do
-      it "is available and has no unavailability reason" do
-        expect(emitter.available?).to be true
-        expect(emitter.unavailable_reason).to be nil
-      end
-    end
-
-    context "without a client" do
-      let(:statsd) { nil }
-
-      it "is unavailable and names the dependency" do
-        expect(emitter.available?).to be false
-        expect(emitter.unavailable_reason).to eq(described_class::DEPENDENCY_REQUIRED_REASON)
+      it "raises ArgumentError" do
+        expect { emitter }.to raise_error(ArgumentError, "statsd must not be nil")
       end
     end
   end
@@ -87,29 +62,6 @@ RSpec.describe Datadog::DI::MetricEmitter do
 
     context "when the emitter is closed" do
       before { emitter.close }
-
-      it "records nothing" do
-        expect(emitter.record(probe, 1)).to be false
-        expect(emitter.pending?).to be false
-      end
-    end
-
-    context "when #close completes after #record starts" do
-      before do
-        allow(emitter).to receive(:available?).and_wrap_original do |original|
-          emitter.close
-          original.call
-        end
-      end
-
-      it "rejects the value and leaves nothing pending" do
-        expect(emitter.record(probe, 1)).to be false
-        expect(emitter.pending?).to be false
-      end
-    end
-
-    context "without a client" do
-      let(:statsd) { nil }
 
       it "records nothing" do
         expect(emitter.record(probe, 1)).to be false
@@ -300,12 +252,6 @@ RSpec.describe Datadog::DI::MetricEmitter do
           metric_name, 1, tags: [" key : value ", "bare", "key:1", "key:2", "debugger.probeid:probe-tags"],
         )
       end
-    end
-
-    context "without a client" do
-      let(:statsd) { nil }
-
-      it { expect(emitter.flush).to be false }
     end
   end
 
