@@ -4,10 +4,15 @@ require "datadog/di/metric_emitter"
 require "datadog/di"
 require "datadog/statsd"
 require "socket"
+require "timeout"
 
 class MetricProbesIntegrationSpecTestClass
   def test_method(value)
     value * 2
+  end
+
+  def called_while_submitting
+    nil
   end
 end
 
@@ -132,6 +137,41 @@ RSpec.describe "Metric probes integration" do
 
       expect(submitting_threads.length).to eq 1
       expect(submitting_threads.first).to_not be application_thread
+    end
+
+    context "with a metric probe on a method that the point submission calls" do
+      let(:submission_probe_spec) do
+        {"id" => "metric-submission-probe",
+         "version" => 0,
+         "type" => "METRIC_PROBE",
+         "kind" => "COUNT",
+         "metricName" => "submission.metric",
+         "where" => {"typeName" => "MetricProbesIntegrationSpecTestClass", "methodName" => "called_while_submitting"},
+         "evaluateAt" => "EXIT"}
+      end
+
+      let(:submitted_metric_names) { [] }
+
+      before do
+        # The client double calls the probed method while it submits the
+        # point of the application call, in place of the Ruby methods that
+        # a real client calls during a submission.
+        allow(fake_statsd).to receive(:count) do |name, *_args|
+          submitted_metric_names << name
+          MetricProbesIntegrationSpecTestClass.new.called_while_submitting if name == metric_name
+        end
+
+        probe_manager.add_probe(component.parse_probe_spec_and_notify(submission_probe_spec))
+        probe_manager.add_probe(component.parse_probe_spec_and_notify(probe_spec))
+      end
+
+      it "submits the point of the application call only" do
+        expect(MetricProbesIntegrationSpecTestClass.new.test_method(21)).to eq 42
+
+        Timeout.timeout(5) { component.probe_notifier_worker.flush }
+
+        expect(submitted_metric_names).to eq [metric_name]
+      end
     end
   end
 

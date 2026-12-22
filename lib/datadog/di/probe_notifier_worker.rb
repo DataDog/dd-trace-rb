@@ -99,53 +99,60 @@ module Datadog
         @stop_requested = false
         logger.trace { "di: starting probe notifier: pid #{$$}" }
         @thread = Thread.new do
-          loop do
-            stopping = @stop_requested
+          # Every call on this thread is DI-internal, so the thread holds the
+          # re-entrancy guard for its lifetime, and customer probes on methods
+          # that the sends call (e.g. Hash#each in the metric submission)
+          # reach the original method. A probe hit here would queue a point
+          # or a snapshot whose send calls the method again.
+          with_reentrancy_guard do
+            loop do
+              stopping = @stop_requested
 
-            # Skip the cooldown wait when a flush was requested or the
-            # worker is stopping, so queued events are sent immediately.
-            # `stopping` is sampled at the top of the loop so a stop
-            # requested mid-send still finishes the send and drains
-            # below; `@stop_requested` is re-read right before the wait
-            # so a stop requested while awake skips the sleep entirely.
-            if !stopping && @lock.synchronize { @flush } == 0
-              sleep_remaining = @lock.synchronize do
-                if @sleep_remaining&.positive?
-                  # Recalculate how much sleep time is remaining, then sleep that long.
-                  set_sleep_remaining
-                else
-                  0
+              # Skip the cooldown wait when a flush was requested or the
+              # worker is stopping, so queued events are sent immediately.
+              # `stopping` is sampled at the top of the loop so a stop
+              # requested mid-send still finishes the send and drains
+              # below; `@stop_requested` is re-read right before the wait
+              # so a stop requested while awake skips the sleep entirely.
+              if !stopping && @lock.synchronize { @flush } == 0
+                sleep_remaining = @lock.synchronize do
+                  if @sleep_remaining&.positive?
+                    # Recalculate how much sleep time is remaining, then sleep that long.
+                    set_sleep_remaining
+                  else
+                    0
+                  end
+                end
+
+                if sleep_remaining > 0
+                  # Do not need to update @wake_scheduled here because
+                  # wake-up is already scheduled for the earliest possible time.
+                  wake.wait(sleep_remaining) unless @stop_requested
+                  next
                 end
               end
 
-              if sleep_remaining > 0
-                # Do not need to update @wake_scheduled here because
-                # wake-up is already scheduled for the earliest possible time.
-                wake.wait(sleep_remaining) unless @stop_requested
-                next
+              begin
+                more = maybe_send
+              rescue Exception => exc # standard:disable Lint/RescueException
+                Datadog::DI.reraise_if_fatal(exc)
+                raise if settings.dynamic_instrumentation.internal.propagate_all_exceptions
+
+                logger.debug { "di: error in probe notifier worker: #{exc.class}: #{exc.message} (at #{exc.backtrace&.first})" }
+                telemetry&.report(exc, description: "Error in probe notifier worker")
               end
-            end
+              # A nil `more` marks an internal failure (a lock error inside
+              # maybe_send, or an exception in the loop-level rescue), not an
+              # empty queue: treat it as work remaining so a stopping worker
+              # keeps draining instead of breaking with queued events.
+              more = true if more.nil?
+              break if stopping && !more
 
-            begin
-              more = maybe_send
-            rescue Exception => exc # standard:disable Lint/RescueException
-              Datadog::DI.reraise_if_fatal(exc)
-              raise if settings.dynamic_instrumentation.internal.propagate_all_exceptions
-
-              logger.debug { "di: error in probe notifier worker: #{exc.class}: #{exc.message} (at #{exc.backtrace&.first})" }
-              telemetry&.report(exc, description: "Error in probe notifier worker")
+              @lock.synchronize do
+                @wake_scheduled = more
+              end
+              wake.wait(more ? min_send_interval : nil) unless @stop_requested
             end
-            # A nil `more` marks an internal failure (a lock error inside
-            # maybe_send, or an exception in the loop-level rescue), not an
-            # empty queue: treat it as work remaining so a stopping worker
-            # keeps draining instead of breaking with queued events.
-            more = true if more.nil?
-            break if stopping && !more
-
-            @lock.synchronize do
-              @wake_scheduled = more
-            end
-            wake.wait(more ? min_send_interval : nil) unless @stop_requested
           end
         end
         @pid = Process.pid
