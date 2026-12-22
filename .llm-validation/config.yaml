@@ -7,17 +7,34 @@ runs: 3
 instruction_files:
   - AGENTS.md
 
+setup:
+  files:
+    - AGENTS.md
+  directories:
+    - .agents/skills
+
 # Testing-level presets (choose one via --level / LLMVAL_LEVEL). Start on `minimum` during bring-up: cheap & fast.
 # Explicit --case / --max-cases / --runs override a preset.
 default_level: minimum
 presets:
   minimum:                 # cheapest meaningful set. Pin the highest-signal cases here.
-    cases: ["ruby-tracer-test-selection-001", "ruby-tracer-env-access-002"]
+    cases: ["ruby-tracer-test-selection", "ruby-tracer-env-access"]
     runs: 4                # 4 runs = 8 pairwise comparisons; tight enough CI to block a real regression. 3 is noisy.
   medium:
     max_cases: 2
     runs: 3
   full:                    # whole suite (empty preset = all cases)
+    runs: 3
+  setup-calibration:
+    runs: 3
+    cases:
+      - ruby-setup-changelog-fragment
+      - ruby-setup-rbs-signature
+      - ruby-setup-comment-discipline
+      - ruby-setup-pr-description
+      - ruby-setup-control-default-arg
+      - ruby-setup-control-kwargs
+  setup-full:
     runs: 3
 
 # A blocking case FAILs only on a CONFIDENT sub-floor pairwise loss; mark a case `only_warn: true` to soften it.
