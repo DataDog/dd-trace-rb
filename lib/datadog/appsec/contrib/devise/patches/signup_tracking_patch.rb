@@ -25,7 +25,10 @@ module Datadog
                   next yield(resource) if block_given?
                 end
 
-                next yield(resource) if resource.new_record? && block_given?
+                if resource.new_record?
+                  yield(resource) if block_given?
+                  next
+                end
 
                 TraceKeeper.keep!(context.trace)
                 record_successful_signup(context, resource)

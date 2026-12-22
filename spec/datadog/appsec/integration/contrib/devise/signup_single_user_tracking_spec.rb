@@ -195,6 +195,24 @@ RSpec.describe "Devise sign up tracking with auto user instrumentation" do
     end
   end
 
+  context "when user sign up fails validation" do
+    before do
+      allow(gateway).to receive(:push).and_call_original
+
+      form_data = {
+        user: {username: "JohnDoe", email: "john.doe@example.com", password: "123456", password_confirmation: "654321"},
+      }
+
+      post("/users", form_data)
+    end
+
+    it "does not track sign up event" do
+      expect(User.count).to eq(0)
+      expect(http_service_entry_span.tags).not_to have_key("appsec.events.users.signup.track")
+      expect(gateway).not_to have_received(:push).with("identity.signup", anything)
+    end
+  end
+
   context "when user successfully signed up and immediately login, but ID is unavailable" do
     before do
       form_data = {
@@ -215,6 +233,10 @@ RSpec.describe "Devise sign up tracking with auto user instrumentation" do
 
             def persisted?
               true
+            end
+
+            def new_record?
+              false
             end
           end
         end
