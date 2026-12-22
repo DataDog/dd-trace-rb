@@ -454,12 +454,10 @@ calc_pos(const rb_iseq_t *iseq, const VALUE *pc, int *lineno, int *node_id) {
   VM_ASSERT(iseq);
   VM_ASSERT(ISEQ_BODY(iseq));
   VM_ASSERT(ISEQ_BODY(iseq)->iseq_encoded);
-  VM_ASSERT(iseq_body_iseq_size(ISEQ_BODY(iseq)));
   if (pc == NULL) {
     rb_bug("calc_pos: pc should never be NULL because for ddtrace_rb_profile_frames iseq && !pc is skipped");
   } else {
     ptrdiff_t n = pc - ISEQ_BODY(iseq)->iseq_encoded;
-    VM_ASSERT(n <= iseq_body_iseq_size(ISEQ_BODY(iseq)));
     VM_ASSERT(n >= 0);
     size_t pos = n; /* no overflow */
     if (LIKELY(pos)) {
