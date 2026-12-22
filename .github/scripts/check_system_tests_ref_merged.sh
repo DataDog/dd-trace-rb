@@ -4,21 +4,10 @@ set -euo pipefail
 # Guards against pinning .github/workflows/system-tests.yml to a DataDog/system-tests
 # commit that hasn't actually been merged to its default branch yet.
 #
-# This happened in practice: a contributor edited the `uses:`/`ref:` pins in
-# system-tests.yml by hand to point at a branch commit on DataDog/system-tests
-# that was still under review. Because the commit was unmerged, every dd-trace-rb
-# PR's System Tests workflow broke the moment that upstream branch was rebased
-# or closed. The intended flow is to merge the target commit on system-tests
-# first, then regenerate the pins here via the "Update System Tests" GitHub
-# Actions workflow (which always points at a merged commit).
-#
-# This check is mechanically verifiable: extract the two pinned SHAs
-# (the reusable-workflow `uses:@<sha>` and the `with: ref:` value) and confirm,
-# via the GitHub API, that each commit is reachable from the configured
-# DataDog/system-tests default branch (i.e., already merged).
-#
-# GitHub Actions shared IPs exhaust the unauthenticated REST quota, so
-# callers must set GH_TOKEN (GITHUB_TOKEN is accepted as a fallback).
+# This may happen if `uses:`/`ref:` pins in
+# system-tests.yml are hand-edited to point to a branch for testing
+# a work-in-progress change and are not repointed to master prior to
+# merging a PR.
 
 TARGET=".github/workflows/system-tests.yml"
 SYSTEM_TESTS_REPO="DataDog/system-tests"
