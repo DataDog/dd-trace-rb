@@ -37,31 +37,31 @@ module Datadog
 
             def watch_user_activity_events(gateway = Instrumentation.gateway)
               gateway.watch("identity.login_success") do |stack, event|
-                unless event[:framework] == "sdk"
-                  UserActivityMonitor.report_telemetry_for_login_success(
-                    framework: event[:framework], login: event[:user_login], id: event[:user_id],
-                  )
-                end
+                next stack.call(event) if event[:framework] == "sdk"
+
+                UserActivityMonitor.report_telemetry_for_login_success(
+                  framework: event[:framework], login: event[:user_login], id: event[:user_id],
+                )
 
                 stack.call(event)
               end
 
               gateway.watch("identity.login_failure") do |stack, event|
-                unless event[:framework] == "sdk"
-                  UserActivityMonitor.report_telemetry_for_login_failure(
-                    framework: event[:framework], login: event[:user_login], id: event[:user_id],
-                  )
-                end
+                next stack.call(event) if event[:framework] == "sdk"
+
+                UserActivityMonitor.report_telemetry_for_login_failure(
+                  framework: event[:framework], login: event[:user_login], id: event[:user_id],
+                )
 
                 stack.call(event)
               end
 
               gateway.watch("identity.signup") do |stack, event|
-                unless event[:framework] == "sdk"
-                  UserActivityMonitor.report_telemetry_for_signup(
-                    framework: event[:framework], login: event[:user_login], id: event[:user_id],
-                  )
-                end
+                next stack.call(event) if event[:framework] == "sdk"
+
+                UserActivityMonitor.report_telemetry_for_signup(
+                  framework: event[:framework], login: event[:user_login], id: event[:user_id],
+                )
 
                 stack.call(event)
               end
