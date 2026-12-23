@@ -1847,6 +1847,7 @@ RSpec.describe Datadog::DI::Instrumenter do
         end
 
         it "invokes the callback only once" do
+          freeze_rate_limiter_clock
           hook_line(probe) do |payload|
             observed_calls << payload
           end
@@ -1855,8 +1856,6 @@ RSpec.describe Datadog::DI::Instrumenter do
             HookLineRecursiveTestClass.new.infinitely_recursive
           end.to raise_error(SystemStackError)
 
-          # Expect the stack to be exhausted in under one second, thus
-          # generating one snapshot.
           expect(observed_calls.length).to eq 1
 
           expect(observed_calls[0]).to be_a(Datadog::DI::Context)
@@ -3014,15 +3013,15 @@ RSpec.describe Datadog::DI::Instrumenter do
           end
         end
 
-        it "short-circuits a method probe nested in the callback's dispatches" do
+        # Forked: hooking WeakRef#weakref_alive? prepends a module onto the
+        # stdlib WeakRef class, and a prepended module stays in the class
+        # for the life of the process.
+        it "short-circuits a method probe nested in the callback's dispatches", execute_in_fork: true do
           expect_any_instance_of(TracePoint).to receive(:enable).with(no_args).and_call_original
           stub_active_trace(123)
 
           capturing_line_probe = Datadog::DI::Probe.new(file: "hook_line.rb", line_no: 3,
             id: "p-line", type: :log, capture_snapshot: true, rate_limit: 5000)
-          hook_line(capturing_line_probe) do |payload|
-            observed_calls << payload
-          end
 
           # TraceBudgetLedger#fetch calls WeakRef#weakref_alive? on a second
           # capturing hit in the same trace. Probe that method so the nested
@@ -3031,11 +3030,15 @@ RSpec.describe Datadog::DI::Instrumenter do
             method_name: "weakref_alive?", id: "p-weakref", type: :log,
             capture_snapshot: true, rate_limit: 5000)
           weakref_probe_calls = []
-          hook_method(weakref_probe) do |payload|
-            weakref_probe_calls << payload
-          end
 
           begin
+            hook_line(capturing_line_probe) do |payload|
+              observed_calls << payload
+            end
+            hook_method(weakref_probe) do |payload|
+              weakref_probe_calls << payload
+            end
+
             HookLineTestClass.new.test_method
             HookLineTestClass.new.test_method
             expect(weakref_probe_calls).to be_empty
