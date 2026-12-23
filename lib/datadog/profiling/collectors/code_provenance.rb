@@ -28,6 +28,7 @@ module Datadog
           )
           @libraries_by_name = {standard_library.name => standard_library}
           @executable_paths = [Gem.bindir, bundler_bin_path].uniq.compact.freeze
+          @json_cache = nil
         end
 
         # @rbs loaded_specs: ::Array[::Gem::BasicSpecification]
@@ -40,12 +41,13 @@ module Datadog
 
         #: () -> ::String
         def generate_json
-          JSON.generate(v1: libraries_by_name.values)
+          @json_cache ||= JSON.generate(v1: libraries_by_name.values).freeze
         end
 
         private
 
         attr_reader :libraries_by_name #: ::Hash[::String, Library]
+        attr_reader :json_cache #: ::String?
         attr_reader :executable_paths #: ::Array[::String]
 
         #: (::Array[::Gem::BasicSpecification]) -> void
@@ -67,6 +69,9 @@ module Datadog
               path: spec.gem_dir,
               extra_paths: extra_paths,
             )
+
+            # We found a new library, let's bust the cache
+            @json_cache = nil
           end
         end
 

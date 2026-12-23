@@ -171,6 +171,24 @@ RSpec.describe Datadog::Profiling::Collectors::CodeProvenance do
     it "returns self" do
       expect(code_provenance.refresh).to be code_provenance
     end
+
+    it "reuses the serialized libraries when all gems are already recorded" do
+      specs = [Gem.loaded_specs.fetch("datadog")]
+      cached_json = code_provenance.refresh(loaded_specs: specs).generate_json
+
+      expect(code_provenance.refresh(loaded_specs: specs).generate_json).to be(cached_json)
+    end
+
+    it "serializes and caches the updated libraries when a new gem is activated" do
+      datadog = Gem.loaded_specs.fetch("datadog")
+      rspec = Gem.loaded_specs.fetch("rspec")
+      code_provenance.refresh(loaded_specs: [datadog]).generate_json
+
+      cached_json = code_provenance.refresh(loaded_specs: [datadog, rspec]).generate_json
+
+      expect(JSON.parse(cached_json).fetch("v1")).to include(hash_including("name" => "rspec"))
+      expect(code_provenance.generate_json).to be(cached_json)
+    end
   end
 
   describe "#generate_json" do
@@ -228,6 +246,10 @@ RSpec.describe Datadog::Profiling::Collectors::CodeProvenance do
             "additionalProperties": true
         }
       ).freeze
+    end
+
+    it "returns a frozen string" do
+      expect(code_provenance.generate_json).to be_frozen
     end
 
     it "renders the list of libraries as json" do
