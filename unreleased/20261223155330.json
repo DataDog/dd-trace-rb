@@ -1,0 +1,6 @@
+{
+  "type": "Fixed",
+  "product": "Profiling",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6872",
+  "message": "Fix a rare crash when starting the profiler after GC compaction."
+}
