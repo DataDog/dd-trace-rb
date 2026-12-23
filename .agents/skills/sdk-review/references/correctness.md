@@ -8,15 +8,10 @@ Bugs, races, unhandled edge cases, and tests that pass when they shouldn't.
 
 ## 1. Concurrency and fork safety
 
-### COR-1.1: Initialize state before registering a fork or event callback that reads it
-- Flag: a reordering (often made to satisfy Steep) that registers `after_fork!` or an event subscription before the state its callback reads is set.
-- ❌ `register_after_fork { @parent_id = @id }; @id ||= SecureRandom.uuid`
-- ✅ `@id ||= SecureRandom.uuid; register_after_fork { @parent_id = @id }`
-
-### COR-1.2: Block instrumentation reentrancy in every direction
+### COR-1.1: Block instrumentation reentrancy in every direction
 - Flag: a guard that stops one probe or hook kind firing inside another but not the reverse, or code that holds an instrumentation mutex while calling methods that can themselves be instrumented (for example, `WeakRef#weakref_alive?` under the DI sampler lock).
 
-### COR-1.3: Capture values that must belong together as one pair, including `nil`
+### COR-1.2: Capture values that must belong together as one pair, including `nil`
 - Flag: a trace ID and span ID (or a similar pair) read at different times or from different sources, or one `nil` used for both "captured nothing" and "did not capture".
 - ✅ capture `[trace, span]` together at admission, and store an explicit "not captured" state.
 
