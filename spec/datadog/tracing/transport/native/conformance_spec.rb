@@ -192,7 +192,12 @@ RSpec.describe "Native transport wire-level conformance" do
         (attrs[:metastruct] || {}).each { |k, v| span.set_metastruct_tag(k, v) }
       end
     end
-    Datadog::Tracing::TraceSegment.new(spans, id: trace_id, root_span_id: spans.first.id)
+    Datadog::Tracing::TraceSegment.new(
+      spans,
+      id: trace_id,
+      root_span_id: spans.first.id,
+      apm_tracing_enabled: apm_tracing_enabled,
+    )
   end
 
   def send_and_decode(traces)
