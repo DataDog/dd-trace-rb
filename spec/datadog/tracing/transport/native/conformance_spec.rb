@@ -567,4 +567,33 @@ RSpec.describe "Native transport wire-level conformance" do
       expect(names).to eq(["trace1.op", "trace2.op"])
     end
   end
+
+  describe "APM tracing marker" do
+    let(:trace) do
+      make_trace([
+        {name: "parent.op", id: 100, parent_id: 0},
+        {name: "child.op", id: 200, parent_id: 100},
+      ])
+    end
+
+    context "with APM tracing enabled" do
+      let(:apm_tracing_enabled) { true }
+
+      it "sends every span without the _dd.apm.enabled metric" do
+        metrics = send_and_decode([trace]).first.map { |span| span.fetch("metrics", {}) }
+
+        expect(metrics).not_to include(have_key("_dd.apm.enabled"))
+      end
+    end
+
+    context "with APM tracing disabled" do
+      let(:apm_tracing_enabled) { false }
+
+      it "sends every span with the _dd.apm.enabled metric set to 0" do
+        metrics = send_and_decode([trace]).first.map { |span| span.fetch("metrics") }
+
+        expect(metrics.map { |span_metrics| span_metrics["_dd.apm.enabled"] }).to eq([0, 0])
+      end
+    end
+  end
 end
