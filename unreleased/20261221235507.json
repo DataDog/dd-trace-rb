@@ -1,0 +1,6 @@
+{
+  "type": "Fixed",
+  "product": "Tracing",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6858",
+  "message": "Fix partially flushed child spans being marked as service entry spans when using the native trace exporter, which inflated indexed spans and trace metrics."
+}
