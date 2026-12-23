@@ -241,7 +241,8 @@ static VALUE native_sample_ensure(VALUE args) {
 
 // The method name on its own, without any class/module name
 static inline ddog_CharSlice unqualified_name(const rb_callable_method_entry_t *cme, const rb_iseq_t *iseq) {
-  VALUE name = ddtrace_location_base_label(cme, iseq);
+  // Pass in allow_allocation: false since we never want to allow allocations during sampling.
+  VALUE name = ddtrace_location_base_label(cme, iseq, false);
   return (name == Qfalse) ? DDOG_CHARSLICE_C("") : char_slice_from_ruby_string(name);
 }
 
@@ -448,7 +449,8 @@ void sample_thread(
     if (name_is_cached) {
       frame_name = (ddog_CharSlice) {.ptr = cached_name, .len = frame.cached_name_len};
     } else if (show_classes) {
-      ssize_t written = ddtrace_location_label(cme, iseq, qualified_name_buf, qualified_name_buf_size);
+      // Pass in allow_allocation: false since we never want to allow allocations during sampling.
+      ssize_t written = ddtrace_location_label(cme, iseq, qualified_name_buf, qualified_name_buf_size, false);
       if (written > 0) {
         frame_name = (ddog_CharSlice) {.ptr = qualified_name_buf, .len = written};
         scratch_name = qualified_name_buf;
