@@ -3,6 +3,7 @@
 require_relative "../core/semaphore"
 require_relative "fatal_exceptions"
 require_relative "guardrails_telemetry"
+require_relative "reentrancy_guard"
 require_relative "snapshot_event"
 
 module Datadog
@@ -25,6 +26,13 @@ module Datadog
     #
     # Wake-up events are used (via ConditionVariable) to keep the thread
     # asleep if there is no work to be done.
+    #
+    # Queueing an event and scheduling a send run inside the DI re-entrancy
+    # guard. Scheduling a send reads DI configuration and writes debug and
+    # trace logs, which can call stdlib methods (e.g. Set#include? via the
+    # configuration layer's supported-configuration lookup). If a customer
+    # has a method probe on such a method, the probe callback would re-enter
+    # the worker and deadlock on @lock (recursive locking).
     #
     # @api private
     class ProbeNotifierWorker
@@ -106,7 +114,7 @@ module Datadog
           # that the sends call (e.g. Hash#each in the metric submission)
           # reach the original method. A probe hit here would queue a point
           # or a snapshot whose send calls the method again.
-          with_reentrancy_guard do
+          DI.with_reentrancy_guard do
             loop do
               stopping = @stop_requested
 
@@ -236,7 +244,7 @@ module Datadog
       def schedule_metric_flush
         return unless metric_emitter
 
-        with_reentrancy_guard { wake_for_send }
+        DI.with_reentrancy_guard { wake_for_send }
         nil
       end
 
@@ -245,30 +253,6 @@ module Datadog
       attr_reader :wake
       attr_reader :thread
       attr_reader :agent_settings
-
-      # Runs the block with the DI re-entrancy guard held.
-      #
-      # Scheduling a send reads DI configuration and writes debug and trace
-      # logs, which can call stdlib methods (e.g. Set#include? via the
-      # configuration layer's supported-configuration lookup). If a customer
-      # has a method probe on such a method, firing it here would re-enter
-      # the worker through a probe callback and deadlock on @lock (recursive
-      # locking). Holding the guard lets those DI-internal calls reach the
-      # original method without firing the probe. The prior state is
-      # restored afterwards, so a caller that already holds the guard (e.g.
-      # run_method_probe post-processing calling add_snapshot) is not
-      # cleared early.
-      #
-      # @return [Object] the block's value
-      def with_reentrancy_guard
-        was_in_probe = Datadog::DI.in_probe?
-        Datadog::DI.enter_probe unless was_in_probe
-        begin
-          yield
-        ensure
-          Datadog::DI.leave_probe unless was_in_probe
-        end
-      end
 
       # Wakes the worker thread at once when the minimum send interval has
       # elapsed since the last send, and starts the thread again when the
@@ -392,7 +376,7 @@ module Datadog
           # so the attr_reader, private method, and instance variable reads
           # below wrongly report NoMethod and FallbackAny diagnostics; each
           # occurrence is marked.
-          with_reentrancy_guard do # steep:ignore NoMethod
+          DI.with_reentrancy_guard do
             @lock.synchronize do # steep:ignore FallbackAny
               queue = send("#{event_type}_queue") # steep:ignore NoMethod
               guardrails_event_type = if event_type == :snapshot
