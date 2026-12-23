@@ -15,7 +15,13 @@ RSpec.shared_examples "transport provenance on the wire" do |identity|
   let(:root_span_id) { root.id }
   let(:spans) { [child, root, entry] }
   let(:trace) do
-    Datadog::Tracing::TraceSegment.new(spans, id: 123, root_span_id: root_span_id, sampling_priority: 2)
+    Datadog::Tracing::TraceSegment.new(
+      spans,
+      id: 123,
+      root_span_id: root_span_id,
+      sampling_priority: 2,
+      apm_tracing_enabled: Datadog.configuration.apm.tracing.enabled,
+    )
   end
 
   before do
@@ -84,7 +90,12 @@ RSpec.shared_examples "transport provenance on the wire" do |identity|
 
   it "labels the roots of each trace in a batch" do
     other_root = Datadog::Tracing::Span.new("other", id: 200, trace_id: 456, service: "app")
-    other = Datadog::Tracing::TraceSegment.new([other_root], id: 456, root_span_id: 200)
+    other = Datadog::Tracing::TraceSegment.new(
+      [other_root],
+      id: 456,
+      root_span_id: 200,
+      apm_tracing_enabled: Datadog.configuration.apm.tracing.enabled,
+    )
 
     decoded = send_and_decode([trace, other])
 
