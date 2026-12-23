@@ -143,4 +143,17 @@ RSpec.describe Datadog::AppSec::Monitor::Gateway::Watcher do
       end
     end
   end
+
+  describe ".watch_user_activity_events" do
+    before do
+      allow(Datadog::AppSec::Metrics::Telemetry).to receive(:report_user_auth)
+      described_class.watch_user_activity_events(gateway)
+    end
+
+    it "does not report user auth telemetry for SDK events" do
+      gateway.push("identity.login_success", {framework: "sdk", user_login: nil})
+
+      expect(Datadog::AppSec::Metrics::Telemetry).not_to have_received(:report_user_auth)
+    end
+  end
 end

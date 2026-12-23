@@ -393,6 +393,27 @@ RSpec.describe "Devise auto login and signup events tracking" do
     end
   end
 
+  context "when user fails to log in and the login cannot be extracted" do
+    before do
+      Datadog::AppSec::Monitor::Gateway::Watcher.watch_user_activity_events(gateway)
+
+      allow(Datadog::AppSec.telemetry).to receive(:inc)
+      allow_any_instance_of(Datadog::AppSec::Contrib::Devise::DataExtractor).to receive(:extract_login).and_return(nil)
+    end
+
+    it "reports the missing user login and ID" do
+      post("/users/sign_in", {user: {email: "john.doe@example.com", password: "123456"}})
+
+      expect(response).to be_unprocessable
+      expect(Datadog::AppSec.telemetry).to have_received(:inc).with(
+        "appsec", "instrum.user_auth.missing_user_login", 1, tags: {framework: "devise", event_type: "login_failure"},
+      )
+      expect(Datadog::AppSec.telemetry).to have_received(:inc).with(
+        "appsec", "instrum.user_auth.missing_user_id", 1, tags: {framework: "devise", event_type: "login_failure"},
+      )
+    end
+  end
+
   context "when user unsuccessfully logging because it is not permitted by custom logic" do
     before do
       User.create!(username: "JohnDoe", email: "john.doe@example.com", password: "123456", is_admin: false)
