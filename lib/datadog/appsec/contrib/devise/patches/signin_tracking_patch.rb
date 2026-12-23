@@ -89,7 +89,9 @@ module Datadog
                 context.span[Ext::TAG_LOGIN_FAILURE_USR_EXISTS] ||= "false"
               end
 
-              Instrumentation.gateway.push("identity.login_failure", {framework: "devise"})
+              Instrumentation.gateway.push(
+                "identity.login_failure", {framework: "devise", user_id: id, user_login: login},
+              )
             end
           end
         end

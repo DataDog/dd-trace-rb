@@ -56,6 +56,14 @@ RSpec.describe Datadog::AppSec::Monitor::Gateway::Watcher do
       )
     end
 
+    it "does not evaluate the user ID on login failure" do
+      gateway.push("identity.login_failure", {framework: "devise", user_id: "42", user_login: "alice"})
+
+      expect(context).to have_received(:run_waf).once.with(
+        {"usr.login" => "alice", "server.business_logic.users.login.failure" => "invalid"}, anything,
+      )
+    end
+
     it "evaluates user data and the business logic address in a single WAF call on signup" do
       gateway.push("identity.signup", {framework: "devise", user_id: "42", user_login: "alice"})
 

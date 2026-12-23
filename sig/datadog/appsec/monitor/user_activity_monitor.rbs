@@ -1,0 +1,13 @@
+module Datadog
+  module AppSec
+    module Monitor
+      module UserActivityMonitor
+        def self.report_telemetry_for_login_success: (framework: String, login: String?, id: String?) -> void
+
+        def self.report_telemetry_for_login_failure: (framework: String, login: String?, id: String?) -> void
+
+        def self.report_telemetry_for_signup: (framework: String, login: String?, id: String?) -> void
+      end
+    end
+  end
+end

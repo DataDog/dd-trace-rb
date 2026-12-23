@@ -3,6 +3,7 @@
 require_relative "../../event"
 require_relative "../../security_event"
 require_relative "../../instrumentation/gateway"
+require_relative "../user_activity_monitor"
 
 module Datadog
   module AppSec
@@ -29,8 +30,41 @@ module Datadog
             def watch
               gateway = Instrumentation.gateway
 
+              watch_user_activity_events(gateway)
               watch_identity_events(gateway)
               watch_sdk_custom_event(gateway)
+            end
+
+            def watch_user_activity_events(gateway = Instrumentation.gateway)
+              gateway.watch("identity.login_success") do |stack, event|
+                unless event[:framework] == "sdk"
+                  UserActivityMonitor.report_telemetry_for_login_success(
+                    framework: event[:framework], login: event[:user_login], id: event[:user_id],
+                  )
+                end
+
+                stack.call(event)
+              end
+
+              gateway.watch("identity.login_failure") do |stack, event|
+                unless event[:framework] == "sdk"
+                  UserActivityMonitor.report_telemetry_for_login_failure(
+                    framework: event[:framework], login: event[:user_login], id: event[:user_id],
+                  )
+                end
+
+                stack.call(event)
+              end
+
+              gateway.watch("identity.signup") do |stack, event|
+                unless event[:framework] == "sdk"
+                  UserActivityMonitor.report_telemetry_for_signup(
+                    framework: event[:framework], login: event[:user_login], id: event[:user_id],
+                  )
+                end
+
+                stack.call(event)
+              end
             end
 
             def watch_sdk_custom_event(gateway = Instrumentation.gateway)
@@ -51,7 +85,8 @@ module Datadog
                   context.state[:has_identity_event] = true
 
                   evaluation_data = {}
-                  evaluation_data["usr.id"] = event[:user_id] if event[:user_id]
+                  # NOTE: The user was not authenticated, so we don't want to pass the ID to WAF
+                  evaluation_data["usr.id"] = event[:user_id] if event[:user_id] && event_name != "identity.login_failure"
                   evaluation_data["usr.login"] = event[:user_login] if event[:user_login]
                   evaluation_data["usr.session_id"] = event[:session_id] if event[:session_id]
 
