@@ -83,8 +83,9 @@ versions and activation conditions can differ across products.
 
 Whether authoring a manifest by hand or with a coding agent:
 
-1. **Fetch the public schema** (`manifest.schema.json`) to check the current
-   `category` and `systems` enums, applicability rules, and definitions.
+1. **Fetch the public schema** ([`manifest.schema.json`][schema-raw]) to check
+   the current `category` and `systems` enums, applicability rules, and
+   definitions.
 2. **Inspect the integration source** in this repository:
    - Check `register_as` declarations across product `contrib/` directories for
      `name` and file placement.
@@ -102,8 +103,8 @@ Whether authoring a manifest by hand or with a coding agent:
    earlier path until you reach the commit that added working instrumentation.
 4. **Validate against the public v1 JSON Schema (Draft-07)** using a validator
    already available in your environment or editor (for example, associating
-   `*.manifest.yaml` with the raw schema URL in your editor's YAML or JSON Schema
-   settings), or check the parsed YAML directly against the schema's required
+   `*.manifest.yaml` with the [raw schema URL][schema-raw] in your editor's YAML
+   or JSON Schema settings), or check the parsed YAML directly against the schema's required
    fields, regex patterns, `additionalProperties: false`, `other`-exclusivity,
    and `items.enum` lists. Confirm manually that `creation_date` is not in the
    future and that every field matches the current integration source.
@@ -127,5 +128,6 @@ inaccurate date with Git history evidence. When an integration is removed, delet
 its manifest along with the rest of its directory.
 
 [schema]: https://github.com/DataDog/schema/blob/main/integration-manifest/v1/manifest.schema.json
+[schema-raw]: https://raw.githubusercontent.com/DataDog/schema/main/integration-manifest/v1/manifest.schema.json
 [schema-readme]: https://github.com/DataDog/schema/blob/main/integration-manifest/README.md
 [propose-value]: https://github.com/DataDog/schema/blob/main/integration-manifest/README.md#proposing-a-value
