@@ -8,8 +8,9 @@ Bugs, races, unhandled edge cases, and tests that pass when they shouldn't.
 
 ## 1. Concurrency and fork safety
 
-### COR-1.1: Block instrumentation reentrancy in every direction
-- Flag: a guard that stops one probe or hook kind firing inside another but not the reverse, or code that holds an instrumentation mutex while calling methods that can themselves be instrumented (for example, `WeakRef#weakref_alive?` under the DI sampler lock).
+### COR-1.1: Guard every DI probe entry point against reentrancy
+- Flag: a DI probe callback or wrapper that runs DI code without the reentrancy guard. This covers method probes, line probes, and new probe types. With the guard, the entry point returns early when `DI.in_probe?` is true, then calls `DI.enter_probe` before DI code runs. Without it, a call that DI makes itself can fire a nested probe, for example `WeakRef#weakref_alive?` under the sampler lock.
+- Not when: the guard is released only around the customer's own method (`yield`), so probes in customer code still fire.
 
 ### COR-1.2: Capture values that must belong together as one pair, including `nil`
 - Flag: a trace ID and span ID (or a similar pair) read at different times or from different sources, or one `nil` used for both "captured nothing" and "did not capture".
