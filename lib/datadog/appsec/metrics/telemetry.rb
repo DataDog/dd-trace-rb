@@ -61,12 +61,12 @@ module Datadog
         end
 
         def self.report_user_auth(event_type, framework:, login:, id:)
-          return if login
+          return unless login.to_s.empty?
 
           tags = {framework: framework, event_type: event_type}
 
           AppSec.telemetry.inc(Ext::TELEMETRY_METRICS_NAMESPACE, "instrum.user_auth.missing_user_login", 1, tags: tags)
-          AppSec.telemetry.inc(Ext::TELEMETRY_METRICS_NAMESPACE, "instrum.user_auth.missing_user_id", 1, tags: tags) unless id
+          AppSec.telemetry.inc(Ext::TELEMETRY_METRICS_NAMESPACE, "instrum.user_auth.missing_user_id", 1, tags: tags) if id.to_s.empty?
         end
       end
     end
