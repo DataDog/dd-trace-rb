@@ -3,7 +3,7 @@
 require_relative "../../event"
 require_relative "../../security_event"
 require_relative "../../instrumentation/gateway"
-require_relative "../user_activity_monitor"
+require_relative "../../metrics/telemetry"
 
 module Datadog
   module AppSec
@@ -39,8 +39,8 @@ module Datadog
               gateway.watch("identity.login_success") do |stack, event|
                 next stack.call(event) if event[:framework] == "sdk"
 
-                UserActivityMonitor.report_telemetry_for_login_success(
-                  framework: event[:framework], login: event[:user_login], id: event[:user_id],
+                Metrics::Telemetry.report_user_auth(
+                  "login_success", framework: event[:framework], login: event[:user_login], id: event[:user_id],
                 )
 
                 stack.call(event)
@@ -49,8 +49,8 @@ module Datadog
               gateway.watch("identity.login_failure") do |stack, event|
                 next stack.call(event) if event[:framework] == "sdk"
 
-                UserActivityMonitor.report_telemetry_for_login_failure(
-                  framework: event[:framework], login: event[:user_login], id: event[:user_id],
+                Metrics::Telemetry.report_user_auth(
+                  "login_failure", framework: event[:framework], login: event[:user_login], id: event[:user_id],
                 )
 
                 stack.call(event)
@@ -59,8 +59,8 @@ module Datadog
               gateway.watch("identity.signup") do |stack, event|
                 next stack.call(event) if event[:framework] == "sdk"
 
-                UserActivityMonitor.report_telemetry_for_signup(
-                  framework: event[:framework], login: event[:user_login], id: event[:user_id],
+                Metrics::Telemetry.report_user_auth(
+                  "signup", framework: event[:framework], login: event[:user_login], id: event[:user_id],
                 )
 
                 stack.call(event)

@@ -3,7 +3,7 @@
 module Datadog
   module AppSec
     module Metrics
-      # A class responsible for reporting WAF and RASP telemetry metrics.
+      # A class responsible for reporting WAF, RASP and user auth telemetry metrics.
       module Telemetry
         ACTION_BLOCK = "block_request"
         ACTION_REDIRECT = "redirect_request"
@@ -58,6 +58,15 @@ module Datadog
           tags[:rule_variant] = phase if phase
 
           AppSec.telemetry.inc(Ext::TELEMETRY_METRICS_NAMESPACE, "rasp.error", 1, tags: tags)
+        end
+
+        def self.report_user_auth(event_type, framework:, login:, id:)
+          return if login
+
+          tags = {framework: framework, event_type: event_type}
+
+          AppSec.telemetry.inc(Ext::TELEMETRY_METRICS_NAMESPACE, "instrum.user_auth.missing_user_login", 1, tags: tags)
+          AppSec.telemetry.inc(Ext::TELEMETRY_METRICS_NAMESPACE, "instrum.user_auth.missing_user_id", 1, tags: tags) unless id
         end
       end
     end
