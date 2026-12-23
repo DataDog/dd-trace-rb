@@ -1,0 +1,7 @@
+{
+  "type": "Fixed",
+  "product": "Core",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6871",
+  "message": "Fix missing container tags and hostname on Amazon EKS on AWS Fargate, where the ECS task ID was reported as the container ID.",
+  "author": "@RamiNoodle733"
+}
