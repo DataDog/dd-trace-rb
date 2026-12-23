@@ -113,7 +113,8 @@ module Datadog
         end
 
         # Prefer a container ID over an inode.
-        # When choosing between container IDs, prefer v2 entries over v1.
+        # When choosing between container IDs, prefer v2 entries over v1,
+        # and any other format over the Fargate 1.4+ one.
         def self.entry
           return @entry if defined?(@entry)
 
@@ -128,6 +129,7 @@ module Datadog
           entries = Cgroup.entries.partition { |d| d.hierarchy == "0" }.flatten(1)
           # The marker distinguishes a v2 mount from the tmpfs root used in hybrid layouts.
           unified_v2 = File.exist?("/sys/fs/cgroup/cgroup.controllers")
+          fargate_entry = nil #: Entry?
           inode_entry = nil #: Entry?
           entries.each do |entry_obj|
             path = entry_obj.path
@@ -149,9 +151,10 @@ module Datadog
                 if parts.length > 2
                   task_uid = parts[-2][POD_REGEX, :pod] || parts[1][POD_REGEX, :pod]
                 end
-              else
-                # Fall back to Fargate regex
-                container_id = parts[-1][FARGATE_14_CONTAINER_REGEX, :container]
+              elsif (fargate_id = parts[-1][FARGATE_14_CONTAINER_REGEX, :container])
+                # Fall back to Fargate regex. On EKS Fargate the v2 path ends in the ECS task ID,
+                # which also matches, so keep looking for a container ID in the other entries.
+                fargate_entry ||= Entry.new(platform, nil, fargate_id)
               end
             end
 
@@ -166,7 +169,7 @@ module Datadog
             end
           end
 
-          @entry = inode_entry || Entry.new
+          @entry = fargate_entry || inode_entry || Entry.new
         rescue => e
           Datadog.logger.debug(
             "Error while reading container entry. Cause: #{e.class}: #{e.message} Location: #{Array(e.backtrace).first}",
