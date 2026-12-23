@@ -12,10 +12,6 @@ Bugs, races, unhandled edge cases, and tests that pass when they shouldn't.
 - Flag: a DI probe callback or wrapper that runs DI code without the reentrancy guard. This covers method probes, line probes, and new probe types. With the guard, the entry point returns early when `DI.in_probe?` is true, then calls `DI.enter_probe` before DI code runs. Without it, a call that DI makes itself can fire a nested probe, for example `WeakRef#weakref_alive?` under the sampler lock.
 - Not when: the guard is released only around the customer's own method (`yield`), so probes in customer code still fire.
 
-### COR-1.2: Capture values that must belong together as one pair, including `nil`
-- Flag: a trace ID and span ID (or a similar pair) read at different times or from different sources, or one `nil` used for both "captured nothing" and "did not capture".
-- ✅ capture `[trace, span]` together at admission, and store an explicit "not captured" state.
-
 ## 2. Lifecycle and configuration
 
 ### COR-2.1: Rescue and log around each product's lifecycle hook in `Components`
