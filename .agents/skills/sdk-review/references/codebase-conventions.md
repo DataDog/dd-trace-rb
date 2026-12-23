@@ -30,8 +30,9 @@ The [write-rbs skill](../../write-rbs/SKILL.md) also applies.
 - ❌ `writer = double("Writer")`
 - ✅ `writer = instance_double(Datadog::OpenFeature::FlagEvaluation::Writer)`
 
-### CONV-3.3: Enable the `*-latest` `Matrixfile` entry when adding support for a new library major version
-- Flag: a PR adding support for a new major version while the matching `*-latest` entry stays disabled.
+### CONV-3.3: Turn the `*-latest` `Matrixfile` entry back on when adding support for a new major version
+- Flag: a PR adds support for a new major version of an integration. Its `*-latest` entry in `Matrixfile` stays `❌`. That entry has no version limit, and automation keeps it on the newest release. While it is `❌`, CI does not test the new major.
+- Not when: the `❌` is on a Ruby version that the new major does not support.
 
 ### CONV-3.4: Regenerate gemfile lockfiles when bumping dependency versions
 - Flag: a dependency version bump with no matching `gemfiles/*.lock` updates; regenerate them with `bundle exec rake dependency:all`.
