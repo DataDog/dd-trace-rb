@@ -462,6 +462,9 @@ required procedure.
 
 Integrations are extensions to the trace library that add support for external dependencies (gems); they typically add auto-instrumentation to popular gems and frameworks. You will find many of our integrations in the `contrib` folder.
 
+For integration catalog metadata, see [Integration manifests](./IntegrationManifests.md)
+for the manifest format, authoring and validation instructions, and maintenance guidance.
+
 Some general guidelines for adding new integrations:
 
  - An integration can either be added directly to `dd-trace-rb`, or developed as its own gem that depends on `datadog`.
