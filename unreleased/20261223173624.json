@@ -1,0 +1,6 @@
+{
+  "type": "Fixed",
+  "product": "Profiling",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6873",
+  "message": "Fix a rare crash during garbage collection when Rust backtraces are enabled."
+}
