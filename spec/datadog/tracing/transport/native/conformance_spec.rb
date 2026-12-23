@@ -185,7 +185,8 @@ RSpec.describe "Native transport wire-level conformance" do
       expect(request.fetch(:headers).fetch("datadog-client-computed-top-level")).to eq("true")
       spans = MessagePack.unpack(request.fetch(:body)).fetch(0)
       expect(spans[0]["metrics"]).to include("_dd.top_level" => 1.0)
-      expect(spans[1]["metrics"] || {}).not_to have_key("_dd.top_level")
+      expect(spans[1]).to include("name" => "partially.flushed.child", "span_id" => 2, "parent_id" => 98)
+      expect(spans[1].fetch("metrics")).not_to have_key("_dd.top_level")
     end
   end
 
