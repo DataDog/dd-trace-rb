@@ -23,7 +23,7 @@ RSpec.describe Datadog::Profiling::Collectors::CodeProvenance do
   describe "#refresh" do
     subject(:refresh) { code_provenance.refresh }
 
-    it "records libraries that are currently loaded" do
+    it "records the standard library and activated gems" do
       refresh
 
       expect(generate_result).to include(
@@ -96,9 +96,8 @@ RSpec.describe Datadog::Profiling::Collectors::CodeProvenance do
       expect(current_file_directory).to start_with(datadog_gem_root_directory)
     end
 
-    it "skips libraries not present in the loaded files" do
+    it "reports both activated gems regardless of which files have been required" do
       code_provenance.refresh(
-        loaded_files: ["/is_loaded/is_loaded.rb"],
         loaded_specs: [
           instance_double(
             Gem::Specification,
@@ -119,12 +118,10 @@ RSpec.describe Datadog::Profiling::Collectors::CodeProvenance do
         ],
       )
 
-      expect(generate_result).to have(1).item
-      expect(generate_result.first).to match(
-        kind: "library",
-        name: "is_loaded",
-        version: "is_loaded_version",
-        paths: contain_exactly("/is_loaded/"),
+      expect(generate_result).to contain_exactly(
+        hash_including(name: "stdlib", kind: "standard library"),
+        hash_including(name: "not_loaded", kind: "library"),
+        hash_including(name: "is_loaded", kind: "library"),
       )
     end
 
@@ -175,36 +172,22 @@ RSpec.describe Datadog::Profiling::Collectors::CodeProvenance do
       expect(code_provenance.refresh).to be code_provenance
     end
 
-    context "when a gem's path is inside another gem's path" do
-      # I'm not entirely sure if this can happen in end-user apps, but can happen in CI if bundler is configured to
-      # install dependencies into a subfolder of datadog. In particular GitHub Actions does this.
+    it "reuses the serialized libraries when all gems are already recorded" do
+      specs = [Gem.loaded_specs.fetch("datadog")]
+      cached_json = code_provenance.refresh(loaded_specs: specs).generate_json
 
-      it "matches the loaded file to the longest matching path" do
-        code_provenance.refresh(
-          loaded_files: ["/dd-trace-rb/vendor/bundle/ruby/2.7.0/gems/byebug-11.1.3/lib/byebug.rb"],
-          loaded_specs: [
-            instance_double(
-              Gem::Specification,
-              name: "datadog",
-              version: "1.2.3",
-              gem_dir: "/dd-trace-rb",
-              extensions: [],
-              executables: [],
-            ),
-            instance_double(
-              Gem::Specification,
-              name: "byebug",
-              version: "4.5.6",
-              gem_dir: "/dd-trace-rb/vendor/bundle/ruby/2.7.0/gems/byebug-11.1.3",
-              extensions: [],
-              executables: [],
-            ),
-          ],
-        )
+      expect(code_provenance.refresh(loaded_specs: specs).generate_json).to be(cached_json)
+    end
 
-        expect(generate_result).to have(1).item
-        expect(generate_result.first).to match(hash_including(name: "byebug"))
-      end
+    it "serializes and caches the updated libraries when a new gem is activated" do
+      datadog = Gem.loaded_specs.fetch("datadog")
+      rspec = Gem.loaded_specs.fetch("rspec")
+      code_provenance.refresh(loaded_specs: [datadog]).generate_json
+
+      cached_json = code_provenance.refresh(loaded_specs: [datadog, rspec]).generate_json
+
+      expect(JSON.parse(cached_json).fetch("v1")).to include(hash_including("name" => "rspec"))
+      expect(code_provenance.generate_json).to be(cached_json)
     end
   end
 
@@ -265,7 +248,11 @@ RSpec.describe Datadog::Profiling::Collectors::CodeProvenance do
       ).freeze
     end
 
-    it "renders the list of loaded libraries as json" do
+    it "returns a frozen string" do
+      expect(code_provenance.generate_json).to be_frozen
+    end
+
+    it "renders the list of libraries as json" do
       expect(generate_result).to include(
         {
           name: "stdlib",
@@ -288,7 +275,7 @@ RSpec.describe Datadog::Profiling::Collectors::CodeProvenance do
       )
     end
 
-    it "renders the list of loaded libraries using the expected schema" do
+    it "renders the list of libraries using the expected schema" do
       JSON::Validator.validate!(code_provenance_schema, code_provenance.generate_json)
     end
 

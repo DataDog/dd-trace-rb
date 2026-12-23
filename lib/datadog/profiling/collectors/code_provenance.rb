@@ -1,18 +1,16 @@
 # frozen_string_literal: true
 
-require "set"
 require "json"
 
 module Datadog
   module Profiling
     module Collectors
-      # Collects library metadata for loaded files ($LOADED_FEATURES) in the Ruby VM.
-      # The output of this class is a list of libraries which have been require'd (in particular, this is
-      # not a list of ALL installed libraries).
-      #
+      # This class acts as both a collector and a recorder, gathering and serializing library metadata.
       # This metadata powers grouping and categorization of stack trace data.
       #
-      # This class acts both as a collector (collecting data) as well as a recorder (records/serializes it)
+      # We report paths for Ruby's standard library and every activated gem so the profiler can
+      # identify which library a frame belongs to. Bundler can activate a gem without requiring
+      # any of its files, so a gem's presence here doesn't imply the application used it.
       class CodeProvenance
         # @rbs standard_library_path: ::String
         # @rbs ruby_native_filename: ::String?
@@ -21,72 +19,39 @@ module Datadog
           standard_library_path: RbConfig::CONFIG.fetch("rubylibdir"),
           ruby_native_filename: Datadog::Profiling::Collectors::Stack._native_ruby_native_filename
         )
-          @libraries_by_name = {}
-          @libraries_by_path = {}
-          @seen_files = Set.new
-          @seen_libraries = Set.new
-          @executable_paths = [Gem.bindir, bundler_bin_path].uniq.compact.freeze
-
-          record_library(
-            Library.new(
-              kind: "standard library",
-              name: "stdlib",
-              version: RUBY_VERSION,
-              path: standard_library_path,
-              extra_paths: [ruby_native_filename],
-            ),
+          standard_library = Library.new(
+            kind: "standard library",
+            name: "stdlib",
+            version: RUBY_VERSION,
+            path: standard_library_path,
+            extra_paths: [ruby_native_filename],
           )
+          @libraries_by_name = {standard_library.name => standard_library}
+          @executable_paths = [Gem.bindir, bundler_bin_path].uniq.compact.freeze
+          @json_cache = nil
         end
 
-        # @rbs loaded_files: ::Array[::String]
         # @rbs loaded_specs: ::Array[::Gem::BasicSpecification]
         # @rbs return: self
-        def refresh(loaded_files: $LOADED_FEATURES, loaded_specs: Gem.loaded_specs.values)
+        def refresh(loaded_specs: Gem.loaded_specs.values)
           record_loaded_specs(loaded_specs)
-          record_loaded_files(loaded_files)
 
           self
         end
 
         #: () -> ::String
         def generate_json
-          JSON.generate(v1: seen_libraries.to_a)
+          @json_cache ||= JSON.generate(v1: libraries_by_name.values).freeze
         end
 
         private
 
         attr_reader :libraries_by_name #: ::Hash[::String, Library]
-        attr_reader :libraries_by_path #: ::Hash[::String, Library]
-        attr_reader :seen_files #: ::Set[::String]
-        attr_reader :seen_libraries #: ::Set[Library]
+        attr_reader :json_cache #: ::String?
         attr_reader :executable_paths #: ::Array[::String]
-
-        #: (Library) -> void
-        def record_library(library)
-          libraries_by_name[library.name] = library
-          libraries_by_path[library.path] = library
-        end
-
-        # Ruby hash maps are guaranteed to keep the insertion order of keys. Here, we sort @libraries_by_path so
-        # that the hash can be iterated in reverse order of paths.
-        #
-        # Why we do this: We do this to make sure that if there are libraries with paths that are prefixes of other
-        # libraries, e.g. '/home/foo' and '/home/foo/bar', we match to the longest path first.
-        # When reverse sorting paths as strings, '/home/foo/bar' will come before '/home/foo'.
-        #
-        # This way, when we iterate the @libraries_by_path hash, we know the first hit will also be the longest.
-        #
-        # Alternatively/in the future we could instead use a trie to match paths, but I doubt for the data sizes we're
-        # looking at that a trie is that much faster than using Ruby's built-in native collections.
-        #: () -> void
-        def sort_libraries_by_longest_path_first
-          @libraries_by_path = @libraries_by_path.sort.reverse!.to_h
-        end
 
         #: (::Array[::Gem::BasicSpecification]) -> void
         def record_loaded_specs(loaded_specs)
-          recorded_library = false
-
           loaded_specs.each do |spec|
             next if libraries_by_name.key?(spec.name)
 
@@ -97,32 +62,16 @@ module Datadog
               end
             end
 
-            record_library(
-              Library.new(
-                kind: "library",
-                name: spec.name,
-                version: spec.version,
-                path: spec.gem_dir,
-                extra_paths: extra_paths,
-              ),
+            libraries_by_name[spec.name] = Library.new(
+              kind: "library",
+              name: spec.name,
+              version: spec.version,
+              path: spec.gem_dir,
+              extra_paths: extra_paths,
             )
-            recorded_library = true
-          end
 
-          sort_libraries_by_longest_path_first if recorded_library
-        end
-
-        #: (::Array[::String]) -> void
-        def record_loaded_files(loaded_files)
-          loaded_files.each do |file_path|
-            next if seen_files.include?(file_path)
-
-            seen_files << file_path
-
-            # NOTE: Don't use .find, it allocates a lot more memory (see commit that added this note for details)
-            libraries_by_path.any? do |library_path, library|
-              seen_libraries << library if file_path.start_with?(library_path)
-            end
+            # We found a new library, let's bust the cache
+            @json_cache = nil
           end
         end
 
@@ -187,11 +136,6 @@ module Datadog
           #: (?::JSON::State?) -> ::String
           def to_json(arg = nil)
             {kind: @kind, name: @name, version: @version, paths: @paths}.to_json(arg)
-          end
-
-          #: () -> ::String
-          def path
-            @paths.first
           end
         end
       end
