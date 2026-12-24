@@ -1,11 +1,11 @@
 # frozen_string_literal: true
 
-require_relative '../../../../tracing'
-require_relative '../../../metadata/ext'
-require_relative '../../analytics'
-require_relative '../ext'
-require_relative '../event'
-require_relative '../utils'
+require_relative "../../../../tracing"
+require_relative "../../../metadata/ext"
+require_relative "../../analytics"
+require_relative "../ext"
+require_relative "../event"
+require_relative "../utils"
 
 module Datadog
   module Tracing
@@ -16,21 +16,19 @@ module Datadog
           module Render
             include ViewComponent::Event
 
-            EVENT_NAME = 'render.view_component'
-            DEPRECATED_EVENT_NAME = '!render.view_component'
+            EVENT_NAME = "render.view_component"
+            DEPRECATED_EVENT_NAME = "!render.view_component"
 
-            module_function
-
-            def event_name
+            def self.event_name
               return DEPRECATED_EVENT_NAME if configuration[:use_deprecated_instrumentation_name]
               EVENT_NAME
             end
 
-            def span_name
+            def self.span_name
               Ext::SPAN_RENDER
             end
 
-            def on_start(span, _event, _id, payload)
+            def self.on_start(span, _event, _id, payload)
               span.service = configuration[:service_name] if configuration[:service_name]
               span.type = Tracing::Metadata::Ext::HTTP::TYPE_TEMPLATE
 

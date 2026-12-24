@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-require_relative '../../configuration/settings'
-require_relative '../ext'
+require_relative "../../configuration/settings"
+require_relative "../ext"
 
 module Datadog
   module Tracing
@@ -24,7 +24,7 @@ module Datadog
             option :service_name
             option :component_base_path do |o|
               o.type :string
-              o.default 'components/'
+              o.default "components/"
             end
 
             # ViewComponent 3.x emits `!render.view_component` instead of `render.view_component`

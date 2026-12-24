@@ -6,20 +6,18 @@ module Datadog
       module ViewComponent
         # common utilities for ViewComponent
         module Utils
-          module_function
-
           # in ViewComponent the component identifier includes the component full path
           # and it's better to avoid storing such information. This method
           # returns the relative path from the first `components/` folder or the file name
           # if a `components/` folder is not in the component full path.
-          def normalize_component_identifier(identifier)
+          def self.normalize_component_identifier(identifier)
             return if identifier.nil?
 
             base_path = Datadog.configuration.tracing[:view_component][:component_base_path]
             _, separator, relative_path = identifier.partition(base_path)
 
             if separator.empty?
-              identifier.split('/')[-1]
+              identifier.split("/")[-1]
             else
               relative_path
             end

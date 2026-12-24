@@ -1,12 +1,12 @@
-require 'datadog/tracing/contrib/rails/ext'
-require 'datadog/tracing/contrib/rails/rails_helper'
-require 'datadog/tracing/contrib/view_component/utils'
-require 'datadog/tracing/contrib/view_component/integration'
+require "datadog/tracing/contrib/rails/ext"
+require "datadog/tracing/contrib/rails/rails_helper"
+require "datadog/tracing/contrib/view_component/utils"
+require "datadog/tracing/contrib/view_component/integration"
 
-require 'view_component'
+require "view_component"
 
-RSpec.describe 'ViewComponent integration tests', execute_in_fork: Rails.version.to_i >= 8 do
-  include_context 'Rails test application'
+RSpec.describe "ViewComponent integration tests", execute_in_fork: Rails.version.to_i >= 8 do
+  include_context "Rails test application"
   include ViewComponent::TestHelpers
 
   let(:initialize_block) do
@@ -50,7 +50,7 @@ RSpec.describe 'ViewComponent integration tests', execute_in_fork: Rails.version
   let(:controllers) { [controller] }
 
   let(:controller) do
-    stub_const('TestController', Class.new(ActionController::Base))
+    stub_const("TestController", Class.new(ActionController::Base))
   end
 
   before do
