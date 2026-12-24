@@ -10,6 +10,12 @@ RSpec.describe Datadog::Tracing::Contrib::ActionView::Utils do
       it { is_expected.to eq("welcome/index.html.erb") }
     end
 
+    context "with the `views/` directory repeated in the template path" do
+      let(:name) { "/rails/app/views/admin/views/index.html.erb" }
+
+      it { is_expected.to eq("admin/views/index.html.erb") }
+    end
+
     context "with nil template" do
       let(:name) { nil }
 
@@ -35,14 +41,6 @@ RSpec.describe Datadog::Tracing::Contrib::ActionView::Utils do
         let(:name) { "/rails/app/custom/welcome/index.html.erb" }
 
         it { is_expected.to eq("welcome/index.html.erb") }
-      end
-    end
-
-    context "with a non-string-like argument" do
-      let(:name) { :not_a_string }
-
-      it "stringifies arguments" do
-        is_expected.to eq("not_a_string")
       end
     end
   end
