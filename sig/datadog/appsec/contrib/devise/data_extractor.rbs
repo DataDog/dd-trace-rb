@@ -5,13 +5,13 @@ module Datadog
         class DataExtractor
           PRIORITY_ORDERED_ID_KEYS: Array[Symbol | String]
 
-          PRIORITY_ORDERED_LOGIN_KEYS: Array[Symbol | String]
-
           @mode: String
+
+          @login_key: Symbol
 
           @devise_scopes: Hash[String, Symbol?]
 
-          def initialize: (mode: String) -> void
+          def initialize: (mode: String, login_key: Symbol) -> void
 
           def extract_id: (untyped object) -> String?
 

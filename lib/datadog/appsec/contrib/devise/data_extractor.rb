@@ -10,10 +10,10 @@ module Datadog
         # Supports both regular and anonymized data extraction modes.
         class DataExtractor
           PRIORITY_ORDERED_ID_KEYS = [:id, "id", :uuid, "uuid"].freeze
-          PRIORITY_ORDERED_LOGIN_KEYS = [:email, "email", :username, "username", :login, "login"].freeze
 
-          def initialize(mode:)
+          def initialize(mode:, login_key:)
             @mode = mode
+            @login_key = login_key
             @devise_scopes = {}
           end
 
@@ -22,6 +22,8 @@ module Datadog
 
             if object.respond_to?(:[])
               id = object[PRIORITY_ORDERED_ID_KEYS.find { |key| object[key] }]
+              return if id.to_s.empty?
+
               scope = find_devise_scope(object)
 
               id = "#{scope}:#{id}" if id && scope
@@ -30,6 +32,7 @@ module Datadog
 
             id = object.id if object.respond_to?(:id)
             id ||= object.uuid if object.respond_to?(:uuid)
+            return if id.to_s.empty?
 
             scope = find_devise_scope(object)
             id = "#{scope}:#{id}" if id && scope
@@ -40,14 +43,14 @@ module Datadog
           def extract_login(object)
             return if object.nil?
 
-            if object.respond_to?(:[])
-              login = object[PRIORITY_ORDERED_LOGIN_KEYS.find { |key| object[key] }]
-              return transform(login)
-            end
+            login =
+              if object.respond_to?(@login_key)
+                object.public_send(@login_key)
+              elsif object.respond_to?(:[])
+                object[@login_key] || object[@login_key.to_s]
+              end
 
-            login = object.email if object.respond_to?(:email)
-            login ||= object.username if object.respond_to?(:username)
-            login ||= object.login if object.respond_to?(:login)
+            return if login.to_s.empty?
 
             transform(login)
           end

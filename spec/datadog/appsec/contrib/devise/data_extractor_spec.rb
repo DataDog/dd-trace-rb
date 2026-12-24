@@ -12,7 +12,7 @@ RSpec.describe Datadog::AppSec::Contrib::Devise::DataExtractor do
 
   describe "#extract_id" do
     context "when there is more that single user model" do
-      let(:extractor) { described_class.new(mode: "identification") }
+      let(:extractor) { described_class.new(mode: "identification", login_key: :email) }
       let(:mappings) do
         {
           user: instance_double(Devise::Mapping, name: :user, class_name: "User"),
@@ -59,10 +59,14 @@ RSpec.describe Datadog::AppSec::Contrib::Devise::DataExtractor do
       it "returns nil when hash has class_name but no id" do
         expect(extractor.extract_id(class: double(name: "User"))).to be_nil
       end
+
+      it "returns nil instead of a prefixed id when the id is empty" do
+        expect(extractor.extract_id(double(id: "", class: double(name: "User")))).to be_nil
+      end
     end
 
     context "when mode is set to identification" do
-      let(:extractor) { described_class.new(mode: "identification") }
+      let(:extractor) { described_class.new(mode: "identification", login_key: :email) }
 
       it "returns id from a hash containing id or uuid keys" do
         expect(extractor.extract_id(id: 1)).to eq("1")
@@ -100,7 +104,11 @@ RSpec.describe Datadog::AppSec::Contrib::Devise::DataExtractor do
     end
 
     context "when mode is set to anonymization" do
-      let(:extractor) { described_class.new(mode: "anonymization") }
+      let(:extractor) { described_class.new(mode: "anonymization", login_key: :email) }
+
+      it "returns nil instead of an anonymized id when the id is empty" do
+        expect(extractor.extract_id(id: "")).to be_nil
+      end
 
       it "returns anonymized id from a hash containing id or uuid keys" do
         expect(extractor.extract_id(id: 1)).to match(/anon_[a-z0-9]{32}/)
@@ -118,98 +126,58 @@ RSpec.describe Datadog::AppSec::Contrib::Devise::DataExtractor do
 
   describe "#extract_login" do
     context "when mode is set to identification" do
-      let(:extractor) { described_class.new(mode: "identification") }
+      let(:extractor) { described_class.new(mode: "identification", login_key: :username) }
 
-      it "returns login from a hash containing suitable keys" do
-        expect(extractor.extract_login(email: "ex@mple.com")).to eq("ex@mple.com")
-        expect(extractor.extract_login(login: "example")).to eq("example")
+      it "returns login from a hash under the login key" do
         expect(extractor.extract_login(username: "dotcom")).to eq("dotcom")
-        expect(extractor.extract_login("email" => "ex@mple.com")).to eq("ex@mple.com")
-        expect(extractor.extract_login("login" => "example")).to eq("example")
         expect(extractor.extract_login("username" => "dotcom")).to eq("dotcom")
       end
 
-      it "returns login from hash and gives priority to email over username and username over login" do
-        expect(extractor.extract_login(username: "dotcom", email: "ex@mple.com")).to eq("ex@mple.com")
-        expect(extractor.extract_login(login: "example", email: "ex@mple.com")).to eq("ex@mple.com")
-        expect(extractor.extract_login(login: "example", username: "dotcom", email: "ex@mple.com")).to eq("ex@mple.com")
-        expect(extractor.extract_login(username: "example", login: "ex@mple.com")).to eq("example")
-
-        expect(extractor.extract_login("username" => "dotcom", "email" => "ex@mple.com")).to eq("ex@mple.com")
-        expect(extractor.extract_login("login" => "example", "email" => "ex@mple.com")).to eq("ex@mple.com")
-        expect(extractor.extract_login("login" => "example", "username" => "dotcom", "email" => "ex@mple.com"))
-          .to eq("ex@mple.com")
-        expect(extractor.extract_login("username" => "example", "login" => "ex@mple.com")).to eq("example")
+      it "returns login from a hash and ignores other identifiers" do
+        expect(extractor.extract_login(username: "dotcom", email: "ex@mple.com")).to eq("dotcom")
+        expect(extractor.extract_login(email: "ex@mple.com")).to be_nil
       end
 
-      it "returns login from hash with mixed key types and priorities" do
-        expect(extractor.extract_login("username" => "example", :login => "ex@mple.com")).to eq("example")
-        expect(extractor.extract_login(:login => "example", :username => "dotcom", "email" => "ex@mple.com"))
-          .to eq("ex@mple.com")
+      it "returns login from an object responding to the login key method" do
+        expect(extractor.extract_login(double("User", username: "dotcom", email: "ex@mple.com"))).to eq("dotcom")
       end
 
-      it "returns nil if none of the possible keys are present" do
+      it "returns nil if object does not respond to the login key method" do
+        expect(extractor.extract_login(double("User", email: "ex@mple.com"))).to be_nil
+      end
+
+      it "returns nil when the login is empty" do
+        expect(extractor.extract_login(username: "", email: "ex@mple.com")).to be_nil
+        expect(extractor.extract_login(double("User", username: "", email: "ex@mple.com"))).to be_nil
+      end
+
+      it "returns nil if the login key is not present" do
         expect(extractor.extract_login({})).to be_nil
-      end
-
-      it "returns login from an object responding to suitable methods" do
-        expect(extractor.extract_login(double("User", email: "ex@mple.com"))).to eq("ex@mple.com")
-        expect(extractor.extract_login(double("User", username: "example"))).to eq("example")
-        expect(extractor.extract_login(double("User", login: "dotcom"))).to eq("dotcom")
-      end
-
-      it "returns login from an object and gives priority to email over username and username over login" do
-        expect(extractor.extract_login(double("User", username: "dotcom", email: "ex@mple.com"))).to eq("ex@mple.com")
-        expect(extractor.extract_login(double("User", login: "dotcom", email: "ex@mple.com"))).to eq("ex@mple.com")
-        expect(extractor.extract_login(double("User", username: "example", login: "dotcom", email: "ex@mple.com")))
-          .to eq("ex@mple.com")
-        expect(extractor.extract_login(double("User", login: "dotcom", username: "example"))).to eq("example")
-      end
-
-      it "returns nil if object does not respond to email or other methods" do
-        expect(extractor.extract_login(double("User"))).to be_nil
       end
 
       it "returns nil when object is nil" do
         expect(extractor.extract_login(nil)).to be_nil
       end
-
-      it "returns login when object has only some of the login methods" do
-        expect(extractor.extract_login(double("User", username: "example"))).to eq("example")
-        expect(extractor.extract_login(double("User", login: "example"))).to eq("example")
-        expect(extractor.extract_login(double("User", email: "ex@mple.com"))).to eq("ex@mple.com")
-      end
-
-      it "returns nil when object has class but no login methods" do
-        expect(extractor.extract_login(double("User", class: double(name: "User")))).to be_nil
-      end
-
-      it "returns nil when hash has class but no login keys" do
-        expect(extractor.extract_login(class: double(name: "User"))).to be_nil
-      end
     end
 
     context "when mode is set to anonymization" do
-      let(:extractor) { described_class.new(mode: "anonymization") }
+      let(:extractor) { described_class.new(mode: "anonymization", login_key: :email) }
 
-      it "returns anonymized login from a hash containing one of the keys" do
+      it "returns anonymized login from a hash under the login key" do
         expect(extractor.extract_login(email: "ex@mple.com")).to match(/anon_[a-z0-9]{32}/)
-        expect(extractor.extract_login(login: "example")).to match(/anon_[a-z0-9]{32}/)
-        expect(extractor.extract_login("username" => "dotcom")).to match(/anon_[a-z0-9]{32}/)
-        expect(extractor.extract_login(:login => "example", "email" => "ex@mple.com")).to match(/anon_[a-z0-9]{32}/)
+        expect(extractor.extract_login("email" => "ex@mple.com")).to match(/anon_[a-z0-9]{32}/)
       end
 
-      it "returns anonymized login from an object responding to one of the methods" do
+      it "returns anonymized login from an object responding to the login key method" do
         expect(extractor.extract_login(double("User", email: "ex@mple.com"))).to match(/anon_[a-z0-9]{32}/)
-        expect(extractor.extract_login(double("User", username: "dotcom"))).to match(/anon_[a-z0-9]{32}/)
       end
 
-      it "returns nil if none of the possible keys are present" do
+      it "returns nil when the login is empty" do
+        expect(extractor.extract_login(email: "")).to be_nil
+      end
+
+      it "returns nil if the login key is not present" do
         expect(extractor.extract_login({})).to be_nil
-      end
-
-      it "returns nil if object does not respond to id or uuid methods" do
-        expect(extractor.extract_id(double("User"))).to be_nil
       end
 
       it "returns consistent anonymization for same input" do
