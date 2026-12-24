@@ -453,6 +453,16 @@ RSpec.describe Datadog::DI::ProbeNotifierWorker do
 
         expect(worker.send(:last_sent)).to be_a(Numeric)
       end
+
+      context "when metric_emitter is nil" do
+        let(:metric_emitter) { nil }
+
+        it "does not fail on flush or schedule_metric_flush" do
+          expect { worker.schedule_metric_flush }.not_to raise_error
+          expect { worker.flush }.not_to raise_error
+          expect(worker.send(:maybe_send_metrics)).to be false
+        end
+      end
     end
 
     describe "#flush" do

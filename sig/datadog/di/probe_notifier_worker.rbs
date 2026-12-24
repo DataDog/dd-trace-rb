@@ -46,9 +46,9 @@ module Datadog
 
       @probe_notification_builder: ProbeNotificationBuilder
 
-      @metric_emitter: MetricEmitter
+      @metric_emitter: MetricEmitter?
 
-      def initialize: (Datadog::Core::Configuration::Settings settings, DI::Logger logger, agent_settings: Datadog::Core::Configuration::AgentSettings, probe_repository: ProbeRepository, probe_notification_builder: ProbeNotificationBuilder, guardrails_telemetry: GuardrailsTelemetry, metric_emitter: MetricEmitter, ?telemetry: Core::Telemetry::Component?) -> void
+      def initialize: (Datadog::Core::Configuration::Settings settings, DI::Logger logger, agent_settings: Datadog::Core::Configuration::AgentSettings, probe_repository: ProbeRepository, probe_notification_builder: ProbeNotificationBuilder, guardrails_telemetry: GuardrailsTelemetry, ?metric_emitter: MetricEmitter?, ?telemetry: Core::Telemetry::Component?) -> void
 
       attr_reader settings: Datadog::Core::Configuration::Settings
 
@@ -62,7 +62,7 @@ module Datadog
 
       attr_reader probe_notification_builder: ProbeNotificationBuilder
 
-      attr_reader metric_emitter: MetricEmitter
+      attr_reader metric_emitter: MetricEmitter?
 
       def start: () -> void
       def stop: (?(Integer | Float) timeout) -> void
