@@ -4,6 +4,12 @@ require "datadog/tracing/contrib/rack/header_tagging"
 
 RSpec.describe Datadog::Tracing::Contrib::Rack::HeaderTagging do
   describe ".tag_request_headers" do
+    # Reset rack config before each test: HeaderTagging reads the shared
+    # rack :quantize option, and other specs in the same batch can leave it
+    # set to e.g. {base: :exclude}, which would strip the host from quantized
+    # URL header tags and make these assertions order-dependent.
+    before { Datadog.registry[:rack].reset_configuration! }
+
     after do
       Datadog.configuration.tracing.header_tags = []
       Datadog.registry[:rack].reset_configuration!
@@ -90,10 +96,71 @@ RSpec.describe Datadog::Tracing::Contrib::Rack::HeaderTagging do
         end
       end
     end
+
+    context "when a URL-bearing request header is tagged" do
+      let(:env) { {"HTTP_REFERER" => "http://example.com/search?q=secret"} }
+
+      context "via integration header tags" do
+        before do
+          Datadog.configure do |c|
+            c.tracing.instrument :rack, headers: {request: ["Referer"]}
+          end
+
+          described_class.tag_request_headers(span_op, env, configuration)
+        end
+
+        it "quantizes the URL query string" do
+          expect(span_op.get_tag("http.request.headers.referer")).to eq("http://example.com/search?q")
+        end
+      end
+
+      context "via global header tags" do
+        before do
+          Datadog.configuration.tracing.header_tags = ["Referer"]
+          described_class.tag_request_headers(span_op, env, configuration)
+        end
+
+        it "quantizes the URL query string" do
+          expect(span_op.get_tag("http.request.headers.referer")).to eq("http://example.com/search?q")
+        end
+      end
+
+      context "via global header tags with a custom tag name" do
+        before do
+          Datadog.configuration.tracing.header_tags = ["Referer:referer_url"]
+          described_class.tag_request_headers(span_op, env, configuration)
+        end
+
+        it "quantizes the URL query string under the custom tag name" do
+          expect(span_op.get_tag("referer_url")).to eq("http://example.com/search?q")
+        end
+      end
+
+      context "when the integration configuration does not define :quantize (e.g. Sinatra)" do
+        # HeaderTagging is shared; only Rack defines :quantize. Reading it on an
+        # integration that doesn't define it raised InvalidOptionError and 500'd
+        # every traced request.
+        let(:configuration) do
+          settings = Class.new(Datadog::Tracing::Contrib::Configuration::Settings) do
+            option :headers, default: {}, type: :hash
+          end.new
+          settings[:headers] = {request: ["Referer"]}
+          settings
+        end
+
+        it "quantizes with default options instead of raising InvalidOptionError" do
+          expect { described_class.tag_request_headers(span_op, env, configuration) }.not_to raise_error
+          expect(span_op.get_tag("http.request.headers.referer")).to eq("http://example.com/search?q")
+        end
+      end
+    end
   end
 
   describe ".tag_response_headers" do
     before do
+      # See the note in .tag_request_headers: clear any leaked :quantize
+      # option before configuring, so quantized URL header tags are deterministic.
+      Datadog.registry[:rack].reset_configuration!
       Datadog.configure do |c|
         c.tracing.instrument :rack, headers: {response: ["foo"]}
       end
@@ -169,6 +236,46 @@ RSpec.describe Datadog::Tracing::Contrib::Rack::HeaderTagging do
             span_op.get_tag("http.response.headers.foo")
           }.to("bar,baz")
         end
+      end
+    end
+
+    context "when a URL-bearing response header is tagged" do
+      before do
+        Datadog.configure do |c|
+          c.tracing.instrument :rack, headers: {response: ["Location"]}
+        end
+      end
+
+      let(:headers) do
+        {"Location" => "http://example.com/callback?token=abc123"}
+      end
+
+      it "quantizes the URL query string" do
+        expect { tag_response_headers }.to change {
+          span_op.get_tag("http.response.headers.location")
+        }.to("http://example.com/callback?token")
+      end
+    end
+
+    context "when a URL-bearing response header is tagged via global header tags" do
+      before do
+        Datadog.registry[:rack].reset_configuration!
+        Datadog.configuration.tracing.header_tags = ["Location"]
+      end
+
+      after { Datadog.configuration.tracing.header_tags = [] }
+
+      # Rack 3 represents multi-value response headers as an Array; the global
+      # DD_TRACE_HEADER_TAGS path does not join them, so this exercises the
+      # Array-to-String coercion before quantization.
+      let(:headers) do
+        {"Location" => ["http://example.com/callback?token=abc123"]}
+      end
+
+      it "joins multi-value headers and quantizes the URL query string" do
+        expect { tag_response_headers }.to change {
+          span_op.get_tag("http.response.headers.location")
+        }.to("http://example.com/callback?token")
       end
     end
   end
