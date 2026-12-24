@@ -56,6 +56,14 @@ RSpec.describe Datadog::AppSec::Monitor::Gateway::Watcher do
       )
     end
 
+    it "does not evaluate the user ID on login failure" do
+      gateway.push("identity.login_failure", {framework: "devise", user_id: "42", user_login: "alice"})
+
+      expect(context).to have_received(:run_waf).once.with(
+        {"usr.login" => "alice", "server.business_logic.users.login.failure" => "invalid"}, anything,
+      )
+    end
+
     it "evaluates user data and the business logic address in a single WAF call on signup" do
       gateway.push("identity.signup", {framework: "devise", user_id: "42", user_login: "alice"})
 
@@ -133,6 +141,19 @@ RSpec.describe Datadog::AppSec::Monitor::Gateway::Watcher do
 
         expect(context).not_to have_received(:run_waf)
       end
+    end
+  end
+
+  describe ".watch_user_activity_events" do
+    before do
+      allow(Datadog::AppSec::Metrics::Telemetry).to receive(:report_user_auth)
+      described_class.watch_user_activity_events(gateway)
+    end
+
+    it "does not report user auth telemetry for SDK events" do
+      gateway.push("identity.login_success", {framework: "sdk", user_login: nil})
+
+      expect(Datadog::AppSec::Metrics::Telemetry).not_to have_received(:report_user_auth)
     end
   end
 end

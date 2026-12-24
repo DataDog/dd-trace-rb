@@ -328,6 +328,50 @@ RSpec.describe "Devise sign up tracking with auto user instrumentation" do
     end
   end
 
+  context "when user successfully signed up with a virtual authentication key" do
+    before do
+      form_data = {
+        user: {username: "JohnDoe", email: "john.doe@example.com", password: "123456", password_confirmation: "123456"},
+      }
+
+      post("/users", form_data)
+    end
+
+    let(:user_model) do
+      stub_const("User", Class.new(ActiveRecord::Base)).tap do |klass|
+        klass.establish_connection({adapter: "sqlite3", database: ":memory:"})
+        klass.connection.create_table "users", force: :cascade do |t|
+          t.string :username, null: false
+          t.string :email, default: "", null: false
+          t.string :encrypted_password, default: "", null: false
+        end
+
+        klass.class_eval do
+          devise :database_authenticatable, :registerable, :validatable, authentication_keys: [:login]
+
+          attr_writer :login
+
+          def login
+            @login || username || email
+          end
+        end
+
+        # prevent internal sql requests from showing up
+        klass.count
+      end
+    end
+
+    it "tracks successful sign up event with the login from the authentication key reader" do
+      expect(response).to be_redirect
+
+      expect(http_service_entry_span.tags).to include(
+        "appsec.events.users.signup.track" => "true",
+        "appsec.events.users.signup.usr.login" => "JohnDoe",
+        "_dd.appsec.usr.login" => "JohnDoe",
+      )
+    end
+  end
+
   context "when user successfully signed up and customer uses SDK to set user" do
     before do
       form_data = {

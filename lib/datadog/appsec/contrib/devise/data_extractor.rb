@@ -10,10 +10,10 @@ module Datadog
         # Supports both regular and anonymized data extraction modes.
         class DataExtractor
           PRIORITY_ORDERED_ID_KEYS = [:id, "id", :uuid, "uuid"].freeze
-          PRIORITY_ORDERED_LOGIN_KEYS = [:email, "email", :username, "username", :login, "login"].freeze
 
-          def initialize(mode:)
+          def initialize(mode:, login_key:)
             @mode = mode
+            @login_key = login_key
             @devise_scopes = {}
           end
 
@@ -22,6 +22,8 @@ module Datadog
 
             if object.respond_to?(:[])
               id = object[PRIORITY_ORDERED_ID_KEYS.find { |key| object[key] }]
+              return if id.to_s.empty?
+
               scope = find_devise_scope(object)
 
               id = "#{scope}:#{id}" if id && scope
@@ -30,6 +32,7 @@ module Datadog
 
             id = object.id if object.respond_to?(:id)
             id ||= object.uuid if object.respond_to?(:uuid)
+            return if id.to_s.empty?
 
             scope = find_devise_scope(object)
             id = "#{scope}:#{id}" if id && scope
@@ -37,17 +40,21 @@ module Datadog
             transform(id)
           end
 
-          def extract_login(object)
-            return if object.nil?
+          def extract_login(resource)
+            return if resource.nil? || @login_key.nil?
+            return unless resource.respond_to?(@login_key)
 
-            if object.respond_to?(:[])
-              login = object[PRIORITY_ORDERED_LOGIN_KEYS.find { |key| object[key] }]
-              return transform(login)
-            end
+            login = resource.public_send(@login_key)
+            return if login.to_s.empty?
 
-            login = object.email if object.respond_to?(:email)
-            login ||= object.username if object.respond_to?(:username)
-            login ||= object.login if object.respond_to?(:login)
+            transform(login)
+          end
+
+          def extract_login_from_params(params)
+            return if params.nil? || @login_key.nil?
+
+            login = params[@login_key] || params[@login_key.to_s]
+            return if login.to_s.empty?
 
             transform(login)
           end

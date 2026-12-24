@@ -3,6 +3,7 @@
 require_relative "../ext"
 require_relative "../configuration"
 require_relative "../data_extractor"
+require_relative "../authentication_key_extractor"
 require_relative "../../../trace_keeper"
 
 module Datadog
@@ -40,10 +41,13 @@ module Datadog
             private
 
             def record_successful_signup(context, resource)
-              extractor = DataExtractor.new(mode: Configuration.auto_user_instrumentation_mode)
+              extractor = DataExtractor.new(
+                mode: Configuration.auto_user_instrumentation_mode,
+                login_key: AuthenticationKeyExtractor.extract_login_key(resource_class),
+              )
 
               id = extractor.extract_id(resource)
-              login = extractor.extract_login(resource_params) || extractor.extract_login(resource)
+              login = extractor.extract_login_from_params(resource_params) || extractor.extract_login(resource)
 
               context.span[Ext::TAG_SIGNUP_TRACK] = "true"
               context.span[Ext::TAG_DD_USR_LOGIN] = login
