@@ -1,3 +1,9 @@
+require 'datadog/tracing/contrib/support/spec_helper'
+require 'datadog/tracing/contrib/view_component/integration'
+
+require 'rails'
+require 'view_component'
+
 RSpec.describe Datadog::Tracing::Contrib::ViewComponent::Utils do
   describe '#normalize_component_identifier' do
     subject(:normalize_component_identifier) { described_class.normalize_component_identifier(name) }
@@ -35,7 +41,11 @@ RSpec.describe Datadog::Tracing::Contrib::ViewComponent::Utils do
     end
 
     context 'with a custom component base path' do
-      before { Datadog.configuration.tracing[:view_component][:component_base_path] = 'custom/' }
+      before do
+        Datadog.configure do |c|
+          c.tracing.instrument :view_component, component_base_path: 'custom/'
+        end
+      end
 
       context 'with component outside of `components/` directory' do
         let(:name) { '/rails/app/custom/welcome/my_component.rb' }
