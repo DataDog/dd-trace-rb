@@ -139,6 +139,11 @@ jobs:
           persist-credentials: false
       - name: Install and run dependency audit
         run: .github/scripts/check/dependency_audit.sh
+      # Runs even when the audit reports advisories, so that a newly published
+      # CVE leaves the spec result visible.
+      - name: Run dependency audit spec
+        if: ${{ !cancelled() }}
+        run: .github/scripts/check/dependency_audit_spec.sh
 
   simple-english:
     name: simple-english
@@ -158,7 +163,7 @@ jobs:
           version: 0.13.0
 
   # Excluded from Green CI metrics: this workflow is static linting, and
-  # bundler-audit is a guard against newly published CVEs, not a test.
+  # bundler-audit is a guard against newly published CVEs.
   green-ci-exclude-metrics:
     name: green-ci/exclude-metrics
     runs-on: ubuntu-24.04
