@@ -1,7 +1,7 @@
 require "datadog/tracing/contrib/support/spec_helper"
 require "datadog/tracing/contrib/view_component/integration"
 
-require "rails"
+require "datadog/tracing/contrib/rails/rails_helper"
 require "view_component"
 
 RSpec.describe Datadog::Tracing::Contrib::ViewComponent::Utils do

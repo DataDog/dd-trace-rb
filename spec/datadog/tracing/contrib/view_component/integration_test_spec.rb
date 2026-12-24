@@ -15,27 +15,10 @@ RSpec.describe "ViewComponent integration tests", execute_in_fork: Rails.version
       if Gem.loaded_specs["view_component"].version >= Gem::Version.new("4")
         config.view_component.previews.controller = "TestController"
       else
+        # Keeps ViewComponent from warning that the `!render.view_component` event name is deprecated.
         config.view_component.use_deprecated_instrumentation_name = false
         config.view_component.test_controller = "TestController"
       end
-    end
-  end
-
-  # ViewComponent 3.x reads its event name from ViewComponent::Base.config. On Rails 7, the test
-  # application holds a deep copy of that config, so each example also applies the event name
-  # setting to ViewComponent::Base.config and restores it afterwards.
-  around do |example|
-    if Gem.loaded_specs["view_component"].version < Gem::Version.new("4")
-      base_config = ViewComponent::Base.config
-      original_use_deprecated_instrumentation_name = base_config.use_deprecated_instrumentation_name
-      base_config.use_deprecated_instrumentation_name = false
-      begin
-        example.run
-      ensure
-        base_config.use_deprecated_instrumentation_name = original_use_deprecated_instrumentation_name
-      end
-    else
-      example.run
     end
   end
 

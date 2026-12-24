@@ -2155,7 +2155,7 @@ client.query("SELECT * FROM users WHERE group='x'")
 
 ### ViewComponent
 
-The ViewComponent integration traces the rendering of components through the ViewComponent instrumentation events. ViewComponent emits these events only when its instrumentation is enabled in the Rails application configuration:
+The ViewComponent integration traces the rendering of components through the ViewComponent instrumentation events. It traces both `render.view_component` and the `!render.view_component` event that ViewComponent 3.x emits by default. ViewComponent emits these events only when its instrumentation is enabled in the Rails application configuration:
 
 ```ruby
 # config/application.rb
@@ -2180,7 +2180,6 @@ end
 | `enabled` | `DD_TRACE_VIEW_COMPONENT_ENABLED` | `Bool` | Whether the integration should create spans. | `true` |
 | `service_name` | | `String` | Service name for `view_component.render` spans. When unset, the spans use the global default service. | `nil` |
 | `component_base_path` | | `String` | Used when the component identifier is parsed. The `view_component.component_identifier` tag holds the part of the component file path after the first occurrence of this value, or the file name when the path does not contain it. If you don't store your components in the `components/` folder, you may need to change this value. | `'components/'` |
-| `use_deprecated_instrumentation_name` | | `Bool` | Subscribes to the `!render.view_component` event instead of `render.view_component`. ViewComponent 3.x emits `!render.view_component` while its own `config.view_component.use_deprecated_instrumentation_name` setting is `true`, which is the ViewComponent 3.x default. Set this option to `true` in that case. ViewComponent 4.x emits only `render.view_component`. | `false` |
 
 ## Additional configuration
 

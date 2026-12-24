@@ -12,16 +12,17 @@ module Datadog
     module Contrib
       module ViewComponent
         module Events
-          # Defines instrumentation for render.view_component event
+          # Defines instrumentation for the ViewComponent render events
           module Render
             include ViewComponent::Event
 
-            EVENT_NAME = "render.view_component"
-            DEPRECATED_EVENT_NAME = "!render.view_component"
+            # ViewComponent 3.x emits `!render.view_component` while its own
+            # `use_deprecated_instrumentation_name` setting is enabled, which is its default.
+            # ViewComponent 4.x emits only `render.view_component`.
+            EVENT_NAME_PATTERN = /\A!?render\.view_component\z/
 
             def self.event_name
-              return DEPRECATED_EVENT_NAME if configuration[:use_deprecated_instrumentation_name]
-              EVENT_NAME
+              EVENT_NAME_PATTERN
             end
 
             def self.span_name
