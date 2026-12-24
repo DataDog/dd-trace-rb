@@ -6,6 +6,7 @@ require_relative "../core/utils/time"
 require_relative "../ruby_version"
 require_relative "fatal_exceptions"
 require_relative "guardrails_telemetry"
+require_relative "method_hook"
 require_relative "utils"
 
 # rubocop:disable Lint/AssignmentInCondition
@@ -34,7 +35,7 @@ module Datadog
     # Targeted line trace points require tracking of loaded code; see
     # the CodeTracker class for more details.
     #
-    # Instrumentation state (i.e., the module or trace point used for
+    # Instrumentation state (i.e., the method hook or trace point used for
     # instrumentation) is stored in the Probe instance. Thus, Instrumenter
     # mutates attributes of Probes it is asked to install or remove.
     # A previous version of the code attempted to maintain the instrumentation
@@ -91,6 +92,12 @@ module Datadog
       # @return [String]
       SPAN_PROBE_OPERATION_NAME = "dd.dynamic.span"
 
+      # Source files of the frames that a hooked call places between the
+      # caller of the probed method and a method probe: the wrapper method
+      # and the probe runners.
+      # @return [Array<String>]
+      HOOK_FRAME_PATHS = [__FILE__, MethodHook::WRAPPER_PATH].freeze
+
       # Canonical guardrails skip reason recorded for each correlation sampler
       # drop decision.
       # @return [Hash{Symbol => String}]
@@ -130,7 +137,7 @@ module Datadog
         @code_tracker = code_tracker
         @global_log_rate_limiter = Datadog::Core::TokenBucket.new(GLOBAL_LOG_RATE_LIMIT)
         @correlation_sampler = correlation_sampler
-        @method_probes_by_module = {}.compare_by_identity
+        @method_hooks = {}.compare_by_identity
 
         @lock = Mutex.new
       end
@@ -266,7 +273,7 @@ module Datadog
         end
 
         lock.synchronize do
-          if probe.instrumentation_module
+          if probe.method_hook
             # Already instrumented, warn?
             return
           end
@@ -274,126 +281,59 @@ module Datadog
 
         cls = symbolize_class_name(probe.type_name)
         method_name = probe.method_name!
-        target_method = lock.synchronize { probed_method(cls, method_name) }
-
-        # Reject method probes whose target method resolves to Kernel#lambda,
-        # including inherited targets. Every class inherits Kernel#lambda, so a
-        # probe naming any type that does not override lambda (Object#lambda,
-        # String#lambda, a plain user class, ...) prepends the wrapper ahead of
-        # Kernel#lambda and reaches the wrapper's super(&block) path. On
-        # Ruby 3.3+ that path raises ArgumentError for every lambda { ... }
-        # call site passing a captured block, breaking lambda creation
-        # process-wide. Resolving the method owner catches the inherited case
-        # that a textual "Kernel" name match misses; a type that defines its
-        # own lambda has a different owner and is left alone. Probing lambda
-        # creation has no legitimate customer use case. See #5560.
-        if method_name == "lambda" && target_method&.owner == ::Kernel
-          raise Error::ProbeTargetForbidden,
-            "Method probes on Kernel#lambda are not permitted: #{probe.type_name}##{method_name}"
-        end
-
-        loc = target_method&.source_location
-        # @type var instrumenter: Instrumenter
-        instrumenter = self
-
-        mod = Module.new do
-          # Argument delegation follows docs/Delegation.md: on Ruby 3+
-          # positional and keyword arguments are captured and forwarded
-          # separately; on Ruby < 3 everything is captured into a single
-          # splat that ruby2_keywords flags, which is the only way to forward
-          # a trailing hash while preserving its positional-vs-keyword
-          # identity. The pre-3 branch is what lets an empty trailing hash
-          # (e.g. foo('x', {})) reach the original method intact.
-          #
-          # Re-entrancy guard: if we are already inside a DI method-probe
-          # callback, skip DI processing and call the original method
-          # directly. This prevents SystemStackError when a method probe is
-          # set on a stdlib method that DI itself calls during method-probe
-          # snapshot building (e.g., String#length, Hash#each). Line probes
-          # do not enter the guard — they rely on Ruby's TracePoint, which
-          # self-disables during its own callback. Nested invocations during
-          # DI processing also bypass the rate limiter: they are not
-          # user-observable probe firings, just internal calls that happen to
-          # land on a probed method. Guard storage is fiber-local;
-          # DI.in_probe?/enter_probe/leave_probe are implemented in C and
-          # access it directly, bypassing Thread#[]/Thread#[]= method dispatch
-          # so user probes on those cannot recurse.
-          #
-          # The original method is invoked via super. That super call lives
-          # in a block passed to #run_method_probe and captures its binding
-          # from inside this define_method block — the only place super
-          # resolves to the prepended-on class's method. #run_method_probe
-          # invokes it with yield, which does not dispatch Proc#call, so a
-          # user probe on Proc#call cannot intercept the trampoline, and no
-          # Proc is allocated for the block.
-          if RubyVersion.is?(">= 3")
-            define_method(method_name) do |*args, **kwargs, &target_block|
-              # steep:ignore FallbackAny below: Steep cannot narrow the
-              # **kwargs parameter inside this define_method block, so it
-              # falls back to untyped at the super and run_method_probe sites.
-              if DI.in_probe?
-                return super(*args, **kwargs, &target_block) # steep:ignore FallbackAny
-              end
-
-              instrumenter.run_method_probe(
-                args, kwargs, target_block, # steep:ignore FallbackAny
-                self,
-                probe, responder,
-                loc, method_name,
-              ) do
-                super(*args, **kwargs, &target_block) # steep:ignore FallbackAny
-              end
-            end
-          else
-            define_method(method_name) do |*args, &target_block|
-              if DI.in_probe?
-                return super(*args, &target_block)
-              end
-
-              # The super block replays the original *args (closed over here)
-              # so the ruby2_keywords-flagged trailing hash keeps its
-              # identity. run_method_probe receives the serialization-split
-              # arguments separately; forwarding does not use them.
-              pos_args, kwargs = instrumenter.kwargs_from_splat(args)
-              instrumenter.run_method_probe(
-                pos_args, kwargs, target_block,
-                self,
-                probe, responder,
-                loc, method_name,
-              ) do
-                super(*args, &target_block)
-              end
-            end
-            ruby2_keywords(method_name) if respond_to?(:ruby2_keywords, true)
-          end
-        end
 
         lock.synchronize do
-          if probe.instrumentation_module
+          if probe.method_hook
             # Already instrumented from another thread
             return
           end
 
-          probe.instrumentation_module = mod
-          cls.send(:prepend, mod)
+          hook = method_hooks.dig(cls, method_name)
+          new_hook = hook.nil?
+          hook ||= MethodHook.new(cls, method_name, self)
+          target_method = hook.probed_method
+
+          # Reject method probes whose target method resolves to Kernel#lambda,
+          # including inherited targets. Every class inherits Kernel#lambda, so a
+          # probe naming any type that does not override lambda (Object#lambda,
+          # String#lambda, a plain user class, ...) prepends the wrapper ahead of
+          # Kernel#lambda and reaches the wrapper's super(&block) path. On
+          # Ruby 3.3+ that path raises ArgumentError for every lambda { ... }
+          # call site passing a captured block, breaking lambda creation
+          # process-wide. Resolving the method owner catches the inherited case
+          # that a textual "Kernel" name match misses; a type that defines its
+          # own lambda has a different owner and is left alone. Probing lambda
+          # creation has no legitimate customer use case. See #5560.
+          if method_name == "lambda" && target_method&.owner == ::Kernel
+            raise Error::ProbeTargetForbidden,
+              "Method probes on Kernel#lambda are not permitted: #{probe.type_name}##{method_name}"
+          end
+
+          if new_hook
+            cls.send(:prepend, hook)
+            (method_hooks[cls] ||= {})[method_name] = hook
+          end
+
+          position = hook.add(probe, responder, target_method&.source_location)
+          probe.method_hook = hook
+          logger.trace do
+            "di: #{probe.type} probe #{probe.id} runs at position #{position} of #{hook.probe_count} on #{cls}##{method_name}"
+          end
 
           DI.instrumented_count_inc(:method)
-
-          move_span_probes_outermost(cls, method_name)
-          method_probes_by_module[mod] = probe
         end
       end
 
       def unhook_method(probe)
         # Ruby does not permit removing modules from classes.
         # We can, however, remove method definitions from modules.
-        # After this the modules remain in memory and stay included
-        # in the classes but are empty (have no methods).
+        # After the last probe of a method is removed, its hook remains in
+        # memory and stays prepended to the class but is empty (has no
+        # methods).
         lock.synchronize do
-          if mod = probe.instrumentation_module
-            mod.send(:remove_method, probe.method_name)
-            probe.instrumentation_module = nil
-            method_probes_by_module.delete(mod)
+          if hook = probe.method_hook
+            hook.remove(probe)
+            probe.method_hook = nil
 
             DI.instrumented_count_dec(:method)
           end
@@ -590,55 +530,10 @@ module Datadog
 
       attr_reader :lock
 
-      # The installed method probes by their instrumentation modules,
-      # compared by identity. Read and changed under the lock.
-      # @return [Hash{Module => Probe}]
-      attr_reader :method_probes_by_module
-
-      # Returns the method of +cls+ that a method probe on +method_name+
-      # wraps, past the wrapper methods of the installed method probes, or
-      # nil when the class does not define the method yet or provides it
-      # through method_missing. Call with the lock acquired.
-      #
-      # @param cls [Module] the target class
-      # @param method_name [String] the name of the probed method
-      # @return [UnboundMethod, nil]
-      def probed_method(cls, method_name)
-        # @type var target_method: UnboundMethod?
-        target_method = cls.instance_method(method_name)
-        while target_method && method_probes_by_module.key?(target_method.owner)
-          target_method = target_method.super_method
-        end
-        target_method
-      rescue NameError
-        nil
-      end
-
-      # Moves the instrumentation modules of the span probes on
-      # +method_name+ ahead of the other modules that +cls+ prepends, in
-      # their current order, so the span probes of a method run outside its
-      # other method probes. A copy of a module carries the wrapper method,
-      # whose closure captures the probe and the responder. Call with the
-      # lock acquired.
-      #
-      # @param cls [Module] the target class
-      # @param method_name [String] the name of the probed method
-      # @return [void]
-      def move_span_probes_outermost(cls, method_name)
-        cls.ancestors.take_while { |ancestor| !ancestor.equal?(cls) }.reverse_each do |mod|
-          probe = method_probes_by_module[mod]
-          next unless probe && probe.type == :span && probe.method_name == method_name
-
-          moved_mod = mod.dup
-          mod.send(:remove_method, method_name)
-          cls.send(:prepend, moved_mod)
-          method_probes_by_module.delete(mod)
-          method_probes_by_module[moved_mod] = probe
-          probe.instrumentation_module = moved_mod
-          logger.trace { "di: moved span probe #{probe.id} outside the other method probes on #{probe.location}" }
-        end
-        nil
-      end
+      # The method hooks of the instrumenter, by target class, compared by
+      # identity, and by method name. Read and changed under the lock.
+      # @return [Hash{Module => Hash{String => MethodHook}}]
+      attr_reader :method_hooks
 
       # Decides whether a probe hit is admitted for emission. A capturing
       # hit delegates the whole decision to the correlation sampler, and
@@ -754,39 +649,106 @@ module Datadog
         true
       end
 
-      # Body of the method probe wrapper. Extracted from the define_method
-      # block in #hook_method so the begin/ensure structure can use normal
-      # indentation. The original method is invoked with yield, calling the
-      # block passed by #hook_method; that block captures super's binding
-      # from inside the define_method block, the only place super resolves
-      # to the prepended-on class's method.
+      # Runs the method probes of a call of a hooked method, from
+      # +first_entry+ inward, with the original method inside the last
+      # probe. The wrapper method of a MethodHook calls it with the
+      # re-entrancy guard released.
       #
-      # Performance: this method takes eight positional parameters, not
-      # keyword parameters, deliberately. Every probed method invocation
-      # passes through here on the firing/disabled/rate-limited paths.
-      # Keyword-argument calls in Ruby allocate a fresh Hash on every call
-      # to materialize the keyword bindings; with eight keyword arguments
-      # (~300-1000 ns of allocation per invocation), that hash dominated
-      # the wrapper's per-call overhead. Positional parameters skip the
-      # allocation entirely. The cost is a long unlabeled signature and
-      # an unlabeled call site in #hook_method — both small price for
-      # eliminating per-call allocation on the hot path. The argument
-      # order matches #hook_method's call site exactly; do not reorder
-      # without updating both sides.
+      # A call of a method that has several probes records the original
+      # method in a MethodHook::Timing, so every probe of the call reads the
+      # same duration. The timing is created under the re-entrancy guard,
+      # because a customer method probe can target Class#new.
       #
+      # @param first_entry [MethodHook::Entry] the entry at the first position of the hook
       # @param args [Array] positional arguments passed to the probed method
       # @param kwargs [Hash{Symbol => Object}] keyword arguments passed to the probed method
       # @param target_block [Proc, nil] block argument passed to the probed method
       # @param target_self [any] the receiver of the probed method invocation
-      # @param probe [Datadog::DI::Probe] the probe whose callback this invocation runs
-      # @param responder [#probe_executed_callback, #probe_expression_evaluation_failed_callback, #probe_metric_recorded_callback, #probe_span_finished_callback, #probe_disabled_callback]
-      #   callback target invoked with the built Context
-      # @param loc [Array(String, Integer), nil] source location of the probed method, or nil for virtual/lazily-defined methods
-      # @param method_name [String] name of the probed method, used as the synthetic top stack frame label
       # @yield invokes the original method via super and returns its value
       # @return [Object] the original method's return value, or re-raises its exception
-      def run_method_probe(args, kwargs, target_block, target_self,
-        probe, responder, loc, method_name)
+      def run_method_probe_chain(first_entry, args, kwargs, target_block, target_self)
+        # @type var timing: MethodHook::Timing?
+        timing = nil
+        if first_entry.next_entry
+          begin
+            DI.enter_probe
+            timing = MethodHook::Timing.new
+          ensure
+            DI.leave_probe
+          end
+        end
+
+        run_method_probe_entry(first_entry, timing, args, kwargs, target_block, target_self) { yield }
+      end
+      # `run_method_probe_chain` is documentation-private (`# @api private`)
+      # but must be lexically public so that the prepended wrapper can call
+      # it without `.send`. The wrapper hot path is reached when a probed
+      # customer method is invoked, and a customer probe on `Object#send` /
+      # `Kernel#send` would intercept any `.send` call before the wrapper had
+      # a chance to set the re-entrancy guard, causing infinite recursion.
+      # Calling the method directly avoids `Object#send` dispatch entirely.
+      public :run_method_probe_chain
+
+      # Runs the probe of +entry+ around the rest of the chain: the entries
+      # after +entry+, or the original method after the last entry. Between
+      # two probes the re-entrancy guard is released, so this method reads
+      # only entry attributes and calls only methods of the Datadog
+      # namespace, which customer method probes cannot target.
+      #
+      # @param entry [MethodHook::Entry] the entry whose probe runs
+      # @param timing [MethodHook::Timing, nil] the timing of the call, or nil for a method with one probe
+      # @param args [Array] positional arguments passed to the probed method
+      # @param kwargs [Hash{Symbol => Object}] keyword arguments passed to the probed method
+      # @param target_block [Proc, nil] block argument passed to the probed method
+      # @param target_self [any] the receiver of the probed method invocation
+      # @yield invokes the original method via super and returns its value
+      # @return [Object] the original method's return value, or re-raises its exception
+      def run_method_probe_entry(entry, timing, args, kwargs, target_block, target_self)
+        run_method_probe(entry, timing, args, kwargs, target_block, target_self) do
+          if next_entry = entry.next_entry
+            run_method_probe_entry(next_entry, timing, args, kwargs, target_block, target_self) { yield }
+          elsif timing
+            timing.measure { yield }
+          else
+            yield
+          end
+        end
+      end
+
+      # Body of the method probe wrapper for the probe of an entry. The
+      # original method, or the next entry of the chain, is invoked with
+      # yield, calling the block passed by #run_method_probe_entry; the
+      # innermost block captures super's binding from inside the
+      # define_method block of the wrapper, the only place super resolves to
+      # the prepended-on class's method.
+      #
+      # Performance: this method and the chain methods take positional
+      # parameters, not keyword parameters, deliberately. Every probed method
+      # invocation passes through here on the firing/disabled/rate-limited
+      # paths. Keyword-argument calls in Ruby allocate a fresh Hash on every
+      # call to materialize the keyword bindings; with a keyword argument
+      # per parameter (~300-1000 ns of allocation per invocation), that hash
+      # would dominate the wrapper's per-call overhead. Positional parameters
+      # skip the allocation entirely. The cost is long unlabeled signatures and
+      # unlabeled call sites — both small price for eliminating per-call
+      # allocation on the hot path. The argument order matches the call
+      # site in #run_method_probe_entry exactly; do not reorder without
+      # updating both sides.
+      #
+      # @param entry [MethodHook::Entry] the entry whose probe this invocation runs; its responder
+      #   (#probe_executed_callback, #probe_expression_evaluation_failed_callback,
+      #   #probe_metric_recorded_callback, #probe_span_finished_callback, #probe_disabled_callback)
+      #   is the callback target invoked with the built Context
+      # @param timing [MethodHook::Timing, nil] the timing of the call, or nil for a method with one probe
+      # @param args [Array] positional arguments passed to the probed method
+      # @param kwargs [Hash{Symbol => Object}] keyword arguments passed to the probed method
+      # @param target_block [Proc, nil] block argument passed to the probed method
+      # @param target_self [any] the receiver of the probed method invocation
+      # @yield invokes the original method via super and returns its value
+      # @return [Object] the original method's return value, or re-raises its exception
+      def run_method_probe(entry, timing, args, kwargs, target_block, target_self)
+        probe = entry.probe
+        responder = entry.responder
         # Disabled probe: skip DI processing entirely. enter_probe is not
         # called on this path so the guard is never set — there is no DI
         # work to guard, and any nested probed methods invoked by the
@@ -797,7 +759,7 @@ module Datadog
         # probe; the nested call then bypasses DI processing.
         DI.enter_probe
         if probe.type == :metric
-          return run_metric_probe(args, kwargs, target_self, probe, responder) { yield }
+          return run_metric_probe(timing, args, kwargs, target_self, probe, responder) { yield }
         end
         if probe.type == :span
           return run_span_probe(probe, responder) { yield }
@@ -931,7 +893,7 @@ module Datadog
             DI.enter_probe
 
             end_time = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-            duration = end_time - start_time
+            duration = timing&.duration || (end_time - start_time)
 
             # Restart DI timer.
             # The DI execution duration covers time spent in DI code before
@@ -942,8 +904,8 @@ module Datadog
             # The method itself is not part of the stack trace because
             # we are getting the stack trace from outside of the method.
             # Add the method in manually as the top frame.
-            method_frame = if loc
-              [Location.new(loc.first, loc.last, method_name)]
+            method_frame = if loc = entry.method_location
+              [Location.new(loc.first, loc.last, probe.method_name)]
             else
               # For virtual and lazily-defined methods, we do not have
               # the original source location here, and they won't be
@@ -954,10 +916,14 @@ module Datadog
               # that location here.
               []
             end
-            # depth 2 skips run_method_probe and the wrapper define_method
-            # block, leaving the user's call site as the first returned frame.
+            # The frames of the wrapper and of the probes that run outside
+            # this probe precede the user's call site; their count depends
+            # on the types of those probes, so they are dropped by file.
             # caller_locations is RBS-nilable but never nil at this depth.
-            caller_locs = method_frame + (caller_locations(2) || [])
+            user_locations = (caller_locations(1) || []).drop_while do |location|
+              HOOK_FRAME_PATHS.include?(location.path)
+            end
+            caller_locs = method_frame + user_locations
             # TODO capture arguments at exit
 
             capture_expression_locals = if probe.capture_expressions_only?
@@ -1016,14 +982,6 @@ module Datadog
           DI.leave_probe
         end
       end
-      # `run_method_probe` is documentation-private (`# @api private`) but must
-      # be lexically public so that the prepended wrapper can call it without
-      # `.send`. The wrapper hot path is reached when a probed customer method
-      # is invoked, and a customer probe on `Object#send` / `Kernel#send`
-      # would intercept any `.send` call before the wrapper had a chance to
-      # set the re-entrancy guard, causing infinite recursion. Calling the
-      # method directly avoids `Object#send` dispatch entirely.
-      public :run_method_probe
 
       # Metric probe counterpart of #run_method_probe: evaluates the probe's
       # value expression against the firing scope, records the metric value,
@@ -1035,6 +993,7 @@ module Datadog
       # Metric emission passes no rate limiter and no coordinated sampling.
       # The condition of a metric probe is not evaluated.
       #
+      # @param timing [MethodHook::Timing, nil] the timing of the call, or nil for a method with one probe
       # @param args [Array] positional arguments passed to the probed method
       # @param kwargs [Hash{Symbol => Object}] keyword arguments passed to the probed method
       # @param target_self [any] the receiver of the probed method invocation
@@ -1043,7 +1002,7 @@ module Datadog
       #   and disabled statuses
       # @yield invokes the original method via super and returns its value
       # @return [Object] the original method's return value, or re-raises its exception
-      def run_metric_probe(args, kwargs, target_self, probe, responder)
+      def run_metric_probe(timing, args, kwargs, target_self, probe, responder)
         di_start_time = Process.clock_gettime(Process::CLOCK_THREAD_CPUTIME_ID)
 
         if probe.evaluate_at_entry?
@@ -1072,7 +1031,7 @@ module Datadog
 
           DI.enter_probe
           di_start_time = Process.clock_gettime(Process::CLOCK_THREAD_CPUTIME_ID)
-          duration = Process.clock_gettime(Process::CLOCK_MONOTONIC) - start_time
+          duration = timing&.duration || (Process.clock_gettime(Process::CLOCK_MONOTONIC) - start_time)
           begin
             record_metric(
               probe,

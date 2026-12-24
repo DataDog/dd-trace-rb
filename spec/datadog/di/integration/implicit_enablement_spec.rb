@@ -301,7 +301,7 @@ RSpec.describe "DI implicit enablement integration" do
         expect(installed.length).to eq 1
         probe = installed.values.first
         # Pre-check: hook installed instrumentation on the target method.
-        expect(probe.instrumentation_module).not_to be_nil
+        expect(probe.method_hook).not_to be_nil
 
         apply_rc_payload(rc_payload_disable)
 
@@ -313,9 +313,9 @@ RSpec.describe "DI implicit enablement integration" do
         # ProbeManager#stop for the rationale.
         expect(component.probe_manager.probe_repository.installed_probes.length).to eq 1
         expect(component.probe_manager.probe_repository.installed_probes[probe.id]).to be(probe)
-        # instrumentation_module is nilled by Instrumenter#unhook_method,
+        # method_hook is nilled by Instrumenter#unhook_method,
         # confirming the probe was unhooked on stop.
-        expect(probe.instrumentation_module).to be_nil
+        expect(probe.method_hook).to be_nil
       end
     end
 
