@@ -43,6 +43,8 @@ RSpec.describe 'ViewComponent integration tests', execute_in_fork: Rails.version
     app
   end
 
+  after { Datadog.configuration.tracing[:view_component].reset! }
+
   it "stores instrumentation data when rendering" do
     controller.render(component.new)
     span = spans.find { |s| s.name == "view_component.render" }
