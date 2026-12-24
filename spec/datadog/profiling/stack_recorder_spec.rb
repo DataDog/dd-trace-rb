@@ -308,6 +308,15 @@ RSpec.describe Datadog::Profiling::StackRecorder do
         expect(decoded_profile.mapping).to be_empty
       end
 
+      it "does not carry samples or counts over when reusing the same slot" do
+        _, previous_finish, = stack_recorder.serialize
+        next_start, _, profile, stats = stack_recorder.serialize
+
+        expect(next_start).to eq(previous_finish)
+        expect(samples_from_pprof(profile)).to be_empty
+        expect(stats[:recorded_samples]).to eq(0)
+      end
+
       it "returns stats reporting one recorded sample" do
         expect(profile_stats).to match(
           hash_including(
