@@ -422,6 +422,32 @@ RSpec.describe Datadog::DI::Instrumenter do
       end
     end
 
+    context "when the probed method is defined on a BasicObject subclass" do
+      let(:probe_args) do
+        {type_name: "HookBasicObjectTestClass", method_name: "hook_test_method",
+         capture_snapshot: true}
+      end
+
+      it "serializes a BasicObject receiver" do
+        hook_method(probe) do |payload|
+          observed_calls << payload
+        end
+
+        expect(HookBasicObjectTestClass.new.hook_test_method).to eq 42
+
+        expect(observed_calls.length).to eq 1
+        expect(observed_calls.first).to be_a(Datadog::DI::Context)
+        expect(observed_calls.first.serialized_entry_args).to eq(
+          self: {
+            type: "HookBasicObjectTestClass",
+            fields: {
+              :@ivar => {type: "Integer", value: "2442"},
+            },
+          },
+        )
+      end
+    end
+
     context "positional args" do
       context "without snapshot capture" do
         let(:probe_args) do
@@ -1237,7 +1263,7 @@ RSpec.describe Datadog::DI::Instrumenter do
 
         it "does not report the call and reports evaluation failure" do
           expect(responder).not_to receive(:probe_executed_callback)
-          expect(responder).to receive(:probe_condition_evaluation_failed_callback)
+          expect(responder).to receive(:probe_expression_evaluation_failed_callback)
             .with(instance_of(Datadog::DI::Context), condition, instance_of(NoMethodError))
           instrumenter.hook_method(probe, responder)
 
@@ -2580,7 +2606,7 @@ RSpec.describe Datadog::DI::Instrumenter do
     let(:propagate_all_exceptions) { false }
     let(:telemetry) { instance_double(Datadog::Core::Telemetry::Component) }
 
-    describe "method probe condition evaluation failed callback exceptions" do
+    describe "method probe expression evaluation failed callback exceptions" do
       before do
         Object.const_set(:DITestClass, Class.new do
           def test_method(arg)
@@ -2603,7 +2629,7 @@ RSpec.describe Datadog::DI::Instrumenter do
       let(:responder) do
         double("responder").tap do |r|
           # Allow the callback to be called, but have it raise an error
-          allow(r).to receive(:probe_condition_evaluation_failed_callback).and_raise(StandardError, "callback error")
+          allow(r).to receive(:probe_expression_evaluation_failed_callback).and_raise(StandardError, "callback error")
         end
       end
 
@@ -2613,7 +2639,7 @@ RSpec.describe Datadog::DI::Instrumenter do
         expect(telemetry).to receive(:report) do |exc, description:|
           expect(exc).to be_a(StandardError)
           expect(exc.message).to eq("callback error")
-          expect(description).to eq("Error in probe condition evaluation failed callback")
+          expect(description).to eq("Error in probe expression evaluation failed callback")
         end
 
         begin
@@ -2701,7 +2727,7 @@ RSpec.describe Datadog::DI::Instrumenter do
       end
     end
 
-    describe "line probe condition evaluation failed callback exceptions" do
+    describe "line probe expression evaluation failed callback exceptions" do
       include_context "with code tracking"
 
       before do
@@ -2722,7 +2748,7 @@ RSpec.describe Datadog::DI::Instrumenter do
       let(:responder) do
         double("responder").tap do |r|
           # Allow the callback to be called, but have it raise an error
-          allow(r).to receive(:probe_condition_evaluation_failed_callback).and_raise(StandardError, "callback error")
+          allow(r).to receive(:probe_expression_evaluation_failed_callback).and_raise(StandardError, "callback error")
         end
       end
 
@@ -2732,13 +2758,13 @@ RSpec.describe Datadog::DI::Instrumenter do
         expect(telemetry).to receive(:report) do |exc, description:|
           expect(exc).to be_a(StandardError)
           expect(exc.message).to eq("callback error")
-          expect(description).to eq("Error in probe condition evaluation failed callback")
+          expect(description).to eq("Error in probe expression evaluation failed callback")
         end
 
         instrumenter.hook_line(probe, responder)
 
         # Trigger the line probe - condition evaluation will fail due to undefined_function()
-        # which will call probe_condition_evaluation_failed_callback, which will raise
+        # which will call probe_expression_evaluation_failed_callback, which will raise
         expect do
           HookLineLoadTestClass.new.test_method_with_local
         end.not_to raise_error
@@ -2812,12 +2838,12 @@ RSpec.describe Datadog::DI::Instrumenter do
       end
 
       context "method probe callback" do
-        it "invokes the condition evaluation failed callback with the timeout and the customer method runs normally" do
+        it "invokes the expression evaluation failed callback with the timeout and the customer method runs normally" do
           expect(telemetry).to receive(:inc).with("debugger", "evaluation_timeouts", 1)
           expect_condition_timeout_skip_metric
           expect_lazy_log(logger, :debug, /di: probe 1: condition evaluation timed out: Datadog::DI::Error::EvaluationTimeout/)
 
-          expect(responder).to receive(:probe_condition_evaluation_failed_callback) do |context, expr, exc|
+          expect(responder).to receive(:probe_expression_evaluation_failed_callback) do |context, expr, exc|
             expect(exc).to be_a(Datadog::DI::Error::EvaluationTimeout)
           end
           expect(responder).not_to receive(:probe_executed_callback)
@@ -2838,7 +2864,7 @@ RSpec.describe Datadog::DI::Instrumenter do
           expect(telemetry).to receive(:inc).with("debugger", "events.skipped", 1,
             tags: {reason: "evaluationTimeout", event_type: "log", probe_id: 1}).twice
 
-          expect(responder).to receive(:probe_condition_evaluation_failed_callback).twice do |context, expr, exc|
+          expect(responder).to receive(:probe_expression_evaluation_failed_callback).twice do |context, expr, exc|
             expect(exc).to be_a(Datadog::DI::Error::EvaluationTimeout)
           end
           expect(responder).not_to receive(:probe_executed_callback)
@@ -2862,7 +2888,7 @@ RSpec.describe Datadog::DI::Instrumenter do
           expect_condition_timeout_skip_metric
           expect_lazy_log(logger, :debug, /di: probe 1: condition evaluation timed out: Datadog::DI::Error::EvaluationTimeout/)
 
-          expect(responder).to receive(:probe_condition_evaluation_failed_callback) do |context, expr, exc|
+          expect(responder).to receive(:probe_expression_evaluation_failed_callback) do |context, expr, exc|
             expect(exc).to be_a(Datadog::DI::Error::EvaluationTimeout)
           end
           expect(responder).not_to receive(:probe_executed_callback)
@@ -3004,13 +3030,13 @@ RSpec.describe Datadog::DI::Instrumenter do
       context "line probe callback" do
         include_context "timing-out line probe"
 
-        it "invokes the condition evaluation failed callback with the timeout" do
+        it "invokes the expression evaluation failed callback with the timeout" do
           allow(logger).to receive(:debug)
 
           expect(telemetry).to receive(:inc).with("debugger", "evaluation_timeouts", 1)
           expect_condition_timeout_skip_metric
 
-          expect(responder).to receive(:probe_condition_evaluation_failed_callback) do |context, expr, exc|
+          expect(responder).to receive(:probe_expression_evaluation_failed_callback) do |context, expr, exc|
             expect(exc).to be_a(Datadog::DI::Error::EvaluationTimeout)
           end
           expect(responder).not_to receive(:probe_executed_callback)
@@ -3030,7 +3056,7 @@ RSpec.describe Datadog::DI::Instrumenter do
           expect(telemetry).to receive(:inc).with("debugger", "events.skipped", 1,
             tags: {reason: "evaluationTimeout", event_type: "log", probe_id: 1}).twice
 
-          expect(responder).to receive(:probe_condition_evaluation_failed_callback).twice do |context, expr, exc|
+          expect(responder).to receive(:probe_expression_evaluation_failed_callback).twice do |context, expr, exc|
             expect(exc).to be_a(Datadog::DI::Error::EvaluationTimeout)
           end
           expect(responder).not_to receive(:probe_executed_callback)
@@ -3701,9 +3727,9 @@ RSpec.describe Datadog::DI::Instrumenter do
 
             it "contains the telemetry failure in the condition error callback and completes the probed method" do
               expect(telemetry).to receive(:report).with(instance_of(StandardError),
-                description: "Error in probe condition evaluation failed callback")
+                description: "Error in probe expression evaluation failed callback")
               expect_lazy_log(logger, :debug,
-                /error in probe condition evaluation failed callback.*StandardError.*telemetry down/)
+                /error in probe expression evaluation failed callback.*StandardError.*telemetry down/)
 
               instrumenter.hook_method(probe, manager)
 
