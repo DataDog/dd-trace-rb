@@ -4,10 +4,6 @@ module Datadog
       module Devise
         module Patches
           module SignupTrackingPatch
-            interface _DeviseModelClass
-              def authentication_keys: () -> (Array[Symbol] | Hash[Symbol, bool])
-            end
-
             def create: () -> untyped
 
             private
@@ -16,7 +12,7 @@ module Datadog
 
             def resource_params: () -> untyped
 
-            def resource_class: () -> (Class & _DeviseModelClass)
+            def resource_class: () -> (Class & ::Devise::Models::Authenticatable::ClassMethods)
           end
         end
       end

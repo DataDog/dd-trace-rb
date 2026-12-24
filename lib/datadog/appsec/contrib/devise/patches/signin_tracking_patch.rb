@@ -3,6 +3,7 @@
 require_relative "../ext"
 require_relative "../configuration"
 require_relative "../data_extractor"
+require_relative "../authentication_key_extractor"
 require_relative "../../../trace_keeper"
 
 module Datadog
@@ -43,14 +44,13 @@ module Datadog
             private
 
             def record_successful_signin(context, resource)
-              keys = authentication_keys
               extractor = DataExtractor.new(
                 mode: Configuration.auto_user_instrumentation_mode,
-                login_key: (keys.is_a?(Hash) ? keys.keys : keys).first,
+                login_key: AuthenticationKeyExtractor.extract_login_key(mapping.to),
               )
 
               id = extractor.extract_id(resource)
-              login = extractor.extract_login(authentication_hash) || extractor.extract_login(resource)
+              login = extractor.extract_login_from_params(authentication_hash) || extractor.extract_login(resource)
 
               if id
                 context.span[Ext::TAG_USR_ID] ||= id
@@ -68,10 +68,9 @@ module Datadog
             end
 
             def record_failed_signin(context, resource)
-              keys = authentication_keys
               extractor = DataExtractor.new(
                 mode: Configuration.auto_user_instrumentation_mode,
-                login_key: (keys.is_a?(Hash) ? keys.keys : keys).first,
+                login_key: AuthenticationKeyExtractor.extract_login_key(mapping.to),
               )
 
               context.span[Ext::TAG_LOGIN_FAILURE_TRACK] = "true"
@@ -79,7 +78,7 @@ module Datadog
 
               if resource
                 id = extractor.extract_id(resource)
-                login = extractor.extract_login(authentication_hash) || extractor.extract_login(resource)
+                login = extractor.extract_login_from_params(authentication_hash) || extractor.extract_login(resource)
 
                 if id
                   context.span[Ext::TAG_DD_USR_ID] = id
@@ -90,7 +89,7 @@ module Datadog
                 context.span[Ext::TAG_LOGIN_FAILURE_USR_LOGIN] ||= login
                 context.span[Ext::TAG_LOGIN_FAILURE_USR_EXISTS] ||= "true"
               else
-                login = extractor.extract_login(authentication_hash)
+                login = extractor.extract_login_from_params(authentication_hash)
 
                 context.span[Ext::TAG_DD_USR_LOGIN] = login
                 context.span[Ext::TAG_LOGIN_FAILURE_USR_LOGIN] ||= login

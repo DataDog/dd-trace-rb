@@ -16,7 +16,7 @@ module Datadog
 
             def record_failed_signin: (AppSec::Context context, untyped resource) -> void
 
-            def authentication_keys: () -> (Array[Symbol] | Hash[Symbol, bool])
+            def mapping: () -> ::Devise::Mapping
           end
         end
       end

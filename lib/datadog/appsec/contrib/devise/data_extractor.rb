@@ -40,16 +40,20 @@ module Datadog
             transform(id)
           end
 
-          def extract_login(object)
-            return if object.nil?
+          def extract_login(resource)
+            return if resource.nil? || @login_key.nil?
+            return unless resource.respond_to?(@login_key)
 
-            login =
-              if object.respond_to?(@login_key)
-                object.public_send(@login_key)
-              elsif object.respond_to?(:[])
-                object[@login_key] || object[@login_key.to_s]
-              end
+            login = resource.public_send(@login_key)
+            return if login.to_s.empty?
 
+            transform(login)
+          end
+
+          def extract_login_from_params(params)
+            return if params.nil? || @login_key.nil?
+
+            login = params[@login_key] || params[@login_key.to_s]
             return if login.to_s.empty?
 
             transform(login)

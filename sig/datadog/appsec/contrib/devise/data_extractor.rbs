@@ -7,15 +7,17 @@ module Datadog
 
           @mode: String
 
-          @login_key: Symbol
+          @login_key: Symbol?
 
           @devise_scopes: Hash[String, Symbol?]
 
-          def initialize: (mode: String, login_key: Symbol) -> void
+          def initialize: (mode: String, login_key: Symbol?) -> void
 
           def extract_id: (untyped object) -> String?
 
-          def extract_login: (untyped object) -> String?
+          def extract_login: (untyped resource) -> String?
+
+          def extract_login_from_params: (untyped params) -> String?
 
           private
 
