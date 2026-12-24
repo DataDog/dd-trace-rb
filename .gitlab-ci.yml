@@ -39,6 +39,7 @@ variables:
   OCI_PACKAGE_MAX_SIZE_BYTES: 40000000
   LIB_INJECTION_IMAGE_MAX_SIZE_BYTES: 40000000
   SUPPORTED_VERSIONS_GENERATOR: ".gitlab/generate_supported_versions.rb"
+  INTEGRATION_MANIFEST_PATHS: "lib/datadog/**/*.manifest.yaml"
 
 default:
   tags: ["arch:amd64"]
