@@ -1,0 +1,11 @@
+_v: 1
+name: delayed_job
+display_name: DelayedJob
+description: Instruments DelayedJob job enqueues, worker reservation, and queued job execution.
+packages:
+- name: delayed_job
+category:
+- messaging.consumer
+- messaging.producer
+systems: []
+creation_date: '2018-05-24'
