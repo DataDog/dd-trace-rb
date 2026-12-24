@@ -40,8 +40,6 @@ RSpec.describe 'ViewComponent integration tests', execute_in_fork: Rails.version
       c.tracing.instrument :view_component
     end
 
-    allow(ENV).to receive(:[]).and_call_original
-
     app
   end
 
