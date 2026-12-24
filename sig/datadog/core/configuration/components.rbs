@@ -12,7 +12,7 @@ module Datadog
 
         def self.build_health_metrics: (Settings settings, Core::Logger logger, Core::Telemetry::Component telemetry, statsd: Datadog::Statsd?) -> Diagnostics::Health::Metrics
 
-        def self.build_statsd: (Core::Logger logger) -> Datadog::Statsd?
+        def self.build_statsd: (Settings settings, Core::Logger logger) -> Datadog::Statsd?
 
         def self.enable_symbol_database?: (Settings settings, Datadog::DI::Component? dynamic_instrumentation) -> bool
 
