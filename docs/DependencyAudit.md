@@ -1,8 +1,8 @@
 # Dependency audit (bundler-audit)
 
-The `bundler-audit` CI job scans appraisal lockfiles eligible for audit
-(Ruby 3.1+). It fails the job for gems with high/critical CVE
-advisories. It also fails for any advisory that the pinned scanner
+The `bundler-audit` CI job scans the base lockfiles
+(`gemfiles/ruby-X.Y.gemfile.lock`) for Ruby 3.1 and later. It fails the
+job for gems with high/critical CVE advisories. It also fails for any advisory that the pinned scanner
 cannot score. For example, a CVSS-v4-only advisory returns a `nil`
 criticality, and the task treats it as a failure too.
 
@@ -27,7 +27,7 @@ findings to `tmp/dependency_audit_findings.json`.
 1. Run `BUNDLE_GEMFILE=<affected gemfile> bundle update GEM_NAME` (or `bundle lock --update GEM_NAME`) to move the flagged gem to a patched version. Plain `bundle exec rake dependency:lock` will not move the version on its own.
 
 2. If no patched version exists for the Ruby/framework constraint in
-   that appraisal, document the exception in `.bundler-audit.yml`:
+   that base gemfile, document the exception in `.bundler-audit.yml`:
    - Use `ignore_gem_versions` first. It covers only the exact pinned
      gem and version. When you later bump the gem, the finding
      reappears instead of staying silently hidden.
