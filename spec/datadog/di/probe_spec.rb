@@ -769,4 +769,86 @@ RSpec.describe Datadog::DI::Probe do
       end
     end
   end
+
+  describe "span probes" do
+    let(:span_probe_args) do
+      {id: "span-42", type: :span, type_name: "Admin::UsersController", method_name: "index"}
+    end
+
+    context "with tags" do
+      let(:probe) do
+        described_class.new(**span_probe_args,
+          tags: ["team:debugger", "url:http://host:80", "flag", "team:apm", "debugger.probeid:other", " spaced : value "])
+      end
+
+      it "joins the type name and the method name into the span resource" do
+        expect(probe.span_resource).to eq "Admin::UsersController.index"
+      end
+
+      it "splits each tag at its first colon, skips a tag without a colon, keeps the last tag of a key, and sets the probe id" do
+        expect(probe.span_tags).to eq(
+          "team" => "apm",
+          "url" => "http://host:80",
+          "debugger.probeid" => "span-42",
+          " spaced " => " value ",
+        )
+        expect(probe.span_tags).to be_frozen
+      end
+
+      it "keeps the tags as given" do
+        expect(probe.tags).to eq ["team:debugger", "url:http://host:80", "flag", "team:apm", "debugger.probeid:other", " spaced : value "]
+      end
+    end
+
+    context "without tags" do
+      let(:probe) { described_class.new(**span_probe_args) }
+
+      it "carries the probe id as its only span tag" do
+        expect(probe.span_tags).to eq("debugger.probeid" => "span-42")
+      end
+    end
+
+    context "with tags that are not strings" do
+      it "raises ArgumentError" do
+        expect do
+          described_class.new(**span_probe_args, tags: ["team:debugger", 42])
+        end.to raise_error(ArgumentError, "Span probe tags must be an array of strings: span-42")
+      end
+    end
+
+    context "with log probe capture fields" do
+      it "raises ArgumentError" do
+        expect do
+          described_class.new(**span_probe_args, capture_snapshot: true)
+        end.to raise_error(ArgumentError, "Span probe must not specify log probe capture or template fields: span-42")
+      end
+    end
+
+    context "with metric probe fields" do
+      it "raises ArgumentError" do
+        expect do
+          described_class.new(**span_probe_args, metric_kind: :count)
+        end.to raise_error(ArgumentError, "Span probe must not specify metric probe fields: span-42")
+      end
+    end
+
+    context "on a line" do
+      it "raises ArgumentError stating that span probes on lines are not supported" do
+        expect do
+          described_class.new(id: "span-42", type: :span, file: "foo.rb", line_no: 5)
+        end.to raise_error(ArgumentError, "Span probes on lines are not supported: span-42")
+      end
+    end
+  end
+
+  describe "#span_resource and #span_tags" do
+    context "log probe" do
+      include_context "method probe"
+
+      it "are nil" do
+        expect(probe.span_resource).to be nil
+        expect(probe.span_tags).to be nil
+      end
+    end
+  end
 end

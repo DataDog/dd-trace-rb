@@ -509,6 +509,28 @@ RSpec.describe Datadog::DI::ProbeManager do
     end
   end
 
+  describe "#probe_span_finished_callback" do
+    let(:probe) do
+      Datadog::DI::Probe.new(
+        id: "test-span-probe", type: :span,
+        type_name: "ProbeManagerSpecTestClass", method_name: "bar",
+      )
+    end
+
+    before do
+      allow(probe_notification_builder).to receive(:build_emitting).and_return({status: "EMITTING"})
+      allow(probe_notifier_worker).to receive(:add_status)
+    end
+
+    it "queues the EMITTING status once for the spans of a probe" do
+      manager.probe_span_finished_callback(probe)
+      manager.probe_span_finished_callback(probe)
+
+      expect(probe_notifier_worker).to have_received(:add_status).with({status: "EMITTING"}, probe: probe).once
+      expect(probe.emitting_notified?).to be true
+    end
+  end
+
   describe "#probe_metric_recorded_callback" do
     let(:probe) do
       Datadog::DI::Probe.new(

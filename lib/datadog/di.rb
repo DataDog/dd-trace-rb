@@ -163,6 +163,23 @@ module Datadog
         built_tracer&.active_span
       end
 
+      # Starts a span through the tracer of the built component tree and
+      # makes it the active span; the caller finishes the span. Returns nil
+      # when tracing is not loaded, the tree is not built or the tracer is
+      # disabled, because a disabled tracer writes none of the spans that it
+      # creates.
+      #
+      # @param name [String] operation name of the span
+      # @param resource [String, nil] resource of the span
+      # @param tags [Hash{String => String}, nil] tags of the span
+      # @return [Datadog::Tracing::SpanOperation, nil]
+      def start_span(name, resource:, tags:)
+        tracer = built_tracer
+        return unless tracer&.enabled
+
+        tracer.trace(name, resource: resource, tags: tags)
+      end
+
       # Returns iseqs that correspond to loaded files (filtering out eval'd code).
       #
       # There are several types of iseqs returned by +all_iseqs+:

@@ -655,5 +655,62 @@ RSpec.describe Datadog::DI::ProbeBuilder do
         end
       end
     end
+
+    context "span probes" do
+      let(:base_span_spec) do
+        {"id" => "8b3b3c86-5c2a-4b1f-9d0c-1f2a3b4c5d6e",
+         "version" => 0,
+         "type" => "SPAN_PROBE",
+         "language" => "ruby",
+         "where" => {"typeName" => "Admin::UsersController", "methodName" => "index"},
+         "evaluateAt" => "EXIT",
+         "tags" => ["team:debugger"]}
+      end
+
+      context "on a method" do
+        let(:rc_probe_spec) { base_span_spec }
+
+        it "creates a span probe with the resource and the tags of its spans" do
+          expect(probe.type).to be :span
+          expect(probe.tags).to eq ["team:debugger"]
+          expect(probe.span_resource).to eq "Admin::UsersController.index"
+          expect(probe.span_tags).to eq(
+            "team" => "debugger",
+            "debugger.probeid" => "8b3b3c86-5c2a-4b1f-9d0c-1f2a3b4c5d6e",
+          )
+        end
+      end
+
+      context "with null tags" do
+        let(:rc_probe_spec) { base_span_spec.merge("tags" => nil) }
+
+        it "creates the probe with no tags" do
+          expect(probe.tags).to eq []
+          expect(probe.span_tags).to eq("debugger.probeid" => "8b3b3c86-5c2a-4b1f-9d0c-1f2a3b4c5d6e")
+        end
+      end
+
+      context "with tags that are not an array" do
+        let(:rc_probe_spec) { base_span_spec.merge("tags" => "team:debugger") }
+
+        it "raises ArgumentError" do
+          expect do
+            probe
+          end.to raise_error(ArgumentError, "Probe 8b3b3c86-5c2a-4b1f-9d0c-1f2a3b4c5d6e tags must be an array, got: String")
+        end
+      end
+
+      context "on a range of lines" do
+        let(:rc_probe_spec) do
+          base_span_spec.merge("where" => {"sourceFile" => "app/models/user.rb", "lines" => ["12-25"]})
+        end
+
+        it "raises ArgumentError stating that span probes on lines are not supported" do
+          expect do
+            probe
+          end.to raise_error(ArgumentError, "Span probes on lines are not supported: 8b3b3c86-5c2a-4b1f-9d0c-1f2a3b4c5d6e")
+        end
+      end
+    end
   end
 end
