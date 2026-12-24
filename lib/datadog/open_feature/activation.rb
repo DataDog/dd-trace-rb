@@ -9,7 +9,11 @@ require_relative "remote"
 
 module Datadog
   module OpenFeature
-    # Owns eager Remote Configuration and lazy agentless delivery activation.
+    # Owns Feature Flags delivery: Remote Configuration registration and agentless polling.
+    #
+    # It never starts Remote Configuration polling: that worker is shared by every product, so the core starts it,
+    # on the first request through Datadog's Rack middleware or when a reconfiguration replaces a started worker.
+    # A process that serves no such request, such as a job worker, never polls Remote Configuration.
     class Activation
       attr_reader :component, :failure
 
@@ -124,6 +128,10 @@ module Datadog
         @mutex.synchronize { @providers.keys }
       end
 
+      def delivery_source
+        @mutex.synchronize { @delivery_source }
+      end
+
       def after_fork
         FlagSelectionReporter.reset_once_guards
         inherited_providers, component = @mutex.synchronize do
@@ -132,10 +140,8 @@ module Datadog
         inherited_providers.each { |provider| provider.send(:after_fork, component) }
 
         configuration_source, dropped_flag_selection = @mutex.synchronize do
-          if @shutdown || !@delivery_started
+          if @shutdown || !@delivery_started || @delivery_source == Configuration::Source::REMOTE_CONFIG
             [nil, nil]
-          elsif @delivery_source == Configuration::Source::REMOTE_CONFIG
-            [@remote, nil]
           else
             [@configuration_source, (@claimed_flag_selection if @flag_selection_dropped)]
           end
@@ -158,7 +164,7 @@ module Datadog
           return unless @providers.empty?
           if @delivery_source == Configuration::Source::REMOTE_CONFIG && @delivery_started
             # Remote Configuration is process-scoped and may already hold configuration needed by the next provider.
-            @logger.debug { "Feature Flags: provider detached; process-scoped Remote Configuration remains active" }
+            @logger.debug { "Feature Flags: provider detached; process-scoped Remote Configuration stays registered" }
             [nil, nil]
           else
             previous_source = @configuration_source
@@ -286,7 +292,7 @@ module Datadog
         when Configuration::Source::AGENTLESS
           start_agentless(flag_selection)
         when Configuration::Source::REMOTE_CONFIG
-          start_remote_configuration
+          register_remote_configuration
         else
           @failure = "Feature Flags configuration source is unavailable"
           false
@@ -472,7 +478,7 @@ module Datadog
         !!replacement&.handover_lost?
       end
 
-      def start_remote_configuration
+      def register_remote_configuration
         remote = @remote
         unless remote
           @failure = "Feature Flags Remote Configuration is unavailable"
@@ -493,16 +499,28 @@ module Datadog
           products: Remote.products,
           receivers: receivers,
         )
-        remote.start
         @logger.debug do
           sdk_env = @settings.env ? "sdk_env=#{@settings.env.inspect}" : "sdk_env is unset"
-          "Feature Flags: started Remote Configuration source (#{sdk_env}) using Datadog Agent"
+          "Feature Flags: registered Remote Configuration source (#{sdk_env}); polling starts on the first " \
+            "request through Datadog's Rack middleware or when a reconfiguration replaces a started worker"
         end
         true
       end
 
       def configuration_changed(event)
-        notify_providers(@mutex.synchronize { @providers.keys }, event)
+        providers, remote_delivery = @mutex.synchronize do
+          [@providers.keys, @delivery_source == Configuration::Source::REMOTE_CONFIG]
+        end
+        notify_providers(providers, event)
+        return unless remote_delivery && event == Component::CONFIGURATION_READY
+
+        # Remote Configuration releases the first request when this returns, but the SDK marks providers
+        # ready on another thread. Without this wait, the request can evaluate defaults.
+        deadline = Core::Utils::Time.get_time + @settings.remote.boot_timeout_seconds
+        providers.each do |provider|
+          remaining = deadline - Core::Utils::Time.get_time
+          break unless remaining.positive? && provider.send(:wait_for_initialization, remaining)
+        end
       end
     end
   end

@@ -1,6 +1,0 @@
-{
-  "type": "Changed",
-  "product": "Tracing",
-  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6807",
-  "message": "With `DD_LOGS_OTEL_ENABLED=true`, drop injected `dd` correlation attributes that duplicate an exported log record's own trace context, for example from the SemanticLogger 5 OpenTelemetry appender."
-}

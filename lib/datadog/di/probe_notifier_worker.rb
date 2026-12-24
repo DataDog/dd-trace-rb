@@ -8,7 +8,8 @@ require_relative "snapshot_event"
 module Datadog
   module DI
     # Background worker thread for sending probe statuses and snapshots
-    # to the backend (via the agent).
+    # to the backend (via the agent), and for submitting metric probe
+    # points to DogStatsD.
     #
     # The loop inside the worker rescues all exceptions to prevent termination
     # due to unhandled exceptions raised by any downstream code.
@@ -39,11 +40,14 @@ module Datadog
       # @param telemetry [Datadog::Core::Telemetry::Component, nil] component worker errors are reported through
       # @param guardrails_telemetry [GuardrailsTelemetry] emitter for the canonical
       #   guardrails drop metric at the queue-full admission drop
+      # @param metric_emitter [MetricEmitter, nil] emitter whose pending metric
+      #   probe points the worker submits, or nil when unavailable
       def initialize(settings, logger, agent_settings:,
-        probe_repository:, probe_notification_builder:, guardrails_telemetry:, telemetry: nil)
+        probe_repository:, probe_notification_builder:, guardrails_telemetry:, metric_emitter: nil, telemetry: nil)
         @settings = settings
         @telemetry = telemetry
         @guardrails_telemetry = guardrails_telemetry
+        @metric_emitter = metric_emitter
         @status_queue = []
         @snapshot_queue = []
         @agent_settings = agent_settings
@@ -79,13 +83,16 @@ module Datadog
       # The guardrails metric emitter.
       # @return [GuardrailsTelemetry]
       attr_reader :guardrails_telemetry
-      attr_reader :agent_settings
       attr_reader :probe_repository
       attr_reader :probe_notification_builder
+      # The emitter whose pending metric probe points the worker submits.
+      # @return [MetricEmitter, nil]
+      attr_reader :metric_emitter
 
       # Starts the background worker thread.
       #
-      # The thread batches and sends probe statuses and snapshots to the agent.
+      # The thread batches and sends probe statuses and snapshots to the agent,
+      # and submits the metric emitter's pending points.
       # If the process forks, the thread is automatically restarted in the child.
       #
       # @return [void]
@@ -94,53 +101,60 @@ module Datadog
         @stop_requested = false
         logger.trace { "di: starting probe notifier: pid #{$$}" }
         @thread = Thread.new do
-          loop do
-            stopping = @stop_requested
+          # Every call on this thread is DI-internal, so the thread enters the
+          # re-entrancy guard for its lifetime, and customer probes on methods
+          # that the sends call (e.g. Hash#each in the metric submission)
+          # reach the original method. A probe hit here would queue a point
+          # or a snapshot whose send calls the method again.
+          with_reentrancy_guard do
+            loop do
+              stopping = @stop_requested
 
-            # Skip the cooldown wait when a flush was requested or the
-            # worker is stopping, so queued events are sent immediately.
-            # `stopping` is sampled at the top of the loop so a stop
-            # requested mid-send still finishes the send and drains
-            # below; `@stop_requested` is re-read right before the wait
-            # so a stop requested while awake skips the sleep entirely.
-            if !stopping && @lock.synchronize { @flush } == 0
-              sleep_remaining = @lock.synchronize do
-                if @sleep_remaining&.positive?
-                  # Recalculate how much sleep time is remaining, then sleep that long.
-                  set_sleep_remaining
-                else
-                  0
+              # Skip the cooldown wait when a flush was requested or the
+              # worker is stopping, so queued events are sent immediately.
+              # `stopping` is sampled at the top of the loop so a stop
+              # requested mid-send still finishes the send and drains
+              # below; `@stop_requested` is re-read right before the wait
+              # so a stop requested while awake skips the sleep entirely.
+              if !stopping && @lock.synchronize { @flush } == 0
+                sleep_remaining = @lock.synchronize do
+                  if @sleep_remaining&.positive?
+                    # Recalculate how much sleep time is remaining, then sleep that long.
+                    set_sleep_remaining
+                  else
+                    0
+                  end
+                end
+
+                if sleep_remaining > 0
+                  # Do not need to update @wake_scheduled here because
+                  # wake-up is already scheduled for the earliest possible time.
+                  wake.wait(sleep_remaining) unless @stop_requested
+                  next
                 end
               end
 
-              if sleep_remaining > 0
-                # Do not need to update @wake_scheduled here because
-                # wake-up is already scheduled for the earliest possible time.
-                wake.wait(sleep_remaining) unless @stop_requested
-                next
+              begin
+                more = maybe_send
+              rescue Exception => exc # standard:disable Lint/RescueException
+                Datadog::DI.reraise_if_fatal(exc)
+                raise if settings.dynamic_instrumentation.internal.propagate_all_exceptions
+
+                logger.debug { "di: error in probe notifier worker: #{exc.class}: #{exc.message} (at #{exc.backtrace&.first})" }
+                telemetry&.report(exc, description: "Error in probe notifier worker")
               end
-            end
+              # A nil `more` marks an internal failure (a lock error inside
+              # maybe_send, or an exception in the loop-level rescue), not an
+              # empty queue: treat it as work remaining so a stopping worker
+              # keeps draining instead of breaking with queued events.
+              more = true if more.nil?
+              break if stopping && !more
 
-            begin
-              more = maybe_send
-            rescue Exception => exc # standard:disable Lint/RescueException
-              Datadog::DI.reraise_if_fatal(exc)
-              raise if settings.dynamic_instrumentation.internal.propagate_all_exceptions
-
-              logger.debug { "di: error in probe notifier worker: #{exc.class}: #{exc.message} (at #{exc.backtrace&.first})" }
-              telemetry&.report(exc, description: "Error in probe notifier worker")
+              @lock.synchronize do
+                @wake_scheduled = more
+              end
+              wake.wait(more ? min_send_interval : nil) unless @stop_requested
             end
-            # A nil `more` marks an internal failure (a lock error inside
-            # maybe_send, or an exception in the loop-level rescue), not an
-            # empty queue: treat it as work remaining so a stopping worker
-            # keeps draining instead of breaking with queued events.
-            more = true if more.nil?
-            break if stopping && !more
-
-            @lock.synchronize do
-              @wake_scheduled = more
-            end
-            wake.wait(more ? min_send_interval : nil) unless @stop_requested
           end
         end
         @pid = Process.pid
@@ -178,7 +192,8 @@ module Datadog
       #
       # This method is used by the test suite to wait until notifications have
       # been sent out, and could be used for graceful stopping of the
-      # worker thread.
+      # worker thread. It also waits until the worker has submitted the
+      # metric emitter's pending points.
       def flush
         @lock.synchronize do
           @flush += 1
@@ -190,7 +205,7 @@ module Datadog
             end
 
             io_in_progress, queues_empty = @lock.synchronize do
-              [io_in_progress?, status_queue.empty? && snapshot_queue.empty?]
+              [io_in_progress?, status_queue.empty? && snapshot_queue.empty? && !metric_emitter&.pending?]
             end
 
             if io_in_progress
@@ -213,10 +228,65 @@ module Datadog
         end
       end
 
+      # Schedules the submission of the metric emitter's pending points,
+      # with the minimum send interval that {#add_status} and
+      # {#add_snapshot} apply to their sends.
+      #
+      # @return [void]
+      def schedule_metric_flush
+        return unless metric_emitter
+
+        with_reentrancy_guard { wake_for_send }
+        nil
+      end
+
       private
 
       attr_reader :wake
       attr_reader :thread
+      attr_reader :agent_settings
+
+      # Runs the block with the DI re-entrancy guard held.
+      #
+      # Scheduling a send reads DI configuration and writes debug and trace
+      # logs, which can call stdlib methods (e.g. Set#include? via the
+      # configuration layer's supported-configuration lookup). If a customer
+      # has a method probe on such a method, firing it here would re-enter
+      # the worker through a probe callback and deadlock on @lock (recursive
+      # locking). Holding the guard lets those DI-internal calls reach the
+      # original method without firing the probe. The prior state is
+      # restored afterwards, so a caller that already holds the guard (e.g.
+      # run_method_probe post-processing calling add_snapshot) is not
+      # cleared early.
+      #
+      # @return [Object] the block's value
+      def with_reentrancy_guard
+        was_in_probe = Datadog::DI.in_probe?
+        Datadog::DI.enter_probe unless was_in_probe
+        begin
+          yield
+        ensure
+          Datadog::DI.leave_probe unless was_in_probe
+        end
+      end
+
+      # Wakes the worker thread at once when the minimum send interval has
+      # elapsed since the last send, and starts the thread again when the
+      # process forked since the thread started.
+      #
+      # @return [void]
+      def wake_for_send
+        @lock.synchronize do
+          unless @wake_scheduled
+            @wake_scheduled = true
+            set_sleep_remaining
+            wake.signal
+          end
+        end
+
+        start
+        nil
+      end
 
       # Convenience method to keep line length reasonable in the rest of the file.
       def min_send_interval
@@ -318,24 +388,11 @@ module Datadog
         #   snapshot event's guardrails event type
         # @return [void]
         define_method("add_#{event_type}") do |event, probe: nil|
-          # Enqueueing reads DI configuration and writes debug/trace logs, both
-          # of which can call stdlib methods (e.g. Set#include? via the
-          # configuration layer's supported-configuration lookup). If a customer
-          # has a method probe on such a method, firing it here would re-enter
-          # the worker through probe_executed_callback and deadlock on @lock
-          # (recursive locking). Hold the re-entrancy guard for the duration so
-          # those DI-internal calls reach the original method without firing the
-          # probe. Restore the prior state afterwards so a caller that already
-          # holds the guard (e.g. run_method_probe post-processing calling
-          # add_snapshot) is not cleared early.
-          #
           # Steep cannot type the receiver inside this define_method block,
           # so the attr_reader, private method, and instance variable reads
-          # below wrongly report NoMethod, UnknownInstanceVariable, and
-          # FallbackAny diagnostics; each occurrence is marked.
-          was_in_probe = Datadog::DI.in_probe?
-          Datadog::DI.enter_probe unless was_in_probe
-          begin
+          # below wrongly report NoMethod and FallbackAny diagnostics; each
+          # occurrence is marked.
+          with_reentrancy_guard do # steep:ignore NoMethod
             @lock.synchronize do # steep:ignore FallbackAny
               queue = send("#{event_type}_queue") # steep:ignore NoMethod
               guardrails_event_type = if event_type == :snapshot
@@ -378,23 +435,7 @@ module Datadog
               end
             end
 
-            # Figure out whether to wake up the worker thread.
-            # If minimum send interval has elapsed since the last send,
-            # wake up immediately.
-            @lock.synchronize do # steep:ignore FallbackAny
-              unless @wake_scheduled # steep:ignore FallbackAny
-                @wake_scheduled = true # steep:ignore UnknownInstanceVariable
-                set_sleep_remaining # steep:ignore NoMethod
-                wake.signal # steep:ignore NoMethod
-              end
-            end
-
-            # Worker could be not running if the process forked - check and
-            # start it again in this case.
-            start # steep:ignore NoMethod
-            nil
-          ensure
-            Datadog::DI.leave_probe unless was_in_probe
+            wake_for_send # steep:ignore NoMethod
           end
         end
 
@@ -464,7 +505,40 @@ module Datadog
 
       def maybe_send
         rv = maybe_send_status
-        maybe_send_snapshot || rv
+        rv = maybe_send_snapshot || rv
+        maybe_send_metrics || rv
+      end
+
+      # Submits the metric emitter's pending points. A flush that submitted
+      # points counts as a send for the minimum send interval.
+      #
+      # The I/O flag is set before the emitter takes its pending points.
+      # #flush reads the flag and the emitter's pending state under @lock,
+      # so it observes either the pending points or the submission in
+      # progress.
+      #
+      # @return [Boolean] true when the flush submitted points
+      def maybe_send_metrics
+        emitter = metric_emitter
+        return false unless emitter
+
+        @lock.synchronize do
+          @io_in_progress = true
+        end
+        begin
+          submitted = emitter.flush
+          if submitted
+            time = Core::Utils::Time.get_time
+            @lock.synchronize do
+              @last_sent = time
+            end
+          end
+          submitted
+        ensure
+          @lock.synchronize do
+            @io_in_progress = false
+          end
+        end
       end
     end
   end

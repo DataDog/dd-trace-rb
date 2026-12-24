@@ -1,5 +1,8 @@
 require "datadog/di/spec_helper"
 require "datadog/di/probe_notifier_worker"
+require "datadog/di/metric_emitter"
+require "datadog/di/probe"
+require "datadog/statsd"
 require "logger"
 
 RSpec.describe Datadog::DI::ProbeNotifierWorker do
@@ -43,6 +46,10 @@ RSpec.describe Datadog::DI::ProbeNotifierWorker do
     Datadog::DI::GuardrailsTelemetry.new(telemetry: telemetry)
   end
 
+  let(:metric_emitter) do
+    instance_double(Datadog::DI::MetricEmitter, flush: false, pending?: false)
+  end
+
   let(:default_probe_repository) do
     instance_double(Datadog::DI::ProbeRepository)
   end
@@ -59,6 +66,7 @@ RSpec.describe Datadog::DI::ProbeNotifierWorker do
       guardrails_telemetry: guardrails_telemetry,
       probe_repository: default_probe_repository,
       probe_notification_builder: default_probe_notification_builder,
+      metric_emitter: metric_emitter,
     )
   end
 
@@ -404,6 +412,95 @@ RSpec.describe Datadog::DI::ProbeNotifierWorker do
       end
     end
 
+    shared_context "with a metric emitter that submits through a DogStatsD double" do
+      let(:statsd) { instance_double(Datadog::Statsd, count: nil, flush: nil) }
+      let(:metric_emitter) do
+        Datadog::DI::MetricEmitter.new(instance_double(Datadog::DI::Logger).as_null_object, telemetry: nil, statsd: statsd)
+      end
+      let(:metric_probe) do
+        Datadog::DI::Probe.new(
+          id: "worker-spec-metric-probe", type: :metric,
+          type_name: "Foo", method_name: "bar",
+          metric_kind: :count, metric_name: "worker.spec.metric",
+        )
+      end
+    end
+
+    describe "#schedule_metric_flush" do
+      include_context "with a metric emitter that submits through a DogStatsD double"
+
+      it "submits the recorded points on the worker thread" do
+        submitting_threads = []
+        allow(statsd).to receive(:count) { submitting_threads << Thread.current }
+
+        metric_emitter.record(metric_probe, 1)
+        worker.schedule_metric_flush
+        worker.flush
+
+        expect(statsd).to have_received(:count).with(
+          "dynamic.instrumentation.metric.probe.worker.spec.metric", 1,
+          tags: ["debugger.probeid:worker-spec-metric-probe"],
+        )
+        expect(statsd).to have_received(:flush)
+        expect(submitting_threads).to eq([worker.send(:thread)])
+        expect(metric_emitter.pending?).to be false
+      end
+
+      it "counts a flush that submitted points as a send for the minimum send interval" do
+        metric_emitter.record(metric_probe, 1)
+        worker.schedule_metric_flush
+        worker.flush
+
+        expect(worker.send(:last_sent)).to be_a(Numeric)
+      end
+
+      context "when metric_emitter is nil" do
+        let(:metric_emitter) { nil }
+
+        it "does not fail on flush or schedule_metric_flush" do
+          expect { worker.schedule_metric_flush }.not_to raise_error
+          expect { worker.flush }.not_to raise_error
+          expect(worker.send(:maybe_send_metrics)).to be false
+        end
+      end
+    end
+
+    describe "#flush" do
+      context "when the worker thread is submitting metric probe points" do
+        include_context "with a metric emitter that submits through a DogStatsD double"
+
+        let(:submitting) { Queue.new }
+        let(:release_submission) { Queue.new }
+        let(:finished_submissions) { [] }
+
+        before do
+          allow(statsd).to receive(:count) do
+            submitting << true
+            release_submission.pop
+            finished_submissions << true
+          end
+          # The stubbed sleep releases the submission, so the submission
+          # finishes only when #flush waits for it.
+          allow(worker).to receive(:sleep).and_wrap_original do |original, duration|
+            release_submission << true
+            original.call(duration)
+          end
+
+          metric_emitter.record(metric_probe, 1)
+          worker.schedule_metric_flush
+          Timeout.timeout(2) { submitting.pop }
+        end
+
+        after { release_submission << true }
+
+        it "returns after the submission finishes" do
+          Timeout.timeout(5) { worker.flush }
+
+          expect(finished_submissions).to eq([true])
+        end
+      end
+    end
+
     describe "#add_status" do
       let(:status) do
         {status: "received"}.freeze
@@ -480,6 +577,7 @@ RSpec.describe Datadog::DI::ProbeNotifierWorker do
           guardrails_telemetry: guardrails_telemetry,
           probe_repository: probe_repository,
           probe_notification_builder: probe_notification_builder,
+          metric_emitter: metric_emitter,
         )
       end
 
@@ -583,6 +681,7 @@ RSpec.describe Datadog::DI::ProbeNotifierWorker do
           guardrails_telemetry: guardrails_telemetry,
           probe_repository: real_probe_repository,
           probe_notification_builder: error_probe_notification_builder,
+          metric_emitter: metric_emitter,
         )
       end
 
@@ -632,6 +731,7 @@ RSpec.describe Datadog::DI::ProbeNotifierWorker do
         guardrails_telemetry: Datadog::DI::GuardrailsTelemetry.new(telemetry: telemetry),
         probe_repository: default_probe_repository,
         probe_notification_builder: default_probe_notification_builder,
+        metric_emitter: metric_emitter,
       )
     end
 
