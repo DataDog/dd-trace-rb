@@ -16,7 +16,7 @@ include:
   - local: ".gitlab/benchmarks.yml"
   - project: "DataDog/apm-reliability/apm-sdks-benchmarks"
     file: ".gitlab/ci-ruby-acme-parallel.yml"
-    ref: "21bd980b848fa2a6159b4ba70043e5fc2f162a58" # apm-sdks-benchmarks#391 merge commit
+    ref: "bb0da92a0abdedebd74e47eebb85fe19b06b814e" # apm-sdks-benchmarks#398 + main
   # Speedlab macrobenchmarks measuring this pipeline's build; allowed to fail, started per
   # the workflow:rules below. See .gitlab/benchmarks/README.md.
   - project: "DataDog/apm-reliability/speedlab"
@@ -284,24 +284,6 @@ configure_system_tests:
     SYSTEM_TESTS_REF: 749fafec1a62b187608519c7df52f4cfca82e050 # Automated: Updated by .github/workflows/update-system-tests.yml.
     SYSTEM_TESTS_SCENARIOS_GROUPS: "simple_onboarding,simple_onboarding_appsec,lib-injection,docker_ssi"
     SYSTEM_TEST_BUILD_ATTEMPTS: 3
-
-save_versions:
-  # git >= 2.32 is required so the runner-injected GIT_CONFIG_GLOBAL
-  # (gitretriever mirror auth) is honored. ruby:3.2.x images ship git 2.30.
-  image: $DOCKER_REGISTRY/images/mirror/ruby:3.4.4
-  stage: package
-  needs: []
-  script:
-    - git fetch --all
-    - echo COMMIT_SHA_1X=$(git rev-parse origin/1.x-stable) >> upstream.env
-    - echo COMMIT_SHA_2X=$(git rev-parse origin/master) >> upstream.env
-  artifacts:
-    paths:
-      - upstream.env
-
-deploy_to_reliability_env:
-  needs:
-    - save_versions
 
 # Config inversion CI steps
 validate_supported_configurations_v2_local_file:

@@ -1,5 +1,6 @@
 require "datadog/di/spec_helper"
 require "datadog/di"
+require "timeout"
 
 # Note: this file contains integration tests for instrumentation.
 # This level of testing requires using ProbeManager in addition to Instrumenter.
@@ -52,6 +53,10 @@ class InstrumentationSpecTestClass
 
   def collection_method(items)
     items
+  end
+
+  def called_while_sending
+    nil
   end
 end
 
@@ -118,7 +123,7 @@ RSpec.describe "Instrumentation integration" do
     # Call start! so probe installation actually proceeds — the
     # definition trace point is disabled until start!, and the probe
     # notifier worker isn't running until start!.
-    Datadog::DI::Component.build(settings, agent_settings, logger, telemetry: telemetry).tap do |component|
+    Datadog::DI::Component.build(settings, agent_settings, logger, telemetry: telemetry, statsd: nil).tap do |component|
       if component.nil?
         raise "Component failed to create - unsuitable environment? Check log entries"
       end
@@ -426,6 +431,45 @@ RSpec.describe "Instrumentation integration" do
               captures: {},
             )
           end
+        end
+      end
+
+      context "with another log probe on a method that the snapshot send calls" do
+        let(:probe) do
+          Datadog::DI::Probe.new(id: "1234", type: :log,
+            type_name: "InstrumentationSpecTestClass", method_name: "test_method",
+            capture_snapshot: false)
+        end
+
+        let(:send_callee_probe) do
+          Datadog::DI::Probe.new(id: "send-callee", type: :log,
+            type_name: "InstrumentationSpecTestClass", method_name: "called_while_sending",
+            capture_snapshot: false)
+        end
+
+        let(:sent_events) { [] }
+
+        before do
+          # The transport double calls the probed method while it sends the
+          # first batch, in place of the Ruby methods that the real input
+          # transport calls during a send.
+          allow(input_transport).to receive(:send_input) do |batch, *_args|
+            first_batch = sent_events.empty?
+            sent_events.concat(batch)
+            InstrumentationSpecTestClass.new.called_while_sending if first_batch
+          end
+
+          probe_manager.add_probe(send_callee_probe)
+          probe_manager.add_probe(probe)
+        end
+
+        it "sends the snapshot of the application call only" do
+          expect(InstrumentationSpecTestClass.new.test_method).to eq(42)
+
+          Timeout.timeout(5) { component.probe_notifier_worker.flush }
+
+          probe_ids = sent_events.map { |event| event.payload.dig(:debugger, :snapshot, :probe, :id) }
+          expect(probe_ids).to eq(["1234"])
         end
       end
 
