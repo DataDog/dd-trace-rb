@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "../utils/view_path"
+
 module Datadog
   module Tracing
     module Contrib
@@ -14,13 +16,7 @@ module Datadog
             return if identifier.nil?
 
             base_path = Datadog.configuration.tracing[:view_component][:component_base_path]
-            _, separator, relative_path = identifier.partition(base_path)
-
-            if separator.empty?
-              identifier.split("/")[-1]
-            else
-              relative_path
-            end
+            Contrib::Utils::ViewPath.normalize(identifier, base_path: base_path)
           end
         end
       end
