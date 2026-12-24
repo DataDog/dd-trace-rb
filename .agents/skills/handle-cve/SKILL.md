@@ -55,24 +55,18 @@ docker compose run --rm tracer-4.0 sh -c \
 All commands in this skill run in the containers from `docker-compose.yml`.
 Each `tracer-X.Y` service uses one Ruby version and its own default Gemfile.
 
-Then use the `Matrixfile` to find which tests run each affected lockfile.
-These tests can run on more Ruby versions than the audit covers. The audit
-reports nothing for those other versions, but an upgrade can still break
-them, so test them too.
+Then use the `Matrixfile` to find which tests use each affected lockfile.
 
-1. The lockfile name contains the gemset:
-   `ruby_3.3_mongo_latest.gemfile.lock` is gemset `mongo-latest`
-   (`_` becomes `-` in the `Matrixfile`).
-2. Find the gemset in the `Matrixfile`. The entry gives the rake task and
-   the Ruby versions it runs on.
-3. A gem can have several gemsets. `mongo` also has `mongo-min`, which pins
-   the oldest tested version. Both map to `test:mongodb`, so one advisory
-   can affect two lockfiles per Ruby version.
+1. The audit checks only the base lockfiles. `ruby-3.3.gemfile.lock` is
+   the lockfile of `gemfiles/ruby-3.3.gemfile`, the base gemfile for
+   Ruby 3.3.
+2. A `Matrixfile` entry uses the base gemfile when its gemset is `""`.
+   The entry gives the rake task and the Ruby versions it runs on.
+3. A base lockfile affects only the tests on its own Ruby version.
 
 ```ruby
-"mongodb" => {
-  "mongo-latest" => "✅ 2.5 / ✅ 2.6 / ✅ 2.7 / ✅ 3.0 / ✅ 3.1 / ✅ 3.2 / ✅ 3.3 / ✅ 3.4 / ✅ 4.0",
-  "mongo-min"    => "✅ 2.5 / ✅ 2.6 / ✅ 2.7 / ✅ 3.0 / ✅ 3.1 / ✅ 3.2 / ✅ 3.3 / ✅ 3.4 / ✅ 4.0",
+"tasks" => {
+  "" => "✅ 2.5 / ✅ 2.6 / ✅ 2.7 / ✅ 3.0 / ✅ 3.1 / ✅ 3.2 / ✅ 3.3 / ✅ 3.4 / ✅ 4.0 / ✅ 4.1",
 },
 ```
 
@@ -100,7 +94,7 @@ not change the decision.
    exception. If not, it stays on the old version without an exception,
    since the audit reports nothing for it.
 
-Example advisory, for the mongo case above:
+Example advisory from ruby-advisory-db:
 
 ```yaml
 ---
@@ -137,7 +131,7 @@ Making the audit pass is urgent. If removing the vulnerable version is a lot of 
 For each lockfile, there are two options:
 
 1. Upgrade the lockfile to a patched version. This both unblocks and fixes.
-   Small fixes needed for the integration go in the same change.
+   Small fixes that the upgrade needs go in the same change.
 2. Add an exception: keep the vulnerable version, and add a documented
    entry in `.bundler-audit.yml` to ignore the finding. Add a follow-up
    issue for the real fix. An entry ignores either a whole advisory id, or
@@ -151,7 +145,7 @@ For each affected lockfile:
 
 ```text
 Can this lockfile use a patched version (on its Ruby version, and within
-the gemset's constraints)?
+the constraints of its base gemfile)?
 ├─ yes → update the lockfile and run the tests from section 2:
 │      ├─ pass → upgrade
 │      ├─ fail, small fix → upgrade, with the fix in the same change
@@ -181,14 +175,15 @@ docker compose run --rm tracer-<RUBY> bundle exec rake test:<TASK>
 ```
 
 To add an exception, add the entry to `.bundler-audit.yml`. Follow the
-existing entries. Each entry documents the advisory id, the gem and exact
-version, and why it cannot be upgraded. It also documents when the entry
-can be removed. If the fix is deferred, the entry names the follow-up
-issue.
+example entries in the comments of that file. Each entry documents the
+advisory id, the gem and exact version, and why it cannot be upgraded. It
+also documents when the entry can be removed. If the fix is deferred, the
+entry names the follow-up issue.
 
 If it is unclear how much work an upgrade is, read `CASE-STUDIES.md`. It
-holds two real cases. In both, the blocker was a deliberately pinned
-gemset, the test infrastructure, or a fix only available as a prerelease.
+describes two real cases from appraisal lockfiles, which the audit scanned
+at that time. In both, the blocker was a deliberately pinned gemset, the
+test infrastructure, or a fix only available as a prerelease.
 
 This section is done when every lockfile from section 2 is either upgraded or
 kept with its vulnerable version recorded in the narrowest possible
