@@ -2,6 +2,8 @@
 
 require_relative "../core/ddsketch"
 require_relative "../core/remote/dispatcher"
+require_relative "../core/remote/configuration/error"
+require_relative "../core/utils/truncation"
 require_relative "configuration/dynamic"
 
 module Datadog
@@ -66,13 +68,11 @@ module Datadog
             next unless content.path.product == PRODUCT
 
             begin
-              config = parse_content(content)
-              unless config.is_a?(Hash)
-                # A syntactically valid but non-object payload (null, [], 42)
-                # would later make config_priority raise outside this per-content
-                # rescue and abort the whole merge, erroring valid configs too.
-                raise TypeError, "APM_TRACING remote config must be a JSON object, got #{config.class}"
-              end
+              # parse_json_object rejects a syntactically valid but non-object
+              # payload (null, [], 42) inside this per-content rescue. Such a
+              # payload would otherwise make config_priority raise outside this
+              # rescue and abort the whole merge, erroring valid configs too.
+              config = content.parse_json_object
               # A present but non-object lib_config (e.g. {"lib_config": []}) is a
               # schema violation the customer can fix. Acknowledging it as applied
               # would tell the backend the config was successfully applied when it
@@ -81,16 +81,18 @@ module Datadog
               # carries no overrides and is left as a no-op.
               lib_config = config["lib_config"]
               if !lib_config.nil? && !lib_config.is_a?(Hash)
-                raise TypeError, "APM_TRACING lib_config must be a JSON object, got #{lib_config.class}"
+                raise Core::Remote::Configuration::Error.invalid_data_type(
+                  lib_config, field: "APM_TRACING lib_config", expected_type: Hash,
+                )
               end
               parsed << [content, config]
             rescue => e
-              Datadog.logger.debug { "APM_TRACING RC: skipping unparseable config: #{e.class}: #{e.message}" }
+              Datadog.logger.debug { "APM_TRACING RC: skipping unparseable config: #{Core::Utils::Truncation.describe_exception(e)}" }
               Datadog.send(:components, allow_initialization: false)&.telemetry&.report(
                 e,
                 description: "Failed to parse APM_TRACING remote config",
               )
-              content.errored("#{e.class}: #{e.message}: #{Array(e.backtrace).join("\n")}")
+              content.errored(Core::Utils::Truncation.describe_exception_with_backtrace(e))
               unparseable_contents << content
             end
           end
@@ -137,13 +139,13 @@ module Datadog
           parsed.each { |content, _config| content.applied }
           nil
         rescue => e
-          Datadog.logger.debug { "APM_TRACING RC: failed to apply configs: #{e.class}: #{e.message}" }
+          Datadog.logger.debug { "APM_TRACING RC: failed to apply configs: #{Core::Utils::Truncation.describe_exception(e)}" }
           Datadog.send(:components, allow_initialization: false)&.telemetry&.report(
             e,
             description: "Failed to apply APM_TRACING remote configs",
           )
           parsed&.each do |content, _config|
-            content.errored("#{e.class}: #{e.message}: #{Array(e.backtrace).join("\n")}")
+            content.errored(Core::Utils::Truncation.describe_exception_with_backtrace(e))
           end
           nil
         end
@@ -234,6 +236,9 @@ module Datadog
           end
 
           unless di_enabled.nil?
+            # Coerce to a boolean so the value matches the handle_rc_enablement
+            # contract regardless of the JSON type the backend sent.
+            di_enabled = di_enabled ? true : false
             # repository is forwarded for the stopped->started replay in
             # Datadog::DI::Remote.handle_rc_enablement.
             Datadog::DI::Remote.handle_rc_enablement(di_enabled, repository)
@@ -277,12 +282,6 @@ module Datadog
         def receiver(products = [PRODUCT], &block)
           matcher = Core::Remote::Dispatcher::Matcher::Product.new(products)
           [Core::Remote::Dispatcher::Receiver.new(matcher, initial_reconcile: true, &block)]
-        end
-
-        private
-
-        def parse_content(content)
-          JSON.parse(content.data)
         end
       end
     end

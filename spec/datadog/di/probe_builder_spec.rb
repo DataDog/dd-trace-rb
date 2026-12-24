@@ -193,6 +193,35 @@ RSpec.describe Datadog::DI::ProbeBuilder do
       end
     end
 
+    context "when an entry without a type is longer than 2003 characters" do
+      let(:rc_probe_spec) do
+        {"id" => "3ecfd456-2d7c-4359-a51f-d4cc44141ffe", "where" => {"typeName" => "x" * 5000}}
+      end
+
+      it "raises ArgumentError reporting the entry truncated to its first and last 1000 characters" do
+        expect { probe }.to raise_error(ArgumentError) do |error|
+          expect(error.message).to start_with("Malformed remote configuration entry for probe: KeyError: ")
+          expect(error.message).not_to include("x" * 2001)
+        end
+      end
+    end
+
+    context "when an entry with a malformed condition specification is longer than 2003 characters" do
+      let(:rc_probe_spec) do
+        {"id" => "3ecfd456-2d7c-4359-a51f-d4cc44141ffe",
+         "type" => "LOG_PROBE",
+         "when" => {"dsl" => "true"},
+         "where" => {"typeName" => "x" * 5000}}
+      end
+
+      it "raises ArgumentError reporting the entry truncated to its first and last 1000 characters" do
+        expect { probe }.to raise_error(ArgumentError) do |error|
+          expect(error.message).to start_with("Malformed condition specification for probe: ")
+          expect(error.message).not_to include("x" * 2001)
+        end
+      end
+    end
+
     context "empty input" do
       let(:rc_probe_spec) { {} }
 
@@ -200,6 +229,20 @@ RSpec.describe Datadog::DI::ProbeBuilder do
         expect do
           probe
         end.to raise_error(ArgumentError, /Malformed remote configuration entry/)
+      end
+    end
+
+    context "when id is not a String" do
+      let(:rc_probe_spec) do
+        {"id" => 42,
+         "type" => "LOG_PROBE",
+         "where" => {"typeName" => "Foo", "methodName" => "bar"}}
+      end
+
+      it "raises Configuration::Error with the offending value" do
+        expect do
+          probe
+        end.to raise_error(Datadog::Core::Remote::Configuration::Error, "Invalid type for id: expected String: 42")
       end
     end
 
@@ -299,8 +342,8 @@ RSpec.describe Datadog::DI::ProbeBuilder do
           base_spec.merge("captureExpressions" => 5)
         end
 
-        it "raises ArgumentError with the offending type" do
-          expect { probe }.to raise_error(ArgumentError, /captureExpressions must be an array, got: Integer/)
+        it "raises Configuration::Error with the offending value" do
+          expect { probe }.to raise_error(Datadog::Core::Remote::Configuration::Error, /Invalid type for captureExpressions: expected Array: 5/)
         end
       end
 
@@ -353,8 +396,8 @@ RSpec.describe Datadog::DI::ProbeBuilder do
           base_spec.merge("captureExpressions" => {"name" => "x"})
         end
 
-        it "raises ArgumentError" do
-          expect { probe }.to raise_error(ArgumentError, /captureExpressions must be an array/)
+        it "raises Configuration::Error" do
+          expect { probe }.to raise_error(Datadog::Core::Remote::Configuration::Error, /Invalid type for captureExpressions: expected Array/)
         end
       end
 
@@ -363,8 +406,8 @@ RSpec.describe Datadog::DI::ProbeBuilder do
           base_spec.merge("captureExpressions" => ["not-a-hash"])
         end
 
-        it "raises ArgumentError" do
-          expect { probe }.to raise_error(ArgumentError, /captureExpressions entry must be a hash/)
+        it "raises Configuration::Error" do
+          expect { probe }.to raise_error(Datadog::Core::Remote::Configuration::Error, /Invalid type for captureExpressions entry: expected Hash/)
         end
       end
 
@@ -375,8 +418,8 @@ RSpec.describe Datadog::DI::ProbeBuilder do
           ])
         end
 
-        it "raises ArgumentError" do
-          expect { probe }.to raise_error(ArgumentError, /capture-expression entry capture must be a hash/)
+        it "raises Configuration::Error" do
+          expect { probe }.to raise_error(Datadog::Core::Remote::Configuration::Error, /Invalid type for capture: expected Hash/)
         end
       end
     end
@@ -653,6 +696,40 @@ RSpec.describe Datadog::DI::ProbeBuilder do
             expect(probe.evaluate_at).to eq(:exit)
           end
         end
+      end
+    end
+  end
+
+  describe ".fetch_probe_id" do
+    let(:probe_id) do
+      described_class.fetch_probe_id(probe_spec)
+    end
+
+    context "when id is a String" do
+      let(:probe_spec) { {"id" => "3ecfd456-2d7c-4359-a51f-d4cc44141ffe"} }
+
+      it "returns the id" do
+        expect(probe_id).to eq("3ecfd456-2d7c-4359-a51f-d4cc44141ffe")
+      end
+    end
+
+    context "when id is an Integer" do
+      let(:probe_spec) { {"id" => 42} }
+
+      it "raises Configuration::Error with the offending value" do
+        expect do
+          probe_id
+        end.to raise_error(Datadog::Core::Remote::Configuration::Error, "Invalid type for id: expected String: 42")
+      end
+    end
+
+    context "when id is absent" do
+      let(:probe_spec) { {} }
+
+      it "raises KeyError" do
+        expect do
+          probe_id
+        end.to raise_error(KeyError, /id/)
       end
     end
   end

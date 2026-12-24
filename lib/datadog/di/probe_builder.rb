@@ -6,6 +6,8 @@ require_relative "probe"
 require_relative "capture_expression"
 require_relative "capture_limits"
 require_relative "el"
+require_relative "../core/remote/configuration/error"
+require_relative "../core/utils/truncation"
 
 module Datadog
   module DI
@@ -45,22 +47,30 @@ module Datadog
         "DEFAULT" => :exit,
       }.freeze
 
+      # Builds a Probe from a probe specification in remote configuration
+      # format.
+      #
+      # @raise [Datadog::Core::Remote::Configuration::Error] if an entry has an
+      #   unexpected type
+      # @raise [ArgumentError] if the specification is malformed or describes
+      #   a probe type that is not supported
       def self.build_from_remote_config(config, logger:)
+        probe_id = fetch_probe_id(config)
         # The validations here are not yet comprehensive.
         type = config.fetch("type")
         type_symbol = PROBE_TYPES[type] or raise ArgumentError, "Unrecognized probe type: #{type}"
         cond = if cond_spec = config["when"]
           unless cond_spec["dsl"] && cond_spec["json"]
-            raise ArgumentError, "Malformed condition specification for probe: #{config}"
+            raise ArgumentError, "Malformed condition specification for probe: #{Core::Utils::Truncation.truncate_error_value(config.to_s)}"
           end
           compiled, regexps = EL::Compiler.new.compile(cond_spec["json"])
           EL::Expression.new(cond_spec["dsl"], compiled, regexps: regexps)
         end
         capture_expressions = build_capture_expressions(config["captureExpressions"])
-        capture_expressions = dedup_capture_expressions(capture_expressions, config["id"], logger)
+        capture_expressions = dedup_capture_expressions(capture_expressions, probe_id, logger)
         if !!config["captureSnapshot"] && !capture_expressions.empty?
           logger.debug do
-            "di: probe #{config["id"]}: captureSnapshot=true wins over captureExpressions (n=#{capture_expressions.size})"
+            "di: probe #{probe_id}: captureSnapshot=true wins over captureExpressions (n=#{capture_expressions.size})"
           end
         end
         # Steep cannot infer the types of these locals across the conditional
@@ -77,7 +87,7 @@ module Datadog
           metric_kind, metric_name, metric_value, tags = build_metric_fields(config)
         end
         Probe.new(
-          id: config.fetch("id"),
+          id: probe_id,
           type: type_symbol,
           file: config["where"]&.[]("sourceFile"),
           # Sometimes lines are sometimes received as an array of nil
@@ -95,7 +105,7 @@ module Datadog
           max_capture_collection_size: config["capture"]&.[]("maxCollectionSize"),
           max_capture_string_length: config["capture"]&.[]("maxLength"),
           capture_expressions: capture_expressions,
-          evaluate_at: parse_evaluate_at(config["evaluateAt"], config["id"], logger),
+          evaluate_at: parse_evaluate_at(config["evaluateAt"], probe_id, logger),
           rate_limit: config["sampling"]&.[]("snapshotsPerSecond"),
           condition: cond,
           metric_kind: metric_kind,
@@ -104,18 +114,33 @@ module Datadog
           tags: tags,
         )
       rescue KeyError => exc
-        raise ArgumentError, "Malformed remote configuration entry for probe: #{exc.class}: #{exc.message}: #{config}"
+        raise ArgumentError, "Malformed remote configuration entry for probe: #{Core::Utils::Truncation.describe_exception(exc)}: #{Core::Utils::Truncation.truncate_error_value(config.to_s)}"
+      end
+
+      # Returns the id of a probe specification in remote configuration
+      # format.
+      #
+      # @raise [KeyError] if the specification has no id
+      # @raise [Datadog::Core::Remote::Configuration::Error] if the id is not
+      #   a String
+      def self.fetch_probe_id(probe_spec)
+        probe_id = probe_spec.fetch("id")
+        unless probe_id.is_a?(String)
+          raise Core::Remote::Configuration::Error.invalid_data_type(probe_id, field: "id", expected_type: String)
+        end
+
+        probe_id
       end
 
       def self.build_capture_expressions(raw)
         return [] if raw.nil?
         unless Array === raw
-          raise ArgumentError, "captureExpressions must be an array, got: #{raw.class}"
+          raise Core::Remote::Configuration::Error.invalid_data_type(raw, field: "captureExpressions", expected_type: Array)
         end
         return [] if raw.empty?
         raw.map do |entry|
           unless Hash === entry
-            raise ArgumentError, "captureExpressions entry must be a hash, got: #{entry.class}"
+            raise Core::Remote::Configuration::Error.invalid_data_type(entry, field: "captureExpressions entry", expected_type: Hash)
           end
           name = entry["name"]
           unless String === name && CAPTURE_EXPRESSION_NAME_PATTERN.match?(name)
@@ -180,7 +205,7 @@ module Datadog
       def self.build_capture_limits(raw)
         return nil if raw.nil?
         unless Hash === raw
-          raise ArgumentError, "capture-expression entry capture must be a hash, got: #{raw.class}"
+          raise Core::Remote::Configuration::Error.invalid_data_type(raw, field: "capture", expected_type: Hash)
         end
         CaptureLimits.new(
           max_reference_depth: raw["maxReferenceDepth"],

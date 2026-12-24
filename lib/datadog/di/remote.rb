@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "fatal_exceptions"
+require_relative "../core/utils/truncation"
 
 module Datadog
   module DI
@@ -114,7 +115,7 @@ module Datadog
             component.stop!
           end
         rescue => e
-          Datadog.logger.debug { "di: error handling implicit enablement: #{e.class}: #{e.message}" }
+          Datadog.logger.debug { "di: error handling implicit enablement: #{Core::Utils::Truncation.describe_exception(e)}" }
           Datadog.send(:components, allow_initialization: false)&.telemetry&.report(
             e,
             description: "Error handling DI implicit enablement",
@@ -187,7 +188,7 @@ module Datadog
         private
 
         def add_probe(content, component)
-          probe_spec = parse_content(content)
+          probe_spec = content.parse_json_object
           probe = component.parse_probe_spec_and_notify(probe_spec)
           component.logger.debug { "di: received #{probe.type} probe at #{probe.location} (#{probe.id}) via RC" }
 
@@ -207,12 +208,12 @@ module Datadog
             # content as errored but with a somewhat different exception
             # message.
             # TODO assert content state (errored for this example)
-            content.errored("Error applying dynamic instrumentation configuration: #{exc.class}: #{exc.message}")
+            content.errored("Error applying dynamic instrumentation configuration: #{Core::Utils::Truncation.describe_exception(exc)}")
           rescue Exception => exc # standard:disable Lint/RescueException
             Datadog::DI.reraise_if_fatal(exc)
             raise if component.settings.dynamic_instrumentation.internal.propagate_all_exceptions
 
-            component.logger.debug { "di: unhandled exception adding #{probe.type} probe at #{probe.location} (#{probe.id}) in DI remote receiver: #{exc.class}: #{exc.message}" }
+            component.logger.debug { "di: unhandled exception adding #{probe.type} probe at #{probe.location} (#{probe.id}) in DI remote receiver: #{Core::Utils::Truncation.describe_exception(exc)}" }
             component.telemetry&.report(exc, description: "Unhandled exception adding probe in DI remote receiver")
 
             # TODO test this path
@@ -226,23 +227,17 @@ module Datadog
             # content as errored but with a somewhat different exception
             # message.
             # TODO assert content state (errored for this example)
-            content.errored("Error applying dynamic instrumentation configuration: #{exc.class}: #{exc.message}")
+            content.errored("Error applying dynamic instrumentation configuration: #{Core::Utils::Truncation.describe_exception(exc)}")
           end
-
-          # Important: even if processing fails for this probe config,
-          # we need to note it as being current so that we do not
-          # try to remove instrumentation that is still supposed to be
-          # active.
-          # current_probe_ids[probe_spec.fetch('id')] = true
         rescue Exception => exc # standard:disable Lint/RescueException
           Datadog::DI.reraise_if_fatal(exc)
           raise if component.settings.dynamic_instrumentation.internal.propagate_all_exceptions
 
-          component.logger.debug { "di: unhandled exception handling a probe in DI remote receiver: #{exc.class}: #{exc.message}" }
+          component.logger.debug { "di: unhandled exception handling a probe in DI remote receiver: #{Core::Utils::Truncation.describe_exception(exc)}" }
           component.telemetry&.report(exc, description: "Unhandled exception handling probe in DI remote receiver")
 
           # TODO assert content state (errored for this example)
-          content.errored("Error applying dynamic instrumentation configuration: #{exc.class}: #{exc.message}")
+          content.errored("Error applying dynamic instrumentation configuration: #{Core::Utils::Truncation.describe_exception(exc)}")
         end
 
         # Reconciles the DI probe repository against the LIVE_DEBUGGING configs
@@ -259,9 +254,9 @@ module Datadog
             next unless content.path.product == PRODUCT
 
             begin
-              probe_id = parse_content(content)["id"]
+              probe_id = content.parse_json_object["id"]
             rescue => exc
-              component.logger.debug { "di: skipping unparseable LIVE_DEBUGGING content on enable reconcile: #{exc.class}: #{exc.message}" }
+              component.logger.debug { "di: skipping unparseable LIVE_DEBUGGING content on enable reconcile: #{Core::Utils::Truncation.describe_exception(exc)}" }
               next
             end
 
@@ -275,7 +270,8 @@ module Datadog
         # LIVE_DEBUGGING contents in the repository. Reconciles backend deletions that
         # produced no delete change for {.receivers}. Skips removal while a
         # LIVE_DEBUGGING content fails to parse, because that content can hold any
-        # tracked probe.
+        # tracked probe. A content whose probe id is missing or is not a String
+        # holds no tracked probe, because ProbeBuilder rejects such ids.
         def remove_withdrawn_probes(repository, component)
           # @type var present_probe_ids: Array[String]
           present_probe_ids = []
@@ -283,16 +279,19 @@ module Datadog
           repository.contents.each do |content|
             next unless content.path.product == PRODUCT
 
-            begin
-              present_probe_ids << parse_content(content)["id"]
+            probe_spec = begin
+              content.parse_json_object
             rescue => exc
               component.logger.debug do
                 "di: skipping withdrawn-probe reconcile, a LIVE_DEBUGGING content failed to parse: " \
-                "#{exc.class}: #{exc.message}"
+                "#{Core::Utils::Truncation.describe_exception(exc)}"
               end
               content_failed_to_parse = true
               break
             end
+
+            probe_id = probe_spec["id"]
+            present_probe_ids << probe_id if probe_id.is_a?(String)
           end
           return if content_failed_to_parse
 
@@ -305,7 +304,7 @@ module Datadog
             Datadog::DI.reraise_if_fatal(exc)
             raise if component.settings.dynamic_instrumentation.internal.propagate_all_exceptions
 
-            component.logger.debug { "di: error removing withdrawn probe #{probe_id}: #{exc.class}: #{exc.message}" }
+            component.logger.debug { "di: error removing withdrawn probe #{probe_id}: #{Core::Utils::Truncation.describe_exception(exc)}" }
             component.telemetry&.report(exc, description: "Error removing withdrawn probe")
           end
         end
@@ -321,10 +320,10 @@ module Datadog
         # component. Returns false when the id cannot be determined, so add_probe
         # still runs and reports the parse error through its own handling.
         def probe_in_content_known?(content, component)
-          probe_id = parse_content(content)["id"]
+          probe_id = content.parse_json_object["id"]
           !!(probe_id && probe_known?(probe_id, component))
         rescue => exc
-          component.logger.debug { "di: could not check probe id for insert dedup: #{exc.class}: #{exc.message}" }
+          component.logger.debug { "di: could not check probe id for insert dedup: #{Core::Utils::Truncation.describe_exception(exc)}" }
           false
         end
 
@@ -333,20 +332,18 @@ module Datadog
         # been marked. Removal of probes happens when an RC entry disappears,
         # as such there is nothing to mark.
         def remove_probe(previous_content, component)
-          # TODO test exception capture
-          probe_spec = parse_content(previous_content)
-          probe_id = probe_spec.fetch("id")
+          probe_spec = previous_content.parse_json_object
+          # ProbeBuilder is loaded by di/boot.rb, which has run whenever a DI
+          # component exists. This file is also loaded on runtimes that
+          # cannot run DI, and therefore does not require probe_builder.
+          probe_id = ProbeBuilder.fetch_probe_id(probe_spec)
           component.probe_manager.remove_probe(probe_id)
         rescue Exception => exc # standard:disable Lint/RescueException
           Datadog::DI.reraise_if_fatal(exc)
           raise if component.settings.dynamic_instrumentation.internal.propagate_all_exceptions
 
-          component.logger.debug { "di: unhandled exception removing probes in DI remote receiver: #{exc.class}: #{exc.message}" }
+          component.logger.debug { "di: unhandled exception removing probes in DI remote receiver: #{Core::Utils::Truncation.describe_exception(exc)}" }
           component.telemetry&.report(exc, description: "Unhandled exception removing probes in DI remote receiver")
-        end
-
-        def parse_content(content)
-          JSON.parse(content.data)
         end
       end
     end

@@ -1,7 +1,10 @@
 # frozen_string_literal: true
 
+require "json"
+
 require_relative "path"
 require_relative "digest"
+require_relative "error"
 
 module Datadog
   module Core
@@ -31,7 +34,7 @@ module Datadog
               raise ArgumentError, "data must not be nil"
             end
             unless String === data
-              raise ArgumentError, "Invalid type for data: #{data.class}: expected String"
+              raise Configuration::Error.invalid_data_type(data, field: "data", expected_type: String)
             end
 
             @path = path
@@ -48,6 +51,23 @@ module Datadog
 
           def length
             @length ||= @data.size
+          end
+
+          # Parses the data as JSON whose top-level value is an object.
+          #
+          # @return [Hash{String => Object}] the parsed object
+          # @raise [JSON::ParserError] if the data is not valid JSON
+          # @raise [Configuration::Error] if the top-level JSON value is not an
+          #   object
+          def parse_json_object
+            parsed = JSON.parse(data)
+            unless parsed.is_a?(Hash)
+              raise Configuration::Error.invalid_data_type(
+                parsed, field: "#{path.product} remote config", expected_type: Hash,
+              )
+            end
+
+            parsed
           end
 
           # Sets this configuration as successfully applied.
