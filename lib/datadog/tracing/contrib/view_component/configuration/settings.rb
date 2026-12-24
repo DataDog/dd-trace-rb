@@ -27,6 +27,10 @@ module Datadog
               o.default 'components/'
             end
 
+            # ViewComponent 3.x emits `!render.view_component` instead of `render.view_component`
+            # while its own `use_deprecated_instrumentation_name` setting is enabled, which is the
+            # ViewComponent 3.x default. Setting this option to `true` subscribes to
+            # `!render.view_component`. ViewComponent 4.x emits only `render.view_component`.
             option :use_deprecated_instrumentation_name do |o|
               o.type :bool
               o.default false

@@ -2100,6 +2100,35 @@ client.query("SELECT * FROM users WHERE group='x'")
 | `append_comment` | | `Bool` | Appends the SQL comment propagation to the query string. Prepends the comment if `false`. For long query strings, the appended propagation comment might be truncated, causing loss of correlation between the query and trace. | `false` |
 | `on_error` | | `Proc` | Custom error handler invoked when MySQL raises an error. Provided `span` and `error` as arguments. Sets error on the span by default. Useful for ignoring errors that are handled at the application level. | `proc { \|span, error\| span.set_error(error) unless span.nil? }` |
 
+### ViewComponent
+
+The ViewComponent integration traces the rendering of components through the ViewComponent instrumentation events. ViewComponent emits these events only when its instrumentation is enabled in the Rails application configuration:
+
+```ruby
+# config/application.rb
+config.view_component.instrumentation_enabled = true
+```
+
+You can enable the integration through `Datadog.configure`:
+
+```ruby
+require 'view_component'
+require 'datadog'
+
+Datadog.configure do |c|
+  c.tracing.instrument :view_component, **options
+end
+```
+
+`options` are the following keyword arguments:
+
+| Key | Env Var | Type | Description | Default |
+| --- | ------- | ---- | ----------- | ------- |
+| `enabled` | `DD_TRACE_VIEW_COMPONENT_ENABLED` | `Bool` | Whether the integration should create spans. | `true` |
+| `service_name` | | `String` | Service name for `view_component.render` spans. When unset, the spans use the global default service. | `nil` |
+| `component_base_path` | | `String` | Used when the component identifier is parsed. The `view_component.component_identifier` tag holds the part of the component file path after the first occurrence of this value, or the file name when the path does not contain it. If you don't store your components in the `components/` folder, you may need to change this value. | `'components/'` |
+| `use_deprecated_instrumentation_name` | | `Bool` | Subscribes to the `!render.view_component` event instead of `render.view_component`. ViewComponent 3.x emits `!render.view_component` while its own `config.view_component.use_deprecated_instrumentation_name` setting is `true`, which is the ViewComponent 3.x default. Set this option to `true` in that case. ViewComponent 4.x emits only `render.view_component`. | `false` |
+
 ## Additional configuration
 
 To change the default behavior of `datadog`, you can use, in order of priority, with 1 being the highest:
