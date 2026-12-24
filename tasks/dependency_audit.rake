@@ -8,7 +8,7 @@ if Gem::Specification.find_all_by_name("bundler-audit").any?
   require_relative "dependency_auditing"
 
   namespace :dependency do
-    desc "Audit eligible lockfiles for high/critical CVE advisories"
+    desc "Audit eligible lockfiles for high, critical and unscored CVE advisories"
     task :audit do
       require "bundler/audit/database"
 
@@ -31,11 +31,11 @@ if Gem::Specification.find_all_by_name("bundler-audit").any?
       ignore = DependencyAuditing.load_ignore_list
       ignore_gem_versions = DependencyAuditing.load_ignore_gem_versions
 
-      puts "Auditing #{lockfiles.size} lockfiles (high/critical only)..."
+      puts "Auditing #{lockfiles.size} lockfiles for high, critical and unscored advisories..."
       findings = DependencyAuditing.findings(lockfiles, database: database, ignore: ignore, ignore_gem_versions: ignore_gem_versions)
 
       if findings.empty?
-        puts "No high or critical advisories found."
+        puts "No high, critical or unscored advisories found."
       else
         require "json"
         require "fileutils"
@@ -46,14 +46,14 @@ if Gem::Specification.find_all_by_name("bundler-audit").any?
         File.write(output_path, JSON.pretty_generate(findings.map(&:to_h)))
 
         puts
-        puts "Dependency audit failed: #{findings.size} high/critical advisory match(es) " \
+        puts "Dependency audit failed: #{findings.size} advisory match(es) " \
           "in #{findings.map(&:lockfile).uniq.size} lockfiles."
         puts
         puts "Fix or document them per docs/DependencyAudit.md " \
           "(details below, also written to #{output_path})."
         puts
-        puts Thor::Shell::Basic.new.print_table(
-          [%w[Lockfile Gem Version Advisory]] + findings.map { |f| [f.lockfile, f.gem, f.version, f.id] },
+        Thor::Shell::Basic.new.print_table(
+          [%w[Lockfile Gem Version Criticality Advisory]] + findings.map { |f| [f.lockfile, f.gem, f.version, f.criticality_label, f.id] },
           {borders: true},
         )
         exit(1)
