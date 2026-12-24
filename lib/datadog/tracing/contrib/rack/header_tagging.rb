@@ -40,7 +40,7 @@ module Datadog
             end
 
             tags = quantize_header_tag_urls(
-              tags, configuration, Datadog.configuration.tracing.header_tags.request_headers
+              tags, configuration, Datadog.configuration.tracing.header_tags.request_headers,
             ) do |header|
               Tracing::Metadata::Ext::HTTP::RequestHeaders.to_tag(header)
             end
@@ -77,7 +77,7 @@ module Datadog
             end
 
             tags = quantize_header_tag_urls(
-              tags, configuration, Datadog.configuration.tracing.header_tags.response_headers
+              tags, configuration, Datadog.configuration.tracing.header_tags.response_headers,
             ) do |header|
               Tracing::Metadata::Ext::HTTP::ResponseHeaders.to_tag(header)
             end
