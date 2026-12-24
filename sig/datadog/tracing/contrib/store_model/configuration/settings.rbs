@@ -4,7 +4,7 @@ module Datadog
       module StoreModel
         module Configuration
           class Settings < Contrib::Configuration::Settings
-            def self.option: (Symbol name, ?untyped meta) ?{ (untyped) -> void } -> untyped
+            def self.option: (Symbol name) ?{ (Datadog::Core::Configuration::OptionDefinition::Builder) -> void } -> void
           end
         end
       end

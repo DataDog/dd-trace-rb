@@ -6,28 +6,28 @@ module Datadog
           interface _StoreModelType
             def type: () -> Symbol
 
-            def instance_variable_get: (Symbol name) -> untyped
+            def instance_variable_get: (:@model_klass name) -> Class?
 
-            def cast_value: (untyped value) -> untyped
+            def cast_value: (any value) -> any
 
-            def deserialize: (untyped value) -> untyped
+            def deserialize: (any value) -> any
 
-            def serialize: (untyped value) -> untyped
+            def serialize: (any value) -> any
 
-            def changed_in_place?: (untyped raw_old_value, untyped new_value) -> bool
+            def changed_in_place?: (any raw_old_value, any new_value) -> bool
           end
 
           SPAN_NAMES: Array[String]
 
-          def cast_value: (untyped value) -> untyped
+          def cast_value: (any value) -> any
 
-          def deserialize: (untyped value) -> untyped
+          def deserialize: (any value) -> any
 
-          def serialize: (untyped value) -> untyped
+          def serialize: (any value) -> any
 
-          def changed_in_place?: (untyped raw_old_value, untyped new_value) -> bool
+          def changed_in_place?: (any raw_old_value, any new_value) -> bool
 
-          def self.trace: [T] (_StoreModelType type, String span_name, String operation, untyped payload) { (SpanOperation?) -> T } -> T
+          def self.trace: [T] (_StoreModelType type, String span_name, String operation, any payload) { (SpanOperation?) -> T } -> T
         end
       end
     end
