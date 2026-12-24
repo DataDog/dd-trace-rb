@@ -2,11 +2,14 @@ module Datadog
   module OpenFeature
     module Exposures
       class Deduplicator
-        DEFAULT_CACHE_LIMIT: ::Integer
+        DEFAULT_CACHE_LIMIT: Integer
 
-        def initialize: (?limit: ::Integer) -> void
+        @cache: Core::Utils::LRUCache
+        @mutex: Mutex
 
-        def duplicate?: (::String, ::String) -> bool
+        def initialize: (?limit: Integer) -> void
+
+        def duplicate?: (String, String) -> bool
       end
     end
   end

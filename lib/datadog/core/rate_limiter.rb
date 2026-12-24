@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
-require_relative 'utils/time'
+require_relative "utils/time"
+require_relative "refillable_bucket"
+require_relative "borrowing_token_bucket"
 
 module Datadog
   module Core
@@ -14,6 +16,7 @@ module Datadog
       #
       # @return [Boolean] whether a resource conforms with the current limit
       def allow?(size = 1)
+        raise NotImplementedError
       end
 
       # The effective rate limiting ratio based on
@@ -21,6 +24,7 @@ module Datadog
       #
       # @return [Float] recent allowance ratio
       def effective_rate
+        raise NotImplementedError
       end
     end
 
@@ -29,29 +33,28 @@ module Datadog
     #
     # @see https://en.wikipedia.org/wiki/Token_bucket Token bucket
     class TokenBucket < RateLimiter
-      attr_reader :rate, :max_tokens
+      include RefillableBucket
 
+      # Initializes the bucket balance and the conformance-rate statistics
+      # windows.
+      #
       # @param rate [Numeric] Allowance rate, in units per second
       #  if rate is negative, always allow
       #  if rate is zero, never allow
-      # @param max_tokens [Numeric] Limit of available tokens
-      def initialize(rate, max_tokens = rate)
+      # @param max_tokens [Numeric, nil] Limit of available tokens
+      #  if nil, the larger of rate and 1
+      # @raise [ArgumentError] when rate or max_tokens is not a number
+      def initialize(rate, max_tokens = nil)
         super()
 
-        raise ArgumentError, "rate must be a number: #{rate}" unless rate.is_a?(Numeric)
-        raise ArgumentError, "max_tokens must be a number: #{max_tokens}" unless max_tokens.is_a?(Numeric)
+        max_tokens = [rate, 1].max if max_tokens.nil?
+        initialize_bucket(rate, max_tokens)
 
-        @rate = rate
-        @max_tokens = max_tokens
-
-        @tokens = max_tokens
         @total_messages = 0
         @conforming_messages = 0
         @prev_conforming_messages = nil
         @prev_total_messages = nil
         @current_window = nil
-
-        @last_refill = Core::Utils::Time.get_time
       end
 
       # Checks if a message of provided +size+
@@ -81,6 +84,10 @@ module Datadog
 
         return current_window_rate if @prev_conforming_messages.nil? || @prev_total_messages.nil?
 
+        # Steep: Due to https://github.com/soutaro/steep/issues/477,
+        # the previous nil check does not narrow type to Integer
+        # The annotation fixes the typing error, but it takes effect in the method
+        # @type ivar @prev_total_messages: Integer
         (@conforming_messages.to_f + @prev_conforming_messages.to_f) / (@total_messages + @prev_total_messages)
       end
 
@@ -96,28 +103,7 @@ module Datadog
         @conforming_messages.to_f / @total_messages
       end
 
-      # @return [Numeric] number of tokens currently available
-      def available_tokens
-        @tokens
-      end
-
       private
-
-      def refill_since_last_message
-        now = Core::Utils::Time.get_time
-        elapsed = now - @last_refill
-
-        # Update the number of available tokens, but ensure we do not exceed the max
-        # we return the min of tokens + rate*elapsed, or max tokens
-        refill_tokens(@rate * elapsed)
-
-        @last_refill = now
-      end
-
-      def refill_tokens(size)
-        @tokens += size
-        @tokens = @max_tokens if @tokens > @max_tokens
-      end
 
       def increment_total_count
         @total_messages += 1
@@ -134,7 +120,7 @@ module Datadog
         # negative rate limit disables rate limiting
         return true if @rate < 0
 
-        refill_since_last_message
+        refill
 
         # if tokens < 1 we don't allow?
         return false if @tokens < size
@@ -154,7 +140,11 @@ module Datadog
         if @current_window.nil?
           @current_window = now
         # If more than 1 second has past since last window, reset
-        elsif now - @current_window >= 1
+        #
+        # Steep: @current_window is a Float, but for some reason annotations does not work here
+        # Once a fix will be out for nil checks on instance variables, we can remove the ignore comment
+        # https://github.com/soutaro/steep/issues/477
+        elsif now - @current_window >= 1 # steep:ignore UnresolvedOverloading
           @prev_conforming_messages = @conforming_messages
           @prev_total_messages = @total_messages
           @conforming_messages = 0

@@ -1,0 +1,34 @@
+module Datadog
+  module OpenFeature
+    module Hooks
+      class EvaluationTelemetryOptOutHook
+        PARAMETER: String
+        HOOK_DATA_KEY: String
+
+        @hook: FlagEvalEVPHook
+
+        def self.opted_out?: (::OpenFeature::SDK::EvaluationContext? evaluation_context) -> bool
+
+        def initialize: (FlagEvalEVPHook hook) -> void
+
+        def before: (hook_context: ::OpenFeature::SDK::Hooks::HookContext, **untyped) -> void
+
+        def error: (hook_context: ::OpenFeature::SDK::Hooks::HookContext, **untyped) -> void
+
+        def finally: (
+          hook_context: ::OpenFeature::SDK::Hooks::HookContext,
+          evaluation_details: ::OpenFeature::SDK::EvaluationDetails,
+          **untyped
+        ) -> void
+
+        private
+
+        def record_decision: (::OpenFeature::SDK::Hooks::HookContext hook_context) -> void
+
+        def opted_out?: (::OpenFeature::SDK::Hooks::HookContext hook_context) -> bool
+
+        def hook_data: (::OpenFeature::SDK::Hooks::HookContext hook_context) -> Hash[untyped, untyped]?
+      end
+    end
+  end
+end

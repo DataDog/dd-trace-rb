@@ -1,13 +1,31 @@
-require 'English'
+require "English"
 
 module SynchronizationHelpers
-  def expect_in_fork(fork_expectations: nil, timeout_seconds: 10, trigger_stacktrace_on_kill: false)
+  # ReportCrash writes the report asynchronously, and does not always get around to it at all
+  MACOS_CRASH_REPORT_TIMEOUT_SECONDS = 10
+
+  # Runs the given block in a fork, allowing you to perform RSpec assertions in a fork
+  # and have them be reported in the parent process.
+  #
+  # You can alternatively use `execute_in_fork: true` {ForkableExample}
+  # if your whole example or example group should run in a forked process.
+  def expect_in_fork(fork_expectations: nil, timeout_seconds: 10, trigger_stacktrace_on_kill: false, debug: false)
     fork_expectations ||= proc { |status:, stdout:, stderr:|
-      expect(status && status.success?).to be(true), "STDOUT:`#{stdout}` STDERR:`#{stderr}"
+      # Lambda so we only go hunting for a crash report when the expectation actually fails
+      expect(status && status.success?).to be(true), lambda {
+        "Status:#{status.inspect} STDOUT:`#{stdout}` STDERR:`#{stderr}`#{macos_crash_report_for(status)}"
+      }
     }
 
-    fork_stdout = Tempfile.new('datadog-rspec-expect-in-fork-stdout')
-    fork_stderr = Tempfile.new('datadog-rspec-expect-in-fork-stderr')
+    if debug
+      rv = expect_in_fork_debug(fork_expectations: fork_expectations) do
+        yield
+      end
+      return rv
+    end
+
+    fork_stdout = Tempfile.new("datadog-rspec-expect-in-fork-stdout")
+    fork_stderr = Tempfile.new("datadog-rspec-expect-in-fork-stderr")
     begin
       # Start in fork
       pid = fork do
@@ -17,7 +35,9 @@ module SynchronizationHelpers
         $stderr.reopen(fork_stderr) # STDERR captures RSpec failures. We print it in case the fork fails on exit.
         $stderr.sync = true
 
-        yield
+        RSpec::Mocks.with_temporary_scope do
+          yield
+        end
       end
 
       # Wait for fork to finish, retrieve its status.
@@ -38,9 +58,9 @@ module SynchronizationHelpers
       crash_note = nil
 
       if trigger_stacktrace_on_kill
-        crash_note = ' (Crashing Ruby to get stacktrace as requested by `trigger_stacktrace_on_kill`)'
+        crash_note = " (Crashing Ruby to get stacktrace as requested by `trigger_stacktrace_on_kill`)"
         begin
-          Process.kill('SEGV', pid)
+          Process.kill("SEGV", pid)
           warn "Waiting for child process to exit after SEGV signal... #{crash_note}"
           Process.wait(pid)
         rescue
@@ -54,7 +74,7 @@ module SynchronizationHelpers
       raise "Failure or timeout in `expect_in_fork`#{crash_note}, STDOUT: `#{stdout}`, STDERR: `#{stderr}`", cause: e
     ensure
       begin
-        Process.kill('KILL', pid)
+        Process.kill("KILL", pid)
       rescue
         nil
       end # Prevent zombie processes on failure
@@ -64,6 +84,27 @@ module SynchronizationHelpers
       fork_stdout.unlink
       fork_stderr.unlink
     end
+  end
+
+  # Debug version of expect_in_fork that does not redirect I/O streams and
+  # has no timeout on execution. The idea is to use it for interactive
+  # debugging where you would set a break point in the fork.
+  def expect_in_fork_debug(fork_expectations:, timeout_seconds: 10, trigger_stacktrace_on_kill: false)
+    pid = fork do
+      yield
+    end
+    _, status = Process.wait2(pid)
+    fork_expectations.call(status: status, stdout: "", stderr: "")
+  end
+
+  def macos_crash_report_for(status)
+    return "" unless PlatformHelpers.mac? && status&.signaled?
+
+    report = try_wait_until(seconds: MACOS_CRASH_REPORT_TIMEOUT_SECONDS) { MacosCrashReport.find(status.pid) }
+    "\n#{MacosCrashReport.describe(report)}"
+  rescue => e
+    "\nUnable to collect macOS crash report for pid #{status.pid} (#{e.class}: #{e.message})" \
+      "\n#{MacosCrashReport.newest_report_summary}"
   end
 
   # Waits for the condition provided by the block argument to return truthy.
@@ -79,14 +120,14 @@ module SynchronizationHelpers
   # @param [Integer] attempts number of attempts at checking the condition
   # @param [Numeric] backoff wait time between condition checking attempts
   def try_wait_until(seconds: nil, attempts: nil, backoff: nil)
-    raise 'Provider either `seconds` or `attempts` & `backoff`, not both' if seconds && (attempts || backoff)
+    raise "Provider either `seconds` or `attempts` & `backoff`, not both" if seconds && (attempts || backoff)
 
     spec = if seconds
       "#{seconds} seconds"
     elsif attempts || backoff
       "#{attempts} attempts with backoff: #{backoff}"
     else
-      'none'
+      "none"
     end
 
     if seconds

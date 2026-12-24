@@ -3,19 +3,17 @@ module Datadog
     module Monitor
       module Gateway
         module Watcher
-          ARBITRARY_VALUE: ::String
+          ARBITRARY_VALUE: String
 
-          EVENT_LOGIN_SUCCESS: ::String
+          IDENTITY_EVENTS: Array[String]
 
-          EVENT_LOGIN_FAILURE: ::String
+          BUSINESS_LOGIC_ADDRESSES: Hash[String, String]
 
-          WATCHED_LOGIN_EVENTS: ::Array[::String]
+          def self.watch: () -> void
 
-          def self.watch: () -> untyped
+          def self.watch_identity_events: (?Instrumentation::Gateway gateway) -> void
 
-          def self.watch_user_id: (?Instrumentation::Gateway gateway) -> void
-
-          def self.watch_user_login: (?Instrumentation::Gateway gateway) -> void
+          def self.watch_sdk_custom_event: (?Instrumentation::Gateway gateway) -> void
         end
       end
     end

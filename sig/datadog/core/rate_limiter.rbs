@@ -1,73 +1,47 @@
 module Datadog
   module Core
     class RateLimiter
-      def allow?: (?::Integer size) -> void
+      def allow?: (?Integer size) -> bool
 
-      def effective_rate: () -> void
+      def effective_rate: () -> Float
     end
 
     class TokenBucket < RateLimiter
-      # This should be `::Numeric`, but it's used with `*` method on another
-      # `Numeric` which makes steep fail with an error `Ruby::UnresolvedOverloading`
-      # "Cannot find compatible overloading of method"
-      @rate: ::Float
+      include RefillableBucket
 
-      @max_tokens: ::Numeric
+      @total_messages: Integer
 
-      @tokens: ::Numeric
+      @conforming_messages: Integer
 
-      @total_messages: ::Integer
+      @prev_conforming_messages: Integer?
 
-      @conforming_messages: ::Integer
+      @prev_total_messages: Integer?
 
-      # This should be `::Integer?` but steep can't see conditional branching
-      # which safe-guards us from errors like "undefined method for NilClass"
-      @prev_conforming_messages: ::Integer
+      @current_window: Float?
 
-      # This should be `::Integer?` but steep can't see conditional branching
-      # which safe-guards us from errors like "undefined method for NilClass"
-      @prev_total_messages: ::Integer
+      def initialize: (Float | Integer rate, ?Numeric? max_tokens) -> void
 
-      # This should be `::Integer?`, but steep can't see conditional branching
-      # which safe-guards us from errors like "undefined method for NilClass"
-      @current_window: ::Numeric
+      def allow?: (?Integer size) -> bool
 
-      @last_refill: ::Numeric
+      def effective_rate: () -> Float
 
-      # This should be `::Numeric`, but has to follow `@rate` type definition
-      attr_reader rate: ::Float
-
-      attr_reader max_tokens: ::Numeric
-
-      def initialize: (::Numeric rate, ?::Numeric max_tokens) -> void
-
-      def allow?: (?::Integer size) -> bool
-
-      def effective_rate: () -> ::Float
-
-      def current_window_rate: () -> ::Float
-
-      def available_tokens: () -> ::Numeric
+      def current_window_rate: () -> Float
 
       private
-
-      def refill_since_last_message: () -> void
-
-      def refill_tokens: (::Numeric size) -> void
 
       def increment_total_count: () -> void
 
       def increment_conforming_count: () -> void
 
-      def should_allow?: (?::Integer size) -> bool
+      def should_allow?: (?Integer size) -> bool
 
       def update_rate_counts: (bool allowed) -> void
     end
 
     class UnlimitedLimiter < RateLimiter
-      def allow?: (?::Integer _) -> true
+      def allow?: (?Integer _) -> true
 
-      def effective_rate: () -> ::Float
+      def effective_rate: () -> Float
     end
   end
 end

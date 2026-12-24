@@ -1,9 +1,22 @@
 module GraphQL
+  interface _Type
+    def unwrap: () -> _Type
+
+    def kind: () -> TypeKinds::TypeKind
+  end
+
+  module TypeKinds
+    class TypeKind
+      def leaf?: () -> bool
+    end
+  end
+
   class Query
     def selected_operation: () -> Language::Nodes::OperationDefinition?
     def selected_operation_name: () -> String?
     def query_string: () -> String
     def variables: () -> untyped
+    def fragments: () -> Hash[String, Language::Nodes::FragmentDefinition]
     def context: () -> untyped
 
     class Result
@@ -11,12 +24,18 @@ module GraphQL
   end
 
   class Schema
+    def self.trace_with: (Module trace_mod, **bool options) -> void
+
     class Member
       def self.graphql_name: () -> String
     end
 
     class Field
       def path: () -> String
+
+      def trace: () -> bool?
+
+      def type: () -> _Type?
     end
 
     class Object < Member
@@ -30,6 +49,8 @@ module GraphQL
 
   module Tracing
     module PlatformTrace
+      @trace_scalars: bool
+
       @platform_key_cache: Hash[untyped, untyped]
 
       def initialize: (?trace_scalars: bool, **untyped) -> void
@@ -53,18 +74,58 @@ module GraphQL
 
   module Language
     module Nodes
-      class OperationDefinition
-        def name: () -> String?
-        def operation_type: () -> Symbol?
+      class AbstractNode
+        def name: () -> String
       end
 
-      class Field
+      class OperationDefinition < AbstractNode
+        def name: () -> String?
+        def operation_type: () -> Symbol?
+        def selections: () -> Array[AbstractNode]
+        def directives: () -> Array[Directive]
+      end
+
+      class Field < AbstractNode
+        def alias: () -> String?
+        def arguments: () -> Array[Argument]
+        def directives: () -> Array[Directive]
+        def selections: () -> Array[AbstractNode]
+      end
+
+      class InlineFragment < AbstractNode
+        def directives: () -> Array[Directive]
+        def selections: () -> Array[AbstractNode]
+        def type: () -> TypeName
+      end
+
+      class FragmentSpread < AbstractNode
+        def directives: () -> Array[Directive]
+      end
+
+      class FragmentDefinition < AbstractNode
+        def directives: () -> Array[Directive]
+        def selections: () -> Array[AbstractNode]
+      end
+
+      class TypeName < AbstractNode
+      end
+
+      class Directive < AbstractNode
+        def arguments: () -> Array[Argument]
       end
 
       class Document
       end
 
-      class Argument
+      class Argument < AbstractNode
+        def value: () -> (VariableIdentifier | InputObject | String | Integer | Float | bool | nil)
+      end
+
+      class VariableIdentifier < AbstractNode
+      end
+
+      class InputObject < AbstractNode
+        def arguments: () -> Array[Argument]
       end
     end
   end

@@ -1,12 +1,11 @@
 module Datadog
   module Core
     module ProcessDiscovery
-      ONLY_ONCE: Core::Utils::OnlyOnce
-
       self.@file_descriptor: TracerMemfd?
 
       def self._native_store_tracer_metadata: (
         Datadog::Core::Logger logger,
+        bool otel_thread_context_enabled,
         runtime_id: String,
         tracer_language: String,
         tracer_version: String,
@@ -15,7 +14,7 @@ module Datadog
         service_env: String,
         service_version: String,
         process_tags: String,
-        container_id: String
+        container_id: String,
       ) -> TracerMemfd?
 
       def self._native_close_tracer_memfd: (TracerMemfd tracer_memfd, Datadog::Core::Logger logger) -> void
@@ -26,6 +25,8 @@ module Datadog
 
       def self.shutdown!: () -> void
 
+      def self.after_fork: () -> void
+
       def self.get_metadata: (Datadog::Core::Configuration::Settings settings) -> {
         runtime_id: String,
         tracer_language: String,
@@ -35,7 +36,7 @@ module Datadog
         service_env: String,
         service_version: String,
         process_tags: String,
-        container_id: String
+        container_id: String,
       }
 
       def self.apply_at_fork_patch: () -> void

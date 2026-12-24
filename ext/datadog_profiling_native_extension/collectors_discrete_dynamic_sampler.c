@@ -1,12 +1,13 @@
 #include "collectors_discrete_dynamic_sampler.h"
 
+#include <inttypes.h>
 #include <ruby.h>
 #include "helpers.h"
 #include "time_helpers.h"
 #include "ruby_helpers.h"
 
 #define BASE_OVERHEAD_PCT 1.0
-#define BASE_SAMPLING_INTERVAL 50
+#define BASE_SAMPLING_INTERVAL 1
 
 #define ADJUSTMENT_WINDOW_NS SECONDS_AS_NS(1)
 #define ADJUSTMENT_WINDOW_SAMPLES 100
@@ -51,7 +52,7 @@ void discrete_dynamic_sampler_reset(discrete_dynamic_sampler *sampler, long now_
 
 void discrete_dynamic_sampler_set_overhead_target_percentage(discrete_dynamic_sampler *sampler, double target_overhead, long now_ns) {
   if (target_overhead <= 0 || target_overhead > 100) {
-    rb_raise(rb_eArgError, "Target overhead must be a double between ]0,100] was %f", target_overhead);
+    raise_error(rb_eArgError, "Target overhead must be a double between ]0,100] was %f", target_overhead);
   }
   sampler->target_overhead = target_overhead;
   return discrete_dynamic_sampler_reset(sampler, now_ns);
@@ -165,12 +166,13 @@ void discrete_dynamic_sampler_readjust(discrete_dynamic_sampler *sampler, long n
       avg_sampling_time_in_window_ns = sampler->max_sampling_time_ns;
       sampler->sampling_time_clamps++;
     }
-    sampler->sampling_time_ns = ewma_adj_window(
+    double smoothed_sampling_time_ns = ewma_adj_window(
       avg_sampling_time_in_window_ns,
       sampler->sampling_time_ns,
       this_window_time_ns,
       first_readjustment
     );
+    sampler->sampling_time_ns = (long) smoothed_sampling_time_ns;
   }
 
   // Are we meeting our target in practice? If we're consistently overshooting our estimate due to non-uniform allocation patterns lets
@@ -178,7 +180,7 @@ void discrete_dynamic_sampler_readjust(discrete_dynamic_sampler *sampler, long n
   // NOTE: Updating this even when no samples occur is a conscious choice which enables us to cooldown extreme adjustments over time.
   //       If we didn't do this, whenever a big spike caused target_overhead_adjustment to equal target_overhead, we'd get stuck
   //       in a "probability = 0" state.
-  long this_window_sampling_target_time_ns = this_window_time_ns * (sampler->target_overhead / 100.);
+  long this_window_sampling_target_time_ns = (long) (this_window_time_ns * (sampler->target_overhead / 100.));
   // Overshoot by definition is always >= 0. < 0 would be undershooting!
   long this_window_sampling_overshoot_time_ns = long_max_of(0, sampler->sampling_time_since_last_readjustment_ns - this_window_sampling_target_time_ns);
   // Our overhead adjustment should always be between [-target_overhead, 0]. Higher adjustments would lead to negative overhead targets
@@ -259,9 +261,7 @@ void discrete_dynamic_sampler_readjust(discrete_dynamic_sampler *sampler, long n
   //       are so big they don't fit into the sampling_interval. In both cases lets just disable sampling until next readjustment
   //       by setting interval to 0.
   double sampling_interval = sampler->sampling_probability == 0 ? 0 : ceil(1.0 / sampler->sampling_probability);
-  // NOTE: We use UINT32_MAX instead of ULONG_MAX here to avoid clang warnings; in practice, we shouldn't ever hit
-  // such high sampling intervals.
-  sampler->sampling_interval = sampling_interval > UINT32_MAX ? 0 : sampling_interval;
+  sampler->sampling_interval = sampling_interval <= UINT32_MAX ? (uint32_t) sampling_interval : 0;
 
   #ifdef DD_DEBUG
     double allocs_in_60s = sampler->events_per_ns * 1e9 * 60;
@@ -285,7 +285,7 @@ void discrete_dynamic_sampler_readjust(discrete_dynamic_sampler *sampler, long n
     fprintf(stderr, "events_per_sec=%f\n", sampler->events_per_ns * 1e9);
     fprintf(stderr, "sampling_time=%ld\n", sampler->sampling_time_ns);
     fprintf(stderr, "avg_sampling_overhead=%f\n", avg_sampling_overhead * 100);
-    fprintf(stderr, "sampling_interval=%zu\n", sampler->sampling_interval);
+    fprintf(stderr, "sampling_interval=%" PRIu32 "\n", sampler->sampling_interval);
     fprintf(stderr, "sampling_probability=%f\n", sampler->sampling_probability * 100);
     fprintf(stderr, "\n");
     fprintf(stderr, "expected allocs in 60s=%f\n", allocs_in_60s);
@@ -367,11 +367,7 @@ static const rb_data_type_t sampler_typed_data = {
 static VALUE _native_new(VALUE klass) {
   sampler_state *state = ruby_xcalloc(1, sizeof(sampler_state));
 
-  long now_ns = monotonic_wall_time_now_ns(DO_NOT_RAISE_ON_FAILURE);
-  if (now_ns == 0) {
-    rb_raise(rb_eRuntimeError, "failed to get clock time");
-  }
-  discrete_dynamic_sampler_init(&state->sampler, "test sampler", now_ns);
+  discrete_dynamic_sampler_init(&state->sampler, "test sampler", monotonic_wall_time_now_ns());
 
   // Note: As of this writing, no new Ruby objects get created and stored in the state. If that ever changes, remember
   // to keep them on the stack and mark them with RB_GC_GUARD -- otherwise it's possible for a GC to run and

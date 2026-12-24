@@ -4,7 +4,7 @@ This document explains how to properly access environment variables and manage c
 
 ## Overview
 
-The dd-trace-rb library implements **central configuration inversion** through the `ConfigHelper` module to ensure all environment variable access is centralized, documented, and validated. This approach prevents direct `ENV` access and enforces that all supported environment variables are properly registered.
+The dd-trace-rb library implements **central configuration inversion** through the `ConfigHelper` module to ensure all environment variable access is centralized, documented, and validated. This approach prevents direct `ENV` access and enforces that all supported environment variables are properly declared in this library's `supported-configurations.json` file.
 
 Central configuration inversion name means that there is a single, centralized source of truth for configuration, and libraries use that source to accept configurations or not. This inverts the previous process, where configurations were defined in each library and we attempted to create a source of truth from the existing code, often leading to incomplete documentation.
 
@@ -36,16 +36,23 @@ For rare cases where your code is outside of Datadog namespace, use `Datadog::DA
 
 This is enforced by the `CustomCops::EnvUsageCop` cop.
 
-### 2. Supported Configurations Registry
+### 2. Supported Configurations Declarations
 
-All environment variables that start with `DD_` or `OTEL_` must be registered in the `supported-configurations.json` file to be accessible through `DATADOG_ENV`.
+All environment variables that start with `DD_` or `OTEL_` must be declared in the `supported-configurations.json` file to be accessible through `DATADOG_ENV`.
+
+**Terminology used in this document.** "Declare" means to add the
+variable to this library's local `supported-configurations.json`
+(and the generated `lib/datadog/core/configuration/supported_configurations.rb`).
+"Register" is reserved for the cross-tracer central Configuration
+Registry described below. The two are distinct steps with distinct
+failure modes.
 
 ### 3. Automatic Code Enforcement
 
 Custom RuboCop cops automatically detect and prevent direct `ENV` usage:
 
 - `CustomCops::EnvUsageCop` - Prevents direct `ENV` access and auto-corrects to use `DATADOG_ENV`
-- `CustomCops::EnvStringValidationCop` - Validates that environment variable strings are registered in supported configurations
+- `CustomCops::EnvStringValidationCop` - Validates that environment variable strings are declared in supported configurations
 
 ## How It Works
 
@@ -72,38 +79,32 @@ Edit the `supported-configurations.json` file and add your variable (Please keep
 ```json
 {
   "supportedConfigurations": {
-    "DD_YOUR_NEW_VARIABLE": {
-      "version": ["A"]
-    }
+    "DD_YOUR_NEW_VARIABLE": [
+      {
+        "version": "A",
+        "type": "boolean",
+        "default": "true",
+        "aliases": ["DD_ALIAS_1", "DD_ALIAS_2"],
+        "deprecated": true
+      }
+    ]
   }
 }
 ```
 
 #### Configuration Structure
 
-- **supportedConfigurations**: Maps variable names to configuration metadata
-  - `version`: (Defaults to `["A"]`) Array indicating which implementations the tracer supports. Implementations are defined in the Configuration Registry and multiple implementations could be set for a single environment variable (e.g. the base one `A`, and an extra one `B` that adds new possible values). Versions are non-numeric to avoid confusion with library versions.
-
-  In the future, the structure will also contain more information such as the type, the default value...
-
-- **aliases**: Maps canonical variable names to arrays of alias names
-
-  ```json
-  "aliases": {
-    "DD_SERVICE": ["OTEL_SERVICE_NAME"]
-  }
-  ```
-
-- **deprecations**: Adds a log message to deprecated environment variables.
-
-  ```json
-  "deprecations": {
-    "DD_OLD_VARIABLE": "Please use DD_NEW_VARIABLE",
-    "DD_REMOVED_VARIABLE": "This feature will be removed in the next release"
-  }
-  ```
+- **supportedConfigurations**: Maps variable names to configuration metadata. For now, we only support a single version per configuration but it is an array for future usage. No runtime checks will be performed against these values (except aliases and deprecations), as they will be used to generate documentation and are only informative, but **please keep them updated!!!**
+  - `version`: String indicating which implementations the tracer supports. Implementations are defined in the Configuration Registry. Versions are non-numeric to avoid confusion with library versions.
+  - `type`: Optional, one of `boolean | int | float | string | array | map`. Indicates the type of the configuration value. **Different value means different version!**
+  - `default`: Optional, the default value, as a string (like if we gave the default value through environment variable). **Different value means different version!**
+  - `aliases`: Optional, maps the config to an array of alias names. These environment variables should not be used in dd-trace-rb code. These aliases are by default considered deprecated. To accept non-deprecated environment variables, you must also add them as a separate configuration.
+  - `deprecated`: Optional, true | false, adds a log message to deprecated environment variables.
 
 ### Step 2: Generate Configuration Assets
+
+This step requires Ruby 3.4 or higher due to the change in the format of
+generated JSON output.
 
 Run the rake task to generate the Ruby configuration assets:
 
@@ -112,6 +113,23 @@ bundle exec rake local_config_map:generate
 ```
 
 This task generates `lib/datadog/core/configuration/supported_configurations.rb` ahead of time, so the tracer does not need to parse the JSON file every time.
+Never edit the generated file by hand.
+
+### Step 3: Define the setting
+
+For a user setting, define the option in the relevant settings or configuration file (usually `**/configuration/settings.rb`) and read the environment variable with `o.env`.
+
+### Step 4: Document it
+
+Document user-facing settings and environment variables in `docs/GettingStarted.md`.
+
+### Step 5: Validate
+
+Run the check described in [Validation](#validation):
+
+```bash
+bundle exec rspec spec/datadog/core/configuration/supported_configurations_spec.rb
+```
 
 ## RuboCop Integration
 
@@ -159,7 +177,7 @@ end
 
 #### Local file validation
 
-The `validate_supported_configurations_local_file` CI job in charge of validating the content of the `supported-configurations.json` file against the central Configuration Registry runs on GitLab in the `shared-pipeline` stage. This job verifies that all configuration keys present in the local file are correctly registered on the central registry. When a new key is introduced it has to be registered in order to pass this job.
+The `validate_supported_configurations_local_file` CI job in charge of validating the content of the `supported-configurations.json` file against the central Configuration Registry runs on GitLab in the `shared-pipeline` stage. This job verifies that all configuration keys present in the local file are correctly registered on the central registry, with the correct type, default value, aliases... When a new key or a new version is introduced it has to be registered in order to pass this job. If the version type, default values, or deprecated state differs from what is registered on the central registry, the job will also fail.
 
 Example of a failed run output:
 
@@ -167,7 +185,11 @@ Example of a failed run output:
 Missing properties:
 {
   "DD_TRACE_GRAPHQL_ERROR_TRACKING": [
-    "A"
+    {
+      "version": "A",
+      "type": "boolean",
+      "default": "false"
+    }
   ]
 }
 The above configuration was found locally but missing from the configuration registry.
@@ -194,12 +216,12 @@ This task will exit with an error if there's a mismatch between `supported-confi
 
 ### "Missing X env/configuration in supported-configurations.json file"
 
-This error indicates you're trying to access a `DD_` or `OTEL_` environment variable that's not registered. Add it to `supported-configurations.json` and regenerate assets.
+This error indicates you're trying to access a `DD_` or `OTEL_` environment variable that's not declared. Add it to `supported-configurations.json` and regenerate assets.
 
 ### RuboCop Cop Violations
 
 - `CustomCops/EnvUsageCop`: You're using direct `ENV` access. Replace with `DATADOG_ENV`
-- `CustomCops/EnvStringValidationCop`: You have a string that looks like an env var but isn't registered. Either add it to supported configurations or disable the cop if it's a false positive.
+- `CustomCops/EnvStringValidationCop`: You have a string that looks like an env var but isn't declared. Either add it to supported configurations or disable the cop if it's a false positive.
 
 ### Configuration Mismatch Warning
 

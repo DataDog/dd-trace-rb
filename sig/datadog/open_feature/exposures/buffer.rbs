@@ -2,15 +2,21 @@ module Datadog
   module OpenFeature
     module Exposures
       class Buffer < Core::Buffer::CRuby
-        DEFAULT_LIMIT: ::Integer
+        DEFAULT_LIMIT: Integer
 
-        attr_reader dropped_count: ::Integer
+        attr_reader dropped_count: Integer
 
-        def initialize: (?::Integer) -> void
+        @dropped: Integer
 
-        def drain!: () -> ::Array[Object]
+        def initialize: (?Integer) -> void
 
-        def replace!: (Object) -> Object?
+        def pending_dropped_count: () -> Integer
+
+        def any?: () -> bool
+
+        def drain!: () -> Array[Object]
+
+        def replace!: [T < Object] (T) -> T
       end
     end
   end

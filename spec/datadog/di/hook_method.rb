@@ -13,6 +13,10 @@ begin
   Object.send(:remove_const, :HookIvarTestClass)
 rescue NameError
 end
+begin
+  Object.send(:remove_const, :HookBasicObjectTestClass)
+rescue NameError
+end
 
 class HookTestClass
   class TestException < StandardError
@@ -52,9 +56,9 @@ class HookTestClass
 
   def recursive(depth)
     if depth > 0
-      recursive(depth - 1) + '-'
+      recursive(depth - 1) + "-"
     else
-      '+'
+      "+"
     end
   end
 
@@ -71,7 +75,7 @@ class HookTestClass
   end
 
   def exception_method
-    raise TestException, 'Test exception'
+    raise TestException, "Test exception"
   end
 end
 
@@ -84,6 +88,16 @@ class YieldingMethodMissingHookTestClass
   def method_missing(name, *args, **kwargs)
     yield [args, kwargs]
     [args, kwargs]
+  end
+end
+
+class HookBasicObjectTestClass < BasicObject
+  def initialize
+    @ivar = 2442
+  end
+
+  def hook_test_method
+    42
   end
 end
 

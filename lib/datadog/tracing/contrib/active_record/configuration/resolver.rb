@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
-require_relative '../../configuration/resolver'
-require_relative 'makara_resolver'
-require_relative '../../../../core/telemetry/logger'
+require_relative "../../configuration/resolver"
+require_relative "makara_resolver"
+require_relative "../../../../core/telemetry/logger"
 
 module Datadog
   module Tracing
@@ -75,10 +75,10 @@ module Datadog
               # hence provide a succinct summary for the error logging.
               #
               Datadog.logger.error(
-                'Failed to resolve ActiveRecord database configuration. ' \
-                "Cause: #{e.class.name} Source: #{Array(e.backtrace).first}"
+                "Failed to resolve ActiveRecord database configuration. " \
+                "Cause: #{e.class} Source: #{Array(e.backtrace).first}",
               )
-              Core::Telemetry::Logger.report(e, description: 'Failed to resolve ActiveRecord database configuration')
+              Core::Telemetry::Logger.report(e, description: "Failed to resolve ActiveRecord database configuration")
 
               nil
             end
@@ -96,9 +96,9 @@ module Datadog
             rescue => e
               Datadog.logger.error(
                 "Failed to resolve key #{matcher.inspect}. " \
-                "Cause: #{e.class.name} Source: #{Array(e.backtrace).first}"
+                "Cause: #{e.class} Source: #{Array(e.backtrace).first}",
               )
-              Core::Telemetry::Logger.report(e, description: 'Failed to resolve key')
+              Core::Telemetry::Logger.report(e, description: "Failed to resolve key")
 
               nil
             end
@@ -138,12 +138,18 @@ module Datadog
                 host: active_record_config[:host],
                 port: active_record_config[:port],
                 database: active_record_config[:database],
-                username: active_record_config[:username]
+                username: active_record_config[:username],
               }
             end
 
             # Both resolvers perform the same operations for this implementation, but can be specialized
-            alias_method :normalize_for_resolve, :normalize_for_config
+            #
+            # Not an alias: Ruby 4.1 deprecates aliasing a method from a prepended module,
+            # and Ruby 4.3 will look it up from this class, skipping `MakaraResolver`.
+            # @see https://bugs.ruby-lang.org/issues/22273
+            def normalize_for_resolve(active_record_config)
+              normalize_for_config(active_record_config)
+            end
           end
         end
       end

@@ -1,15 +1,15 @@
 # frozen_string_literal: true
 
-require_relative 'emitter'
-require_relative 'event'
-require_relative 'metrics_manager'
-require_relative 'worker'
-require_relative 'logging'
-require_relative 'transport/http'
+require_relative "emitter"
+require_relative "event"
+require_relative "metrics_manager"
+require_relative "worker"
+require_relative "logging"
+require_relative "transport/http"
 
-require_relative '../configuration/ext'
-require_relative '../configuration/agentless_settings_resolver'
-require_relative '../utils/forking'
+require_relative "../configuration/ext"
+require_relative "../configuration/agentless_settings_resolver"
+require_relative "../utils/forking"
 
 module Datadog
   module Core
@@ -27,6 +27,7 @@ module Datadog
         attr_reader :worker
         attr_reader :settings
         attr_reader :agent_settings
+        attr_reader :metrics_manager
 
         # Alias for consistency with other components.
         # TODO Remove +enabled+ method
@@ -41,7 +42,7 @@ module Datadog
 
           if agentless_enabled && settings.api_key.nil?
             enabled = false
-            logger.debug { 'Telemetry disabled. Agentless telemetry requires a DD_API_KEY variable to be set.' }
+            logger.debug { "Telemetry disabled. Agentless telemetry requires a DD_API_KEY variable to be set." }
           end
 
           Telemetry::Component.new(
@@ -77,9 +78,9 @@ module Datadog
             # settings, even though the telemetry itself may be using a different path.
             telemetry_specific_agent_settings = Core::Configuration::AgentlessSettingsResolver.call(
               settings,
-              host_prefix: 'instrumentation-telemetry-intake',
+              host_prefix: "instrumentation-telemetry-intake",
               url_override: settings.telemetry.agentless_url_override,
-              url_override_source: 'c.telemetry.agentless_url_override',
+              url_override_source: "c.telemetry.agentless_url_override",
               logger: logger,
             )
             Telemetry::Transport::HTTP.agentless_telemetry(
@@ -98,6 +99,7 @@ module Datadog
           @worker = Telemetry::Worker.new(
             enabled: @enabled,
             heartbeat_interval_seconds: settings.telemetry.heartbeat_interval_seconds,
+            extended_heartbeat_interval_seconds: settings.telemetry.extended_heartbeat_interval_seconds,
             metrics_aggregation_interval_seconds: settings.telemetry.metrics_aggregation_interval_seconds,
             emitter: Emitter.new(
               @transport,
@@ -107,6 +109,8 @@ module Datadog
             metrics_manager: @metrics_manager,
             dependency_collection: settings.telemetry.dependency_collection,
             logger: logger,
+            settings: settings,
+            agent_settings: agent_settings,
             shutdown_timeout: settings.telemetry.shutdown_timeout_seconds,
           )
 
@@ -164,20 +168,20 @@ module Datadog
 
         # Wait for the worker to send out all events that have already
         # been queued, up to 15 seconds. Returns whether all events have
-        # been flushed.
+        # been flushed, or nil if telemetry is disabled.
         #
         # @api private
-        def flush
+        def flush(timeout: nil)
           return unless enabled?
 
-          @worker.flush
+          @worker.flush(timeout: timeout)
         end
 
         # Report configuration changes caused by Remote Configuration.
         def client_configuration_change!(changes)
           return unless enabled?
 
-          @worker.enqueue(Event::AppClientConfigurationChange.new(changes, 'remote_config'))
+          @worker.enqueue(Event::AppClientConfigurationChange.new(changes, "remote_config"))
         end
 
         # Report application endpoints
@@ -212,6 +216,22 @@ module Datadog
         # Tracks distribution metric.
         def distribution(namespace, metric_name, value, tags: {}, common: true)
           @metrics_manager.distribution(namespace, metric_name, value, tags: tags, common: common)
+        end
+
+        # When a fork happens, we generally need to do two things inside the
+        # child proess:
+        # 1. Restart the worker.
+        # 2. Discard any events and metrics that were submitted in the
+        #    parent process (because they will be sent out in the parent
+        #    process, sending them in the child would cause duplicate
+        #    submission).
+        def after_fork
+          # We cannot simply create a new instance of metrics manager because
+          # it is referenced from other objects (e.g. the worker).
+          # We must reset the existing instance.
+          @metrics_manager.clear
+
+          worker&.send(:after_fork_monkey_patched)
         end
       end
     end

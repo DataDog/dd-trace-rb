@@ -1,0 +1,6 @@
+{
+  "type": "Added",
+  "product": "AppSec",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6819",
+  "message": "Add signup events for signups tracked by the Devise integration or the SDK, so security rules can act on signup activity."
+}

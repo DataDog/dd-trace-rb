@@ -28,13 +28,13 @@
 #
 
 # Used to quickly run benchmark under RSpec as part of the usual test suite, to validate it didn't bitrot
-VALIDATE_BENCHMARK_MODE = ENV['VALIDATE_BENCHMARK'] == 'true'
+VALIDATE_BENCHMARK_MODE = ENV["VALIDATE_BENCHMARK"] == "true"
 
 return unless __FILE__ == $PROGRAM_NAME || VALIDATE_BENCHMARK_MODE
 
-require 'benchmark/ips'
-require 'datadog'
-require 'webrick'
+require "benchmark/ips"
+require "datadog"
+require "webrick"
 
 class DISnapshotBenchmark
   # If we are validating the benchmark a single operation is sufficient.
@@ -69,13 +69,13 @@ class DISnapshotBenchmark
       server.start
     end
 
-    require_relative 'support/di_snapshot_target'
+    require_relative "support/di_snapshot_target"
   end
 
   def run_benchmark
     probe = Datadog::DI::Probe.new(
       id: 1, type: :log,
-      type_name: 'DISnapshotTarget', method_name: 'test_method',
+      type_name: "DISnapshotTarget", method_name: "test_method",
       rate_limit: BASIC_RATE_LIMIT,
     )
 
@@ -92,26 +92,24 @@ class DISnapshotBenchmark
         **benchmark_time,
       )
 
-      x.report('method probe - basic') do
+      x.report("method probe - basic") do
         BASIC_RATE_LIMIT.times do
           DISnapshotTarget.new.test_method
         end
         Datadog::DI.component.probe_notifier_worker.flush
       end
 
-      x.save! 'di-snapshot-results.json' unless VALIDATE_BENCHMARK_MODE
+      x.save! "di-snapshot-results.json" unless VALIDATE_BENCHMARK_MODE
       x.compare!
     end
 
-    # DI does not provide an API to remove a specific probe because
-    # this functionality is currently not needed by the product.
-    probe_manager.remove_other_probes([])
+    probe_manager.clear_hooks
 
     puts "Received #{@received_snapshot_count} snapshots, #{@received_snapshot_bytes} bytes total"
 
     probe = Datadog::DI::Probe.new(
       id: 1, type: :log,
-      type_name: 'DISnapshotTarget', method_name: 'test_method',
+      type_name: "DISnapshotTarget", method_name: "test_method",
       capture_snapshot: true,
       # Normally rate limit for enriched probes is 1.
       # To get a meaningful number of submissions, increase it to 20.
@@ -133,24 +131,24 @@ class DISnapshotBenchmark
         **benchmark_time,
       )
 
-      x.report('method probe - enriched') do
+      x.report("method probe - enriched") do
         ENRICHED_RATE_LIMIT.times do
           DISnapshotTarget.new.test_method
         end
         Datadog::DI.component.probe_notifier_worker.flush
       end
 
-      x.save! 'di-snapshot-results.json' unless VALIDATE_BENCHMARK_MODE
+      x.save! "di-snapshot-results.json" unless VALIDATE_BENCHMARK_MODE
       x.compare!
     end
 
-    probe_manager.remove_other_probes([])
+    probe_manager.clear_hooks
 
     puts "Received #{@received_snapshot_count} snapshots, #{@received_snapshot_bytes} bytes total"
 
     probe = Datadog::DI::Probe.new(
       id: 1, type: :log,
-      file: 'di_snapshot_target.rb', line_no: 30,
+      file: "di_snapshot_target.rb", line_no: 30,
       capture_snapshot: false,
       rate_limit: BASIC_RATE_LIMIT,
     )
@@ -168,24 +166,24 @@ class DISnapshotBenchmark
         **benchmark_time,
       )
 
-      x.report('line probe - basic') do
+      x.report("line probe - basic") do
         BASIC_RATE_LIMIT.times do
           DISnapshotTarget.new.test_method
         end
         Datadog::DI.component.probe_notifier_worker.flush
       end
 
-      x.save! 'di-snapshot-results.json' unless VALIDATE_BENCHMARK_MODE
+      x.save! "di-snapshot-results.json" unless VALIDATE_BENCHMARK_MODE
       x.compare!
     end
 
-    probe_manager.remove_other_probes([])
+    probe_manager.clear_hooks
 
     puts "Received #{@received_snapshot_count} snapshots, #{@received_snapshot_bytes} bytes total"
 
     probe = Datadog::DI::Probe.new(
       id: 1, type: :log,
-      file: 'di_snapshot_target.rb', line_no: 30,
+      file: "di_snapshot_target.rb", line_no: 30,
       capture_snapshot: true,
       rate_limit: ENRICHED_RATE_LIMIT,
     )
@@ -203,18 +201,18 @@ class DISnapshotBenchmark
         **benchmark_time,
       )
 
-      x.report('line probe - enriched') do
+      x.report("line probe - enriched") do
         ENRICHED_RATE_LIMIT.times do
           DISnapshotTarget.new.test_method
         end
         Datadog::DI.component.probe_notifier_worker.flush
       end
 
-      x.save! 'di-snapshot-results.json' unless VALIDATE_BENCHMARK_MODE
+      x.save! "di-snapshot-results.json" unless VALIDATE_BENCHMARK_MODE
       x.compare!
     end
 
-    probe_manager.remove_other_probes([])
+    probe_manager.clear_hooks
 
     puts "Received #{@received_snapshot_count} snapshots, #{@received_snapshot_bytes} bytes total"
   end
@@ -232,11 +230,11 @@ class DISnapshotBenchmark
       @received_snapshot_count = 0
       @received_snapshot_bytes = 0
 
-      server.mount_proc('/debugger/v1/diagnostics') do |req, res|
+      server.mount_proc("/debugger/v1/diagnostics") do |req, res|
         # This request is a multipart form post
       end
 
-      server.mount_proc('/debugger/v1/input') do |req, res|
+      server.mount_proc("/debugger/v2/input") do |req, res|
         payload = JSON.parse(req.body)
         @received_snapshot_count += payload.length
         @received_snapshot_bytes += req.body.length

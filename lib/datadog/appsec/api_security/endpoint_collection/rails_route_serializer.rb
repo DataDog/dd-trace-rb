@@ -8,10 +8,15 @@ module Datadog
         module RailsRouteSerializer
           FORMAT_SUFFIX = "(.:format)"
 
-          module_function
+          def self.serialize(route, method_override: nil)
+            method = if method_override
+              method_override
+            elsif route.verb.empty?
+              "*"
+            else
+              route.verb
+            end
 
-          def serialize(route)
-            method = route.verb.empty? ? "*" : route.verb
             path = route.path.spec.to_s.delete_suffix(FORMAT_SUFFIX)
 
             {
@@ -19,7 +24,7 @@ module Datadog
               resource_name: "#{method} #{path}",
               operation_name: "http.request",
               method: method,
-              path: path
+              path: path,
             }
           end
         end

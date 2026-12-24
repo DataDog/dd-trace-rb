@@ -3,6 +3,30 @@ require "ext/libdatadog_extconf_helpers"
 require "datadog/profiling/spec_helper"
 
 RSpec.describe Datadog::Profiling::NativeExtensionHelpers::Supported do
+  context "when no internal headers match the running Ruby" do
+    let(:issue) { described_class::NO_MATCHING_HEADERS }
+
+    it "identifies the Ruby build and suggests updating both gems in the installation banner" do
+      banner = described_class.failure_banner_for(**issue, fail_install: false)
+
+      expect(banner).to include(RUBY_DESCRIPTION.split[1], "`datadog`", "`datadog-ruby_core_source`")
+    end
+
+    it "preserves the reason for skipping the profiler at runtime" do
+      expect(described_class.render_skipped_reason_file(**issue)).to include("internal headers", RUBY_VERSION)
+    end
+  end
+
+  context "when the profiler Makefile could not be created" do
+    let(:issue) { described_class::FAILED_TO_CREATE_MAKEFILE }
+
+    it "reports an internal error and suggests contacting support" do
+      banner = described_class.failure_banner_for(**issue, fail_install: false)
+
+      expect(banner).to include("internal error", "contact Datadog support")
+    end
+  end
+
   describe ".supported?" do
     subject(:supported?) { described_class.supported? }
 
@@ -25,12 +49,8 @@ RSpec.describe Datadog::Profiling::NativeExtensionHelpers::Supported do
       reason&.fetch(:reason)&.join("\n")
     end
 
-    before do
-      allow(RbConfig::CONFIG).to receive(:[]).and_call_original
-    end
-
     context "when disabled via the DD_PROFILING_NO_EXTENSION environment variable" do
-      around { |example| ClimateControl.modify("DD_PROFILING_NO_EXTENSION" => "true") { example.run } }
+      with_env "DD_PROFILING_NO_EXTENSION" => "true"
 
       it { is_expected.to include "DD_PROFILING_NO_EXTENSION" }
     end
@@ -57,7 +77,7 @@ RSpec.describe Datadog::Profiling::NativeExtensionHelpers::Supported do
       end
 
       context "when on macOS" do
-        around { |example| ClimateControl.modify("DD_PROFILING_MACOS_TESTING" => nil) { example.run } }
+        with_env "DD_PROFILING_MACOS_TESTING" => nil
 
         before { stub_const("RUBY_PLATFORM", "x86_64-darwin19") }
 
@@ -115,27 +135,7 @@ RSpec.describe Datadog::Profiling::NativeExtensionHelpers::Supported do
             end
           end
 
-          context "on a Ruby version where we CAN NOT use the MJIT header" do
-            before { stub_const("Datadog::Profiling::NativeExtensionHelpers::CAN_USE_MJIT_HEADER", false) }
-
-            include_examples "libdatadog available"
-          end
-
-          context "on a Ruby version where we CAN use the MJIT header" do
-            before { stub_const("Datadog::Profiling::NativeExtensionHelpers::CAN_USE_MJIT_HEADER", true) }
-
-            context "but DOES NOT have MJIT support" do
-              before { expect(RbConfig::CONFIG).to receive(:[]).with("MJIT_SUPPORT").and_return("no") }
-
-              it { is_expected.to include "without JIT" }
-            end
-
-            context "and DOES have MJIT support" do
-              before { expect(RbConfig::CONFIG).to receive(:[]).with("MJIT_SUPPORT").and_return("yes") }
-
-              include_examples "libdatadog available"
-            end
-          end
+          include_examples "libdatadog available"
         end
 
         context "when on amd64 (x86-64) linux" do
@@ -151,7 +151,7 @@ RSpec.describe Datadog::Profiling::NativeExtensionHelpers::Supported do
         end
 
         context "when macOS testing override is enabled" do
-          around { |example| ClimateControl.modify("DD_PROFILING_MACOS_TESTING" => "true") { example.run } }
+          with_env "DD_PROFILING_MACOS_TESTING" => "true"
 
           context "when on amd64 (x86-64) macOS" do
             before { stub_const("RUBY_PLATFORM", "x86_64-darwin19") }

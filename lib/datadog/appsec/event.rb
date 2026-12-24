@@ -1,15 +1,15 @@
 # frozen_string_literal: true
 
-require 'json'
-require_relative 'rate_limiter'
-require_relative 'trace_keeper'
-require_relative 'compressed_json'
+require "json"
+require_relative "rate_limiter"
+require_relative "trace_keeper"
+require_relative "compressed_json"
 
 module Datadog
   module AppSec
     # AppSec event
     module Event
-      ATTRIBUTES_SCHEMA_KEY_PREFIX = '_dd.appsec.s.'
+      ATTRIBUTES_SCHEMA_KEY_PREFIX = "_dd.appsec.s."
       ATTRIBUTES_SCHEMA_MAX_COMPRESSED_SIZE = 25000
       ALLOWED_REQUEST_HEADERS = %w[
         x-forwarded-for
@@ -32,25 +32,14 @@ module Datadog
         accept-language
       ].freeze
 
-      ALLOWED_RESPONSE_HEADERS = %w[
-        content-length
-        content-type
-        content-encoding
-        content-language
-      ].freeze
-
       class << self
-        def tag(context, waf_result)
+        def tag(context)
           return if context.span.nil?
 
-          if waf_result.actions.key?('block_request') || waf_result.actions.key?('redirect_request')
-            context.span.set_tag('appsec.blocked', 'true')
-          end
-
-          context.span.set_tag('appsec.event', 'true')
+          context.span.set_tag("appsec.event", "true")
         end
 
-        def record(context, request: nil, response: nil)
+        def record(context, request: nil)
           return if context.events.empty? || context.span.nil?
 
           Datadog::AppSec::RateLimiter.thread_local.limit do
@@ -64,9 +53,8 @@ module Datadog
               if event_group.any? { |event| event.keep? || event.schema? }
                 TraceKeeper.keep!(trace)
 
-                context.span['_dd.origin'] = 'appsec'
+                context.span["_dd.origin"] = "appsec"
                 context.span.set_tags(request_tags(request)) if request
-                context.span.set_tags(response_tags(response)) if response
               end
 
               context.span.set_tags(waf_tags(event_group))
@@ -79,9 +67,9 @@ module Datadog
         def request_tags(request)
           tags = {}
 
-          tags['http.host'] = request.host if request.host
-          tags['http.useragent'] = request.user_agent if request.user_agent
-          tags['network.client.ip'] = request.remote_addr if request.remote_addr
+          tags["http.host"] = request.host if request.host
+          tags["http.useragent"] = request.user_agent if request.user_agent
+          tags["network.client.ip"] = request.remote_addr if request.remote_addr
 
           request.headers.each_with_object(tags) do |(name, value), memo|
             next unless ALLOWED_REQUEST_HEADERS.include?(name)
@@ -90,36 +78,33 @@ module Datadog
           end
         end
 
-        def response_tags(response)
-          response.headers.each_with_object({}) do |(name, value), memo|
-            next unless ALLOWED_RESPONSE_HEADERS.include?(name)
-
-            memo["http.response.headers.#{name}"] = value
-          end
-        end
-
         def waf_tags(security_events)
           triggers = []
+          attributes = {}
 
-          tags = security_events.each_with_object({}) do |security_event, memo|
+          security_events.each do |security_event|
             triggers.concat(security_event.waf_result.events)
-
-            security_event.waf_result.attributes.each do |key, value|
-              next memo[key] = value unless key.start_with?(ATTRIBUTES_SCHEMA_KEY_PREFIX)
-
-              value = CompressedJson.dump(value)
-              next if value.nil?
-
-              if value.size >= ATTRIBUTES_SCHEMA_MAX_COMPRESSED_SIZE
-                Datadog.logger.debug { "AppSec: Schema key '#{key}' will not be included into span tags due to it's size" }
-                next
-              end
-
-              memo[key] = value
-            end
+            attributes.merge!(security_event.waf_result.attributes)
           end
 
-          tags['_dd.appsec.json'] = json_parse({triggers: triggers}) unless triggers.empty?
+          tags = attributes.each_with_object({}) do |(key, value), memo|
+            unless key.start_with?(ATTRIBUTES_SCHEMA_KEY_PREFIX)
+              memo[key] = value
+              next
+            end
+
+            value = CompressedJson.dump(value)
+            next if value.nil?
+
+            if value.size >= ATTRIBUTES_SCHEMA_MAX_COMPRESSED_SIZE
+              Datadog.logger.debug { "AppSec: Schema key '#{key}' will not be included into span tags due to it's size" }
+              next
+            end
+
+            memo[key] = value
+          end
+
+          tags["_dd.appsec.json"] = json_parse({triggers: triggers}) unless triggers.empty?
           tags
         end
 
@@ -129,7 +114,7 @@ module Datadog
         def json_parse(value)
           JSON.dump(value)
         rescue ArgumentError, Encoding::UndefinedConversionError, JSON::JSONError => e
-          AppSec.telemetry.report(e, description: 'AppSec: Failed to convert value into JSON')
+          AppSec.telemetry.report(e, description: "AppSec: Failed to convert value into JSON")
 
           nil
         end

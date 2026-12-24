@@ -3,14 +3,16 @@ module Datadog
     module Configuration
       class Option
         type env_value = Hash[String, String] | Array[String] | String | Integer | Float | bool | nil
-        type env_vars = Hash[String, String] | ::RBS::Unnamed::ENVClass
+        type env_vars = Hash[String, String] | RBS::Unnamed::ENVClass
+        type option_value = OptionDefinition::option_type | OptionDefinition::generic_proc
 
-        @context: Options::GenericSettingsClass
+        @name_with_settings_path: String
+        @context: OptionDefinition::settings_context
 
         @is_set: bool
         @value: Object?
 
-        @value_per_precedence: ::Hash[Precedence::Value, Object?]
+        @value_per_precedence: Hash[Precedence::Value, option_value]
 
         attr_reader definition: OptionDefinition
         attr_reader precedence_set: Precedence::Value
@@ -40,36 +42,42 @@ module Datadog
           end
         end
 
-        def initialize: (OptionDefinition definition, Options::GenericSettingsClass context) -> void
+        def initialize: (OptionDefinition definition, OptionDefinition::settings_context context) -> void
 
-        def set: (Object? value, ?precedence: Precedence::Value) -> Object?
+        def name_with_settings_path: () -> String
+
+        def set: (option_value value, ?precedence: Precedence::Value) -> Object?
 
         def get: () -> Object?
 
         def reset: () -> void
 
-        def default_value: () -> (OptionDefinition::option_type | Options::GenericSettingsClass)
+        def default_value: () -> (OptionDefinition::generic_proc | OptionDefinition::option_type)
 
         def default_precedence?: () -> bool
 
-        def unset: (Precedence::Value) -> void
+        def settings?: () -> bool
+
+        def values_per_precedence: () -> Hash[Precedence::Value, option_value]
+
+        def unset: (Precedence::Value precedence) -> void
 
         private
 
-        def coerce_env_variable: (String value) -> env_value
+        def coerce_env_variable: (String value, String env_name) -> env_value
 
         class InvalidDefinitionError < StandardError
         end
 
-        def validate_type: (Object? value) -> Object?
+        def validate_type: (option_value value) -> option_value
 
-        def validate: (Symbol? type, Object? value) -> bool
+        def validate: (Symbol? type, option_value value) -> bool
 
-        def internal_set: (Object? value, Precedence::Value precedence) -> Object?
+        def internal_set: (option_value value, Precedence::Value precedence) -> Object?
 
-        def context_exec: [U] (*Object? args) { (?) [self: Options::GenericSettingsClass] -> U } -> U
+        def context_exec: [U] (*option_value args) { (?) [self: OptionDefinition::settings_execution_context] -> U } -> U
 
-        def context_eval: [U] () { (Options::GenericSettingsClass settings) [self: Options::GenericSettingsClass] -> U } -> U
+        def context_eval: [U] () { (OptionDefinition::settings_execution_context settings) [self: OptionDefinition::settings_execution_context] -> U } -> U
 
         def set_default_value: () -> void
 
