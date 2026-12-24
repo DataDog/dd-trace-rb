@@ -19,7 +19,7 @@ module Datadog
           end
 
           def self.subscriptions
-            all.collect(&:subscriptions).collect(&:to_a).flatten
+            all.flat_map { |event| event.subscriptions.to_a }
           end
 
           def self.subscribe!

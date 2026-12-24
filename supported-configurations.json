@@ -2574,6 +2574,13 @@
         "default": "trilogy"
       }
     ],
+    "DD_TRACE_VIEW_COMPONENT_ENABLED": [
+      {
+        "version": "A",
+        "type": "boolean",
+        "default": "true"
+      }
+    ],
     "DD_TRACE_WATERDROP_DISTRIBUTED_TRACING": [
       {
         "version": "A",

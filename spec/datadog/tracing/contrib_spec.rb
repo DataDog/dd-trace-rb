@@ -53,6 +53,7 @@ RSpec.describe Datadog::Tracing::Contrib do
     "stripe" => "Stripe",
     "sucker_punch" => "SuckerPunch",
     "trilogy" => "Trilogy",
+    "view_component" => "ViewComponent",
     "karafka" => "Karafka",
     "waterdrop" => "WaterDrop",
   }

@@ -351,6 +351,7 @@ namespace :spec do
       "configuration/resolvers/*",
       "registry/*",
       "propagation/**/*",
+      "utils/*",
     ].join(",")
 
     t.pattern = "spec/**/contrib/{#{contrib_paths}}_spec.rb"
@@ -406,6 +407,7 @@ namespace :spec do
     :sucker_punch,
     :suite,
     :trilogy,
+    :view_component,
     :waterdrop,
   ].each do |contrib|
     desc "" # "Explicitly hiding from `rake -T`"

@@ -1,0 +1,28 @@
+# frozen_string_literal: true
+
+require_relative "events/render"
+
+module Datadog
+  module Tracing
+    module Contrib
+      module ViewComponent
+        # Defines collection of instrumented ViewComponent events
+        module Events
+          ALL = [Events::Render].freeze
+
+          def self.all
+            self::ALL
+          end
+
+          def self.subscriptions
+            all.flat_map { |event| event.subscriptions.to_a }
+          end
+
+          def self.subscribe!
+            all.each(&:subscribe!)
+          end
+        end
+      end
+    end
+  end
+end

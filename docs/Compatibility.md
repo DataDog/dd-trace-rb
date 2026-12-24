@@ -117,6 +117,8 @@ For a list of available integrations, and their configuration options, refer to 
 | Sneakers                   | `sneakers`                 | `>= 2.12.0`                                 | `>= 2.12.0`                                 | [Link][46]       | [Link](https://github.com/jondot/sneakers)                                   |
 | Stripe                     | `stripe`                   | `>= 5.15.0`                                 | `>= 5.15.0`                                 | [Link][47]       | [Link](https://github.com/stripe/stripe-ruby)                                |
 | Sucker Punch               | `sucker_punch`             | `>= 2.0`                                    | `>= 2.0`                                    | [Link][48]       | [Link](https://github.com/brandonhilkert/sucker_punch)                       |
+| Trilogy                    | `trilogy`                  | `>= 2.0`                                    | *gem not available*                         | [Link][57]       | [Link](https://github.com/trilogy-libraries/trilogy)                         |
+| ViewComponent              | `view_component`           | `>= 3.23.2`                                 | `>= 3.23.2`                                 | [Link][58]       | [Link](https://github.com/ViewComponent/view_component)                      |
 | WaterDrop                  | `waterdrop`                | `>= 2.8.8.rc1`                              | `>= 2.8.8.rc1`                              | [Link][55]       | [Link](https://github.com/karafka/waterdrop) |
 
 ### Support Policy
@@ -277,3 +279,7 @@ new release of 1.21.0 (or 1.20.1). Those bugfixes will not be backported as patc
 [55]: https://docs.datadoghq.com/tracing/trace_collection/automatic_instrumentation/dd_libraries/ruby/#karafka
 
 [56]: https://docs.datadoghq.com/tracing/trace_collection/dd_libraries/ruby#kicks
+
+[57]: https://docs.datadoghq.com/tracing/trace_collection/dd_libraries/ruby#trilogy
+
+[58]: https://docs.datadoghq.com/tracing/trace_collection/dd_libraries/ruby#viewcomponent
