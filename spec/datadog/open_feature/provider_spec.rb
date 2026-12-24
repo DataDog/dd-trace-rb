@@ -644,7 +644,8 @@ RSpec.describe Datadog::OpenFeature::Provider do
         expect { provider.init }.to raise_error(RuntimeError, /timed out/)
         lookup << true
 
-        expect { Timeout.timeout(5) { lookup_threads.pop }.join(5) }.not_to raise_error
+        lookup_thread = Timeout.timeout(5) { lookup_threads.pop }
+        expect(lookup_thread.join(5)).to eq(lookup_thread)
       end
 
       it "raises a lookup error to an initialization still waiting for it" do
@@ -658,17 +659,26 @@ RSpec.describe Datadog::OpenFeature::Provider do
 
       it "times out when the replacement lookup outlasts the deadline" do
         lookup = Queue.new
+        lookup_threads = Queue.new
         allow(component).to receive(:wait_for_configuration)
           .and_return(Datadog::OpenFeature::Component::CONFIGURATION_SHUTDOWN)
         allow(replacement).to receive(:wait_for_configuration)
         allow(Datadog::Core::Utils::Time).to receive(:get_time).and_return(29.95)
-        allow(Datadog::OpenFeature).to receive(:reactivate_provider).with(provider) { lookup.pop }
+        allow(Datadog::OpenFeature).to receive(:reactivate_provider).with(provider) do
+          lookup_threads << Thread.current
+          lookup.pop
+        end
 
-        expect { provider.init }
-          .to raise_error(RuntimeError, "Feature Flags provider initialization timed out while waiting for configuration")
-        expect(replacement).not_to have_received(:wait_for_configuration)
-      ensure
-        lookup << replacement
+        begin
+          expect { provider.init }
+            .to raise_error(RuntimeError, "Feature Flags provider initialization timed out while waiting for configuration")
+          expect(replacement).not_to have_received(:wait_for_configuration)
+        ensure
+          lookup << replacement
+        end
+
+        lookup_thread = Timeout.timeout(5) { lookup_threads.pop }
+        expect(lookup_thread.join(5)).to eq(lookup_thread)
       end
     end
 

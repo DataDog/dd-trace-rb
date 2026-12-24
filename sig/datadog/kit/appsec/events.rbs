@@ -10,6 +10,8 @@ module Datadog
 
         USER_LOGIN_KEYS: Array[String | Symbol]
 
+        IDENTITY_EVENT_MAPPING: Hash[String, String]
+
         def self.track_login_success: (?Datadog::Tracing::TraceOperation? trace, ?Datadog::Tracing::SpanOperation? span, user: Hash[Symbol, String], **Hash[Symbol | String, String] others) -> void
 
         def self.track_login_failure: (?Datadog::Tracing::TraceOperation? trace, ?Datadog::Tracing::SpanOperation? span, user_exists: bool, ?user_id: String?, **Hash[Symbol | String, String] others) -> void

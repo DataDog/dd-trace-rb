@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../core/rate_limiter"
+require_relative "../core/utils/only_once"
 require_relative "../core/utils/time"
 require_relative "../ruby_version"
 require_relative "fatal_exceptions"
@@ -75,6 +76,17 @@ module Datadog
       # the whole process.
       GLOBAL_LOG_RATE_LIMIT = 5000
 
+      # Evaluation deadline of metric probe value expressions. The thread CPU
+      # clock never reaches it, so value expressions evaluate without the
+      # CPU-time budget that bounds probe conditions.
+      # @return [Float]
+      METRIC_VALUE_EVALUATION_DEADLINE = Float::INFINITY
+
+      # Reason reported when metric probes are rejected because dogstatsd-ruby
+      # is missing or fails {Core::Metrics::Dogstatsd.supported?}.
+      METRIC_DEPENDENCY_REQUIRED_REASON = "dogstatsd-ruby >= 3.3.0 (excluding 5.0.x, 5.1.x, 5.2.x) is required; " \
+        "install or upgrade the gem in the application"
+
       # Canonical guardrails skip reason recorded for each correlation sampler
       # drop decision.
       # @return [Hash{Symbol => String}]
@@ -95,19 +107,22 @@ module Datadog
       # @param capture_expression_evaluator [CaptureExpressionEvaluator] evaluator for the probe's capture expressions
       # @param correlation_sampler [Datadog::DI::CorrelationSampler] coordinated
       #   sampling gate for capturing probes
+      # @param metric_emitter [MetricEmitter, nil] emitter for metric probe submissions, or nil when unavailable
       # @param code_tracker [Datadog::DI::CodeTracker, nil] global code tracker, or nil when
       #   tracking is not active
       # @param telemetry [Datadog::Core::Telemetry::Component, nil] telemetry sink, or nil
       #   when telemetry is disabled
       # @return [void]
       def initialize(settings, serializer, logger, guardrails_telemetry:, capture_expression_evaluator:,
-        correlation_sampler:, code_tracker: nil, telemetry: nil)
+        correlation_sampler:, metric_emitter: nil, code_tracker: nil, telemetry: nil)
         @settings = settings
         @serializer = serializer
         @logger = logger
         @telemetry = telemetry
         @guardrails_telemetry = guardrails_telemetry
         @capture_expression_evaluator = capture_expression_evaluator
+        @metric_emitter = metric_emitter
+        @metric_unavailable_warning = Core::Utils::OnlyOnce.new
         @code_tracker = code_tracker
         @global_log_rate_limiter = Datadog::Core::TokenBucket.new(GLOBAL_LOG_RATE_LIMIT)
         @correlation_sampler = correlation_sampler
@@ -128,6 +143,13 @@ module Datadog
       attr_reader :code_tracker
       # @return [Datadog::DI::CorrelationSampler]
       attr_reader :correlation_sampler
+      attr_reader :metric_emitter
+
+      # The gate that logs the metric probe unavailability warning once per
+      # instrumenter.
+      # @return [Core::Utils::OnlyOnce]
+      attr_reader :metric_unavailable_warning
+      private :metric_unavailable_warning
 
       # The code tracker is a global singleton created lazily by
       # DI.activate_tracking. When DI is enabled after boot via remote
@@ -154,11 +176,12 @@ module Datadog
       def admit_condition_error_snapshot?(probe)
         begin
           trace = current_trace
-          if trace && probe.capturing?
-            admitted, drop_reason = correlation_sampler.emit_with_reason?(probe, trace)
+          decision = if trace && probe.capturing?
+            correlation_sampler.decide(probe, trace)
+          elsif correlation_sampler.admit_process_wide_snapshot?
+            :admitted
           else
-            admitted = correlation_sampler.admit_process_wide_snapshot?
-            drop_reason = :global_budget
+            :global_budget
           end
         rescue Exception => exc # standard:disable Lint/RescueException
           reraise_per_policy(exc)
@@ -168,11 +191,8 @@ module Datadog
           return true
         end
 
-        unless admitted
-          # A denial always carries its drop decision; Steep cannot infer
-          # the pairing between the returned tuple's elements.
-          # @type var drop_reason: Symbol
-          record_rate_limit_skip(CORRELATION_DROP_SKIP_REASONS.fetch(drop_reason), probe)
+        unless decision == :admitted
+          record_rate_limit_skip(CORRELATION_DROP_SKIP_REASONS.fetch(decision), probe)
           return false
         end
 
@@ -515,6 +535,20 @@ module Datadog
       end
 
       def hook(probe, responder)
+        # The Ruby tracer does not depend on dogstatsd-ruby; when the
+        # customer's application does not carry a compatible one, metric
+        # probes fail at installation with an ERROR status naming the
+        # dependency instead of installing probes that cannot submit points.
+        if probe.type == :metric && metric_emitter.nil?
+          exc = Error::MetricEmissionUnavailable.new("metric probes are unavailable: #{METRIC_DEPENDENCY_REQUIRED_REASON}")
+          # The DI component is built on every tracer boot that meets the DI
+          # preconditions, so the warning waits for the first metric probe,
+          # where the customer can act on it.
+          metric_unavailable_warning.run { logger.warn("di: #{exc.message}") }
+          logger.debug { "di: cannot install :metric probe at #{probe.location} (#{probe.id}): #{exc.message}" }
+          raise exc
+        end
+
         if probe.method?
           hook_method(probe, responder)
         elsif probe.line?
@@ -577,7 +611,7 @@ module Datadog
         if probe.capturing?
           begin
             trace = current_trace
-            admitted, drop_reason = correlation_sampler.emit_with_reason?(probe, trace)
+            decision = correlation_sampler.decide(probe, trace)
           rescue Exception => exc # standard:disable Lint/RescueException
             reraise_per_policy(exc)
 
@@ -592,11 +626,8 @@ module Datadog
             return true
           end
 
-          unless admitted
-            # A denial always carries its drop decision; Steep cannot infer
-            # the pairing between the returned tuple's elements.
-            # @type var drop_reason: Symbol
-            record_rate_limit_skip(CORRELATION_DROP_SKIP_REASONS.fetch(drop_reason), probe)
+          unless decision == :admitted
+            record_rate_limit_skip(CORRELATION_DROP_SKIP_REASONS.fetch(decision), probe)
             return false
           end
 
@@ -647,9 +678,8 @@ module Datadog
         nil
       end
 
-      # Re-raises a gate error: fatal exceptions always, every exception
-      # when the customer opted into propagation. Called from rescue blocks
-      # only.
+      # Re-raises a gate error when the exception propagation policy
+      # requires it. Called from rescue blocks only.
       #
       # @param exc [Exception] the in-flight exception
       # @return [void]
@@ -700,7 +730,8 @@ module Datadog
       # @param target_block [Proc, nil] block argument passed to the probed method
       # @param target_self [any] the receiver of the probed method invocation
       # @param probe [Datadog::DI::Probe] the probe whose callback this invocation runs
-      # @param responder [#probe_executed_callback, #probe_condition_evaluation_failed_callback] callback target invoked with the built Context
+      # @param responder [#probe_executed_callback, #probe_expression_evaluation_failed_callback, #probe_metric_recorded_callback, #probe_disabled_callback]
+      #   callback target invoked with the built Context
       # @param loc [Array(String, Integer), nil] source location of the probed method, or nil for virtual/lazily-defined methods
       # @param method_name [String] name of the probed method, used as the synthetic top stack frame label
       # @yield invokes the original method via super and returns its value
@@ -713,7 +744,13 @@ module Datadog
         # original method should fire normally without short-circuit.
         return yield unless probe.enabled?
 
+        # Entered before the type check, whose Symbol#== a customer can
+        # probe; the nested call then bypasses DI processing.
         DI.enter_probe
+        if probe.type == :metric
+          return run_metric_probe(args, kwargs, target_self, probe, responder) { yield }
+        end
+
         # The trace is captured at admission, before the customer method
         # runs: a method that finishes the active trace or starts a new one
         # must not relabel the snapshot away from the trace whose budget the
@@ -759,13 +796,13 @@ module Datadog
                 # the context, we won't be able to report anything as
                 # the probe notifier builder requires a context.
                 begin
-                  responder.probe_condition_evaluation_failed_callback(context, condition, exc)
+                  responder.probe_expression_evaluation_failed_callback(context, condition, exc)
                 rescue Exception => nested_exc # standard:disable Lint/RescueException
                   Datadog::DI.reraise_if_fatal(nested_exc)
                   raise if settings.dynamic_instrumentation.internal.propagate_all_exceptions
 
-                  logger.debug { "di: error in probe condition evaluation failed callback: #{nested_exc.class}: #{nested_exc.message}" }
-                  telemetry&.report(nested_exc, description: "Error in probe condition evaluation failed callback")
+                  logger.debug { "di: error in probe expression evaluation failed callback: #{nested_exc.class}: #{nested_exc.message}" }
+                  telemetry&.report(nested_exc, description: "Error in probe expression evaluation failed callback")
                 end
               else
                 raise if settings.dynamic_instrumentation.internal.propagate_all_exceptions
@@ -936,6 +973,93 @@ module Datadog
       # method directly avoids `Object#send` dispatch entirely.
       public :run_method_probe
 
+      # Metric probe counterpart of #run_method_probe: evaluates the probe's
+      # value expression against the firing scope, records the metric value,
+      # notifies EMITTING on the first recorded value, and runs the CPU
+      # circuit breaker. The caller holds the re-entrancy guard; the method
+      # itself runs with the guard released, as for log probes, and the
+      # method's return value and exceptions pass through unchanged.
+      #
+      # The probe created last runs outermost, because each method probe
+      # prepends its own module. Metric emission passes no rate limiter and
+      # no coordinated sampling. The condition of a metric probe is not
+      # evaluated.
+      #
+      # @param args [Array] positional arguments passed to the probed method
+      # @param kwargs [Hash{Symbol => Object}] keyword arguments passed to the probed method
+      # @param target_self [any] the receiver of the probed method invocation
+      # @param probe [Datadog::DI::Probe] the metric probe whose callback this invocation runs
+      # @param responder [#probe_metric_recorded_callback, #probe_disabled_callback] callback target for the EMITTING
+      #   and disabled statuses
+      # @yield invokes the original method via super and returns its value
+      # @return [Object] the original method's return value, or re-raises its exception
+      def run_metric_probe(args, kwargs, target_self, probe, responder)
+        di_start_time = Process.clock_gettime(Process::CLOCK_THREAD_CPUTIME_ID)
+
+        if probe.evaluate_at_entry?
+          begin
+            record_metric(probe, build_metric_context(args, kwargs, target_self, probe), responder)
+            check_and_disable_if_exceeded(probe, responder, di_start_time)
+          rescue Exception => di_exc # standard:disable Lint/RescueException
+            report_metric_probe_failure(di_exc)
+          end
+
+          DI.leave_probe
+          yield
+        else
+          # A call that raises reports a point too, with @exception set.
+          di_duration = Process.clock_gettime(Process::CLOCK_THREAD_CPUTIME_ID) - di_start_time
+
+          DI.leave_probe
+          start_time = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+          rv = nil
+          exc = nil
+          begin
+            rv = yield
+          rescue Exception => exc # standard:disable Lint/RescueException
+            Datadog::DI.reraise_if_fatal(exc)
+          end
+
+          DI.enter_probe
+          di_start_time = Process.clock_gettime(Process::CLOCK_THREAD_CPUTIME_ID)
+          duration = Process.clock_gettime(Process::CLOCK_MONOTONIC) - start_time
+          begin
+            record_metric(
+              probe,
+              build_metric_context(args, kwargs, target_self, probe,
+                return_value: rv, duration: duration, exception: exc),
+              responder,
+            )
+            check_and_disable_if_exceeded(probe, responder, di_start_time, di_duration)
+          rescue Exception => di_exc # standard:disable Lint/RescueException
+            report_metric_probe_failure(di_exc)
+          end
+
+          if exc
+            raise exc
+          else
+            rv
+          end
+        end
+      ensure
+        DI.leave_probe
+      end
+
+      # Logs and reports to telemetry an exception that the metric probe
+      # runner raised outside the value expression evaluation, such as in
+      # the recording or in the recorded callback, and re-raises it when
+      # the exception is fatal or the settings propagate DI exceptions.
+      #
+      # @param exc [Exception] the exception raised during the metric probe processing
+      # @return [void]
+      def report_metric_probe_failure(exc)
+        Datadog::DI.reraise_if_fatal(exc)
+        raise exc if settings.dynamic_instrumentation.internal.propagate_all_exceptions
+
+        logger.debug { "di: unhandled exception in metric method probe: #{exc.class}: #{exc.message} (#{Array(exc.backtrace).first})" }
+        telemetry&.report(exc, description: "Unhandled exception in metric method probe")
+      end
+
       # Splits a Ruby < 3 splat-captured argument list into positional
       # arguments and the trailing keyword-argument hash, for argument
       # serialization only. Returns `[positional_args, kwargs]`. Forwarding
@@ -979,7 +1103,7 @@ module Datadog
       # @param probe [Probe] the probe the trace point was installed for.
       # @param iseq [RubyVM::InstructionSequence, nil] instruction sequence of
       #   the probe's target file, when the trace point is targeted.
-      # @param responder [#probe_executed_callback, #probe_condition_evaluation_failed_callback, #probe_disabled_callback]
+      # @param responder [#probe_executed_callback, #probe_expression_evaluation_failed_callback, #probe_disabled_callback]
       #   callback target for the probe hit.
       # @param tp [TracePoint] the trace point event that fired.
       # @return [void]
@@ -1000,19 +1124,20 @@ module Datadog
           )
         end
 
-        # Re-entrancy guard, mirroring the method-probe wrapper: the
-        # processing below dispatches interceptable stdlib methods
-        # (Kernel#send, Mutex#synchronize, WeakRef methods), and a nested
-        # method-probe firing during this callback must short-circuit
-        # instead of consuming rate-limit tokens and snapshotting
-        # DI-internal arguments. The prior guard state is restored so a
-        # hit nested inside other DI processing does not clear the outer
-        # guard. The guard starts after the untargeted match check above:
-        # an untargeted trace point invokes this callback for every line
-        # executed in the process, so the unmatched-line return would
-        # otherwise run the fiber-local guard round trip on each of them.
-        was_in_probe = DI.in_probe?
-        DI.enter_probe unless was_in_probe
+        # Re-entrancy guard, mirroring the method-probe wrapper. A hit while
+        # the guard is held comes from code DI runs during its own probe
+        # processing (snapshot building, or the correlation sampler reading
+        # its WeakRef ledger under the sampler mutex, where a nested gate
+        # call would fail on the recursive lock), so it is skipped. Holding
+        # the guard here makes method probes on the stdlib methods this
+        # callback dispatches short-circuit. The check runs after the
+        # untargeted match check above: an untargeted trace point invokes
+        # this callback for every line executed in the process, and the
+        # unmatched-line return keeps the fiber-local guard read off those
+        # lines.
+        return if DI.in_probe?
+
+        DI.enter_probe
         begin
           # We set the trace point on :return to be able to instrument
           # 'end' lines. This also causes the trace point to be invoked on
@@ -1054,13 +1179,13 @@ module Datadog
                 # the context, we won't be able to report anything as
                 # the probe notifier builder requires a context.
                 begin
-                  responder.probe_condition_evaluation_failed_callback(context, condition, exc)
+                  responder.probe_expression_evaluation_failed_callback(context, condition, exc)
                 rescue Exception => nested_exc # standard:disable Lint/RescueException
                   Datadog::DI.reraise_if_fatal(nested_exc)
                   raise if settings.dynamic_instrumentation.internal.propagate_all_exceptions
 
-                  logger.debug { "di: error in probe condition evaluation failed callback: #{nested_exc.class}: #{nested_exc.message}" }
-                  telemetry&.report(nested_exc, description: "Error in probe condition evaluation failed callback")
+                  logger.debug { "di: error in probe expression evaluation failed callback: #{nested_exc.class}: #{nested_exc.message}" }
+                  telemetry&.report(nested_exc, description: "Error in probe expression evaluation failed callback")
                 end
 
                 return
@@ -1089,7 +1214,7 @@ module Datadog
           check_and_disable_if_exceeded(probe, responder, di_start_time)
           nil
         ensure
-          DI.leave_probe unless was_in_probe
+          DI.leave_probe
         end
       rescue Exception => exc # standard:disable Lint/RescueException
         Datadog::DI.reraise_if_fatal(exc)
@@ -1131,6 +1256,104 @@ module Datadog
           path: tp.path,
           caller_locations: stack,
         )
+      end
+
+      # Builds the evaluation context for a method metric probe firing, or
+      # nil when the probe has no value expression and therefore nothing to
+      # evaluate. The exit scope adds the return value, the duration in
+      # seconds, and the exception to the entry scope.
+      #
+      # @param args [Array] positional arguments passed to the probed method
+      # @param kwargs [Hash{Symbol => Object}] keyword arguments passed to the probed method
+      # @param target_self [any] the receiver of the probed method invocation
+      # @param probe [Probe] the metric probe being evaluated
+      # @param return_value [Object, nil] the method's return value, for exit timing
+      # @param duration [Float, nil] the method's execution duration in seconds, for exit timing
+      # @param exception [Exception, nil] the exception the method raised, for exit timing
+      # @return [Context, nil] the evaluation context
+      def build_metric_context(args, kwargs, target_self, probe,
+        return_value: nil, duration: nil, exception: nil)
+        return unless probe.metric_value
+
+        Context.new(
+          locals: serializer.combine_args(args, kwargs, target_self),
+          target_self: target_self,
+          probe: probe, settings: settings, serializer: serializer,
+          return_value: return_value, duration: duration, exception: exception,
+        )
+      end
+
+      # Evaluates the probe's metric value expression and records the value
+      # for one execution; a probe without a value expression records 1,
+      # whatever its kind. A value expression that fails, or whose result
+      # the coercion rejects, records nothing.
+      #
+      # The value expression can read the names and types that the tracer
+      # redacts in snapshots.
+      #
+      # @param probe [Probe] the metric probe being fired
+      # @param context [Context, nil] evaluation context, present when the
+      #   probe has a value expression
+      # @param responder [#probe_metric_recorded_callback] callback target for the EMITTING status
+      # @return [void]
+      # @raise [Error::InternalError] when the probe has a value expression and no context
+      def record_metric(probe, context, responder)
+        value = 1
+        if (expr = probe.metric_value)
+          raise Error::InternalError, "metric probe value expression without evaluation context" unless context
+
+          begin
+            value = coerce_metric_value(expr.evaluate(context, evaluation_deadline: METRIC_VALUE_EVALUATION_DEADLINE))
+          rescue Exception => exc # standard:disable Lint/RescueException
+            report_metric_value_error(probe, exc)
+            return
+          end
+        end
+
+        if metric_emitter&.record(probe, value)
+          responder.probe_metric_recorded_callback(probe)
+        end
+      end
+
+      # Coerces the evaluated metric value expression result to a numeric
+      # dogstatsd value. Integer and Float pass through unchanged, also for
+      # COUNT probes, because dogstatsd count deltas accept non-integers.
+      # Any other result, booleans included, is an evaluation error, as is a
+      # value that is not finite, which the agent drops or rejects.
+      #
+      # @param value [Object] the evaluated expression result
+      # @return [Integer, Float] the metric value
+      # @raise [Error::ExpressionEvaluationError] when the result is not an
+      #   Integer or a Float, or is not finite
+      def coerce_metric_value(value)
+        unless Integer === value || Float === value
+          raise DI::Error::ExpressionEvaluationError,
+            "Metric value expression evaluated to non-numeric value: #{value.class}"
+        end
+        unless value.to_f.finite?
+          raise DI::Error::ExpressionEvaluationError,
+            "Metric value expression evaluated to a value that is not finite: #{value.class}"
+        end
+
+        value
+      end
+
+      # Logs and reports to telemetry a metric value expression that failed
+      # to evaluate or whose result the coercion rejected. The Live Debugger
+      # receives no report of the failure.
+      #
+      # @param probe [Probe] the metric probe being fired
+      # @param exc [Exception] the exception raised during evaluation or coercion
+      # @return [void]
+      def report_metric_value_error(probe, exc)
+        Datadog::DI.reraise_if_fatal(exc)
+        raise exc if settings.dynamic_instrumentation.internal.propagate_all_exceptions &&
+          !exc.is_a?(DI::Error::ExpressionEvaluationError)
+
+        logger.debug do
+          "di: error evaluating metric probe value: #{probe.id}: #{exc.class}: #{exc.message} (#{Array(exc.backtrace).first})"
+        end
+        telemetry&.report(exc, description: "Error evaluating metric probe value")
       end
 
       # Circuit breaker: disables the probe if total CPU time consumed by

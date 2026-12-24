@@ -184,7 +184,8 @@ class DIInstrumentBenchmark
         settings: settings, serializer: capture_expression_serializer, logger: di_logger,
         guardrails_telemetry: guardrails_telemetry, telemetry: telemetry,
       ),
-      correlation_sampler: Datadog::DI::CorrelationSampler.new)
+      correlation_sampler: Datadog::DI::CorrelationSampler.new,
+      metric_emitter: nil)
   end
 
   # Run one Benchmark.ips measurement for the given report label. The target

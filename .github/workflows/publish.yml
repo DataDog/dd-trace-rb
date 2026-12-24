@@ -29,7 +29,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199 # v1.338.0
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
           ruby-version: "4.0.1"
 
@@ -187,11 +187,11 @@ jobs:
           scope: DataDog/dd-trace-rb
           policy: self.publish
       - name: Set up Ruby
-        uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199 # v1.338.0
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
           ruby-version: "4.0.1"
       - run: bundle install
-      - uses: rubygems/release-gem@5c53f5308233b7c0f47411f0471b3faae6fa57b2 # v1.4.2
+      - uses: rubygems/release-gem@2654a0fe0dc39725c07fe84d7fe863a084f2424e # v1.5.0
         with:
           token: ${{ steps.octo-sts.outputs.token }}
 
@@ -215,8 +215,22 @@ jobs:
           scope: DataDog/dd-trace-rb
           policy: self.publish-github-release
       - name: Download from RubyGems
+        timeout-minutes: 3
         run: |
-          gem fetch datadog --version "${GEM_VERSION}" --verbose
+          for attempt in {1..13}; do
+            if gem fetch datadog --version "${GEM_VERSION}" --verbose &&
+                test -s "datadog-${GEM_VERSION}.gem"; then
+              exit 0
+            fi
+
+            if [ "$attempt" -lt 13 ]; then
+              echo "Gem not available yet (attempt ${attempt}/13); retrying in 10 seconds"
+              sleep 10
+            fi
+          done
+
+          echo "::error::Could not download datadog ${GEM_VERSION} from RubyGems after 13 attempts"
+          exit 1
       - name: Attach to existing release draft
         env:
           GITHUB_TOKEN: ${{ steps.generate-token.outputs.token }}
@@ -244,7 +258,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - name: Set up Ruby
-        uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199 # v1.338.0
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
           ruby-version: "4.0.1"
       - run: bundle install
