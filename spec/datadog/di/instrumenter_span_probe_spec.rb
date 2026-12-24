@@ -56,7 +56,7 @@ RSpec.describe "Datadog::DI::Instrumenter span probes" do
       capture_expression_evaluator: Datadog::DI::CaptureExpressionEvaluator.new(settings: settings,
         serializer: serializer, logger: logger, guardrails_telemetry: guardrails_telemetry, telemetry: nil),
       correlation_sampler: Datadog::DI::CorrelationSampler.new,
-      metric_emitter: instance_double(Datadog::DI::MetricEmitter, available?: true))
+      metric_emitter: instance_double(Datadog::DI::MetricEmitter))
   end
 
   let(:written_traces) { [] }
