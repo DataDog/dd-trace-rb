@@ -82,6 +82,11 @@ module Datadog
       # @return [Float]
       METRIC_VALUE_EVALUATION_DEADLINE = Float::INFINITY
 
+      # Reason reported when metric probes are rejected because dogstatsd-ruby
+      # is missing or fails {Core::Metrics::Dogstatsd.supported?}.
+      METRIC_DEPENDENCY_REQUIRED_REASON = "dogstatsd-ruby >= 3.3.0 (excluding 5.0.x, 5.1.x, 5.2.x) is required; " \
+        "install or upgrade the gem in the application"
+
       # Canonical guardrails skip reason recorded for each correlation sampler
       # drop decision.
       # @return [Hash{Symbol => String}]
@@ -102,14 +107,14 @@ module Datadog
       # @param capture_expression_evaluator [CaptureExpressionEvaluator] evaluator for the probe's capture expressions
       # @param correlation_sampler [Datadog::DI::CorrelationSampler] coordinated
       #   sampling gate for capturing probes
-      # @param metric_emitter [MetricEmitter] emitter for metric probe submissions
+      # @param metric_emitter [MetricEmitter, nil] emitter for metric probe submissions, or nil when unavailable
       # @param code_tracker [Datadog::DI::CodeTracker, nil] global code tracker, or nil when
       #   tracking is not active
       # @param telemetry [Datadog::Core::Telemetry::Component, nil] telemetry sink, or nil
       #   when telemetry is disabled
       # @return [void]
       def initialize(settings, serializer, logger, guardrails_telemetry:, capture_expression_evaluator:,
-        correlation_sampler:, metric_emitter:, code_tracker: nil, telemetry: nil)
+        correlation_sampler:, metric_emitter: nil, code_tracker: nil, telemetry: nil)
         @settings = settings
         @serializer = serializer
         @logger = logger
@@ -534,8 +539,8 @@ module Datadog
         # customer's application does not carry a compatible one, metric
         # probes fail at installation with an ERROR status naming the
         # dependency instead of installing probes that cannot submit points.
-        if probe.type == :metric && !metric_emitter.available?
-          exc = Error::MetricEmissionUnavailable.new("metric probes are unavailable: #{metric_emitter.unavailable_reason}")
+        if probe.type == :metric && metric_emitter.nil?
+          exc = Error::MetricEmissionUnavailable.new("metric probes are unavailable: #{METRIC_DEPENDENCY_REQUIRED_REASON}")
           # The DI component is built on every tracer boot that meets the DI
           # preconditions, so the warning waits for the first metric probe,
           # where the customer can act on it.
@@ -1305,7 +1310,7 @@ module Datadog
           end
         end
 
-        if metric_emitter.record(probe, value)
+        if metric_emitter&.record(probe, value)
           responder.probe_metric_recorded_callback(probe)
         end
       end

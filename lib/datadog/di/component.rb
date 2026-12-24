@@ -105,7 +105,7 @@ module Datadog
           guardrails_telemetry: guardrails_telemetry, telemetry: telemetry,
         )
         @correlation_sampler = CorrelationSampler.new
-        @metric_emitter = MetricEmitter.new(logger, telemetry: telemetry, statsd: statsd)
+        @metric_emitter = statsd ? MetricEmitter.new(logger, telemetry: telemetry, statsd: statsd) : nil
         @instrumenter = Instrumenter.new(settings, serializer, logger, code_tracker: code_tracker,
           correlation_sampler: correlation_sampler, telemetry: telemetry,
           guardrails_telemetry: guardrails_telemetry,
@@ -203,7 +203,7 @@ module Datadog
           probe_notifier_worker.stop
           # The worker submits the recorded points within the send
           # interval; the stopped worker leaves the last ones to this flush.
-          metric_emitter.flush
+          metric_emitter&.flush
           @started = false
         end
       end
@@ -319,7 +319,7 @@ module Datadog
           probe_manager.clear_hooks
           probe_manager.close
           probe_notifier_worker.stop
-          metric_emitter.close
+          metric_emitter&.close
         end
       end
 
