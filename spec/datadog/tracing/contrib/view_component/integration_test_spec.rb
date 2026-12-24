@@ -64,5 +64,26 @@ RSpec.describe 'ViewComponent integration tests', execute_in_fork: Rails.version
 
     expect(span.get_tag("view_component.component_name")).to eq("TestComponent")
     expect(span.get_tag("view_component.component_identifier")).to eq("integration_test_spec.rb")
+    expect(span).to_not have_error
+  end
+
+  context "when the component raises an error while rendering" do
+    let(:component) do
+      stub_const("FailingComponent", Class.new(ViewComponent::Base) do
+        def call
+          raise ArgumentError, "component failure"
+        end
+      end)
+    end
+
+    it "marks the render span with the raised error" do
+      expect { controller.render(component.new) }.to raise_error(ArgumentError, "component failure")
+      span = spans.find { |s| s.name == "view_component.render" }
+
+      expect(span.resource).to eq("FailingComponent")
+      expect(span).to have_error
+      expect(span).to have_error_type("ArgumentError")
+      expect(span).to have_error_message("component failure")
+    end
   end
 end
