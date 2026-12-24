@@ -56,8 +56,8 @@ module Datadog
          "DD_INSTRUMENTATION_TELEMETRY_ENABLED" => {version: ["A"]},
          "DD_INTEGRATION_SERVICE" => {version: ["A"]},
          "DD_LOGS_INJECTION" => {version: ["A"]},
-         "DD_METRICS_OTEL_ENABLED" => {version: ["A"]},
          "DD_METRIC_AGENT_PORT" => {version: ["A"]},
+         "DD_METRICS_OTEL_ENABLED" => {version: ["A"]},
          "DD_PROFILING_ALLOCATION_ENABLED" => {version: ["A"]},
          "DD_PROFILING_DIR_INTERRUPTION_WORKAROUND_ENABLED" => {version: ["A"]},
          "DD_PROFILING_ENABLED" => {version: ["A"]},
@@ -325,9 +325,9 @@ module Datadog
          "OTEL_EXPORTER_OTLP_METRICS_TIMEOUT" => {version: ["A"]},
          "OTEL_EXPORTER_OTLP_PROTOCOL" => {version: ["A"]},
          "OTEL_EXPORTER_OTLP_TIMEOUT" => {version: ["A"]},
-         "OTEL_METRICS_EXPORTER" => {version: ["A"]},
          "OTEL_METRIC_EXPORT_INTERVAL" => {version: ["A"]},
          "OTEL_METRIC_EXPORT_TIMEOUT" => {version: ["A"]},
+         "OTEL_METRICS_EXPORTER" => {version: ["A"]},
          "OTEL_TRACES_SAMPLER_ARG" => {version: ["A"]}}.freeze
 
       ALIASES =
