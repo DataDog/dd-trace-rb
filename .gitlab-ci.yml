@@ -39,6 +39,7 @@ variables:
   OCI_PACKAGE_MAX_SIZE_BYTES: 40000000
   LIB_INJECTION_IMAGE_MAX_SIZE_BYTES: 40000000
   SUPPORTED_VERSIONS_GENERATOR: ".gitlab/generate_supported_versions.rb"
+  INTEGRATION_MANIFEST_PATHS: "lib/datadog/**/*.manifest.yaml"
 
 default:
   tags: ["arch:amd64"]
@@ -252,24 +253,6 @@ configure_system_tests:
     SYSTEM_TESTS_REF: 9c99e12186311ebd6cd1d0ce57c4d93b53703d93 # Automated: Updated by .github/workflows/update-system-tests.yml.
     SYSTEM_TESTS_SCENARIOS_GROUPS: "simple_onboarding,simple_onboarding_appsec,lib-injection,docker_ssi"
     SYSTEM_TEST_BUILD_ATTEMPTS: 3
-
-save_versions:
-  # git >= 2.32 is required so the runner-injected GIT_CONFIG_GLOBAL
-  # (gitretriever mirror auth) is honored. ruby:3.2.x images ship git 2.30.
-  image: $DOCKER_REGISTRY/images/mirror/ruby:3.4.4
-  stage: package
-  needs: []
-  script:
-    - git fetch --all
-    - echo COMMIT_SHA_1X=$(git rev-parse origin/1.x-stable) >> upstream.env
-    - echo COMMIT_SHA_2X=$(git rev-parse origin/master) >> upstream.env
-  artifacts:
-    paths:
-      - upstream.env
-
-deploy_to_reliability_env:
-  needs:
-    - save_versions
 
 # Config inversion CI steps
 validate_supported_configurations_v2_local_file:
