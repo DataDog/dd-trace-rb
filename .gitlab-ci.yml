@@ -254,24 +254,6 @@ configure_system_tests:
     SYSTEM_TESTS_SCENARIOS_GROUPS: "simple_onboarding,simple_onboarding_appsec,lib-injection,docker_ssi"
     SYSTEM_TEST_BUILD_ATTEMPTS: 3
 
-save_versions:
-  # git >= 2.32 is required so the runner-injected GIT_CONFIG_GLOBAL
-  # (gitretriever mirror auth) is honored. ruby:3.2.x images ship git 2.30.
-  image: $DOCKER_REGISTRY/images/mirror/ruby:3.4.4
-  stage: package
-  needs: []
-  script:
-    - git fetch --all
-    - echo COMMIT_SHA_1X=$(git rev-parse origin/1.x-stable) >> upstream.env
-    - echo COMMIT_SHA_2X=$(git rev-parse origin/master) >> upstream.env
-  artifacts:
-    paths:
-      - upstream.env
-
-deploy_to_reliability_env:
-  needs:
-    - save_versions
-
 # Config inversion CI steps
 validate_supported_configurations_v2_local_file:
   rules:
