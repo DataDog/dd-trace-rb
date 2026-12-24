@@ -40,10 +40,10 @@ module Datadog
       # @param telemetry [Datadog::Core::Telemetry::Component, nil] component worker errors are reported through
       # @param guardrails_telemetry [GuardrailsTelemetry] emitter for the canonical
       #   guardrails drop metric at the queue-full admission drop
-      # @param metric_emitter [MetricEmitter] emitter whose pending metric
-      #   probe points the worker submits
+      # @param metric_emitter [MetricEmitter, nil] emitter whose pending metric
+      #   probe points the worker submits, or nil when unavailable
       def initialize(settings, logger, agent_settings:,
-        probe_repository:, probe_notification_builder:, guardrails_telemetry:, metric_emitter:, telemetry: nil)
+        probe_repository:, probe_notification_builder:, guardrails_telemetry:, metric_emitter: nil, telemetry: nil)
         @settings = settings
         @telemetry = telemetry
         @guardrails_telemetry = guardrails_telemetry
@@ -86,7 +86,7 @@ module Datadog
       attr_reader :probe_repository
       attr_reader :probe_notification_builder
       # The emitter whose pending metric probe points the worker submits.
-      # @return [MetricEmitter]
+      # @return [MetricEmitter, nil]
       attr_reader :metric_emitter
 
       # Starts the background worker thread.
@@ -205,7 +205,7 @@ module Datadog
             end
 
             io_in_progress, queues_empty = @lock.synchronize do
-              [io_in_progress?, status_queue.empty? && snapshot_queue.empty? && !metric_emitter.pending?]
+              [io_in_progress?, status_queue.empty? && snapshot_queue.empty? && !metric_emitter&.pending?]
             end
 
             if io_in_progress
@@ -234,6 +234,8 @@ module Datadog
       #
       # @return [void]
       def schedule_metric_flush
+        return unless metric_emitter
+
         with_reentrancy_guard { wake_for_send }
         nil
       end
@@ -517,11 +519,14 @@ module Datadog
       #
       # @return [Boolean] true when the flush submitted points
       def maybe_send_metrics
+        emitter = metric_emitter
+        return false unless emitter
+
         @lock.synchronize do
           @io_in_progress = true
         end
         begin
-          submitted = metric_emitter.flush
+          submitted = emitter.flush
           if submitted
             time = Core::Utils::Time.get_time
             @lock.synchronize do

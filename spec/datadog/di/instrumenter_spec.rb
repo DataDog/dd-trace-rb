@@ -77,7 +77,7 @@ RSpec.describe Datadog::DI::Instrumenter do
   end
 
   let(:metric_emitter) do
-    instance_double(Datadog::DI::MetricEmitter, available?: true)
+    instance_double(Datadog::DI::MetricEmitter)
   end
 
   # We want to explicitly control when we pass code tracker to instrumenter
@@ -1492,24 +1492,18 @@ RSpec.describe Datadog::DI::Instrumenter do
     end
 
     context "when the metric emitter is unavailable" do
-      let(:metric_emitter) do
-        instance_double(
-          Datadog::DI::MetricEmitter,
-          available?: false,
-          unavailable_reason: Datadog::DI::MetricEmitter::DEPENDENCY_REQUIRED_REASON,
-        )
-      end
+      let(:metric_emitter) { nil }
 
       before do
         allow(logger).to receive(:warn)
       end
 
-      it "raises MetricEmissionUnavailable with the emitter's reason and installs nothing" do
+      it "raises MetricEmissionUnavailable with the dependency reason and installs nothing" do
         expect do
           instrumenter.hook(metric_probe, responder)
         end.to raise_error(
           Datadog::DI::Error::MetricEmissionUnavailable,
-          "metric probes are unavailable: #{Datadog::DI::MetricEmitter::DEPENDENCY_REQUIRED_REASON}",
+          "metric probes are unavailable: #{Datadog::DI::Instrumenter::METRIC_DEPENDENCY_REQUIRED_REASON}",
         )
 
         expect(metric_probe.instrumentation_module).to be nil
@@ -1523,7 +1517,7 @@ RSpec.describe Datadog::DI::Instrumenter do
         end
 
         expect(logger).to have_received(:warn)
-          .with("di: metric probes are unavailable: #{Datadog::DI::MetricEmitter::DEPENDENCY_REQUIRED_REASON}")
+          .with("di: metric probes are unavailable: #{Datadog::DI::Instrumenter::METRIC_DEPENDENCY_REQUIRED_REASON}")
           .once
       end
 
