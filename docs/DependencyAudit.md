@@ -19,8 +19,9 @@ The Gemfile does not include the task. You run it standalone via
 
 The script installs pinned gems and runs the audit task. The output
 prints a summary, the fix instructions, and a table with every finding
-(lockfile, gem, version, advisory id). The task also writes the
-findings to `tmp/dependency_audit_findings.json`.
+(lockfile, gem, version, criticality, advisory id). For an advisory
+without a criticality, the table shows `unscored`. The task also writes
+the findings to `tmp/dependency_audit_findings.json`.
 
 ## If the audit fails
 
