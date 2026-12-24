@@ -15,6 +15,8 @@ module Datadog
             def record_successful_signin: (AppSec::Context context, untyped resource) -> void
 
             def record_failed_signin: (AppSec::Context context, untyped resource) -> void
+
+            def authentication_keys: () -> (Array[Symbol] | Hash[Symbol, bool])
           end
         end
       end
