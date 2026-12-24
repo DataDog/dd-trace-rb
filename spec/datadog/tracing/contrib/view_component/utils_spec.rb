@@ -43,13 +43,5 @@ RSpec.describe Datadog::Tracing::Contrib::ViewComponent::Utils do
         it { is_expected.to eq('welcome/my_component.rb') }
       end
     end
-
-    context 'with a non-string-like argument' do
-      let(:name) { :not_a_string }
-
-      it 'stringifies arguments' do
-        is_expected.to eq('not_a_string')
-      end
-    end
   end
 end

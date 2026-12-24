@@ -11,8 +11,7 @@ module Datadog
           # in ViewComponent the component identifier includes the component full path
           # and it's better to avoid storing such information. This method
           # returns the relative path from the first `components/` folder or the file name
-          # if a `components/` folder is not in the component full path. A wrong
-          # usage ensures that this method will not crash the tracing system.
+          # if a `components/` folder is not in the component full path.
           def normalize_component_identifier(identifier)
             return if identifier.nil?
 
@@ -24,8 +23,6 @@ module Datadog
             else
               relative_path
             end
-          rescue
-            identifier.to_s
           end
         end
       end
