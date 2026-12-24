@@ -54,7 +54,7 @@ RSpec.describe Datadog::DI::Component do
       end
 
       it "serializes snapshots with the snapshot serializer and capture expressions with the log serializer" do
-        component = described_class.build(settings, agent_settings, logger)
+        component = described_class.build(settings, agent_settings, logger, telemetry: nil, statsd: statsd)
         expect(component.serializer.event_type).to eq(Datadog::DI::GuardrailsTelemetry::EVENT_TYPE_SNAPSHOT)
         expect(component.capture_expression_serializer.event_type).to eq(Datadog::DI::GuardrailsTelemetry::EVENT_TYPE_LOG)
         expect(component.instrumenter.serializer).to equal(component.serializer)
@@ -65,7 +65,7 @@ RSpec.describe Datadog::DI::Component do
 
       it "records the capture limit of a capture expression value with the log event type" do
         allow(logger).to receive(:debug)
-        component = described_class.build(settings, agent_settings, logger)
+        component = described_class.build(settings, agent_settings, logger, telemetry: nil, statsd: statsd)
         compiled, regexps = Datadog::DI::EL::Compiler.new.compile("ref" => "nested")
         probe = Datadog::DI::Probe.new(
           id: "capture-expression-probe", type: :log, type_name: "Object", method_name: "to_s",
