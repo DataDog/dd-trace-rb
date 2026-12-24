@@ -241,7 +241,12 @@ RSpec.describe "Native transport fork safety and cancellation" do
       parent_id: 0,
       trace_id: trace_id,
     )
-    Datadog::Tracing::TraceSegment.new([span], id: trace_id, root_span_id: span.id)
+    Datadog::Tracing::TraceSegment.new(
+      [span],
+      id: trace_id,
+      root_span_id: span.id,
+      apm_tracing_enabled: Datadog.configuration.apm.tracing.enabled,
+    )
   end
 
   def run_with_transport(example, fork_hooks: false, stop_agent_first: false)

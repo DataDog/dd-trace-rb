@@ -210,7 +210,12 @@ RSpec.describe "Native transport wire-level conformance" do
         (attrs[:metastruct] || {}).each { |k, v| span.set_metastruct_tag(k, v) }
       end
     end
-    Datadog::Tracing::TraceSegment.new(spans, id: trace_id, root_span_id: spans.first.id)
+    Datadog::Tracing::TraceSegment.new(
+      spans,
+      id: trace_id,
+      root_span_id: spans.first.id,
+      apm_tracing_enabled: apm_tracing_enabled,
+    )
   end
 
   def send_and_decode(traces)
@@ -578,6 +583,35 @@ RSpec.describe "Native transport wire-level conformance" do
       expect(decoded.length).to eq(2)
       names = decoded.map { |chunk| chunk.first["name"] }.sort
       expect(names).to eq(["trace1.op", "trace2.op"])
+    end
+  end
+
+  describe "APM tracing marker" do
+    let(:trace) do
+      make_trace([
+        {name: "parent.op", id: 100, parent_id: 0},
+        {name: "child.op", id: 200, parent_id: 100},
+      ])
+    end
+
+    context "with APM tracing enabled" do
+      let(:apm_tracing_enabled) { true }
+
+      it "sends every span without the _dd.apm.enabled metric" do
+        metrics = send_and_decode([trace]).first.map { |span| span.fetch("metrics", {}) }
+
+        expect(metrics).not_to include(have_key("_dd.apm.enabled"))
+      end
+    end
+
+    context "with APM tracing disabled" do
+      let(:apm_tracing_enabled) { false }
+
+      it "sends every span with the _dd.apm.enabled metric set to 0" do
+        metrics = send_and_decode([trace]).first.map { |span| span.fetch("metrics") }
+
+        expect(metrics.map { |span_metrics| span_metrics["_dd.apm.enabled"] }).to eq([0, 0])
+      end
     end
   end
 end
