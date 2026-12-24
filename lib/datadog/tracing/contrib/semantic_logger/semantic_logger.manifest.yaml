@@ -1,0 +1,10 @@
+_v: 1
+name: semantic_logger
+display_name: Semantic Logger
+description: Instruments Semantic Logger log records by adding active trace-correlation identifiers and service metadata.
+packages:
+- name: semantic_logger
+category:
+- log.emission
+systems: []
+creation_date: '2021-06-21'

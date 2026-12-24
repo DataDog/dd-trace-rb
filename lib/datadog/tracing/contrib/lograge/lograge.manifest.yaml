@@ -1,0 +1,10 @@
+_v: 1
+name: lograge
+display_name: Lograge
+description: Instruments Lograge log records by adding active trace-correlation identifiers to their custom options.
+packages:
+- name: lograge
+category:
+- log.emission
+systems: []
+creation_date: '2021-06-09'

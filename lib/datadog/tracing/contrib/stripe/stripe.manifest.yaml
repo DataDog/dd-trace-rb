@@ -1,0 +1,11 @@
+_v: 1
+name: stripe
+display_name: Stripe
+description: Instruments Stripe API requests issued through the Stripe Ruby client, recording request method, path, status,
+  retries, and request ID metadata.
+packages:
+- name: stripe
+category:
+- other
+systems: []
+creation_date: '2023-01-14'
