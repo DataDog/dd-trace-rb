@@ -100,7 +100,7 @@ module Datadog
       # The customer-supplied method's arguments, target object and return
       # value carry the probed application's signature, which is unknown at
       # this layer.
-      def run_method_probe: [X < Object] (Array[any] args, Hash[Symbol, any] kwargs, Proc? target_block, any target_self, Probe probe, _ProbeResponder responder, [String, Integer]? loc, String method_name) { () -> X } -> X
+      def run_method_probe: [X < BasicObject] (Array[any] args, Hash[Symbol, any] kwargs, Proc? target_block, any target_self, Probe probe, _ProbeResponder responder, [String, Integer]? loc, String method_name) { () -> X } -> X
 
       def run_metric_probe: (Array[untyped] args, Hash[Symbol, untyped] kwargs, any target_self, Probe probe, _ProbeResponder responder) { () -> untyped } -> untyped
 
@@ -132,7 +132,7 @@ module Datadog
 
       def record_condition_evaluation_timeout: (Probe probe, Exception exc) -> void
 
-      def build_metric_context: (Array[untyped] args, Hash[Symbol, untyped] kwargs, any target_self, Probe probe, ?return_value: Object?, ?duration: Float?, ?exception: Exception?) -> Context?
+      def build_metric_context: (Array[untyped] args, Hash[Symbol, untyped] kwargs, any target_self, Probe probe, ?return_value: BasicObject?, ?duration: Float?, ?exception: Exception?) -> Context?
 
       def record_metric: (Probe probe, Context? context, _ProbeResponder responder) -> void
 
