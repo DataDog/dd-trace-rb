@@ -641,16 +641,15 @@ RSpec.describe "Stdlib probe integration: probes on methods invoked by DI proces
 
   context "method probe on Module#prepend" do
     # Module#prepend is called by DI's instrumenter to install method probes
-    # (instrumenter.rb: `cls.send(:prepend, mod)`).
-    # A probe on prepend fires during probe installation itself.
+    # (instrumenter.rb: `cls.send(:prepend, hook)`).
     # This tests that DI can install a probe on a method it uses for
     # installation without entering infinite recursion.
     #
-    # DI installs the probe by: 1) creating a module with define_method,
-    # 2) calling cls.send(:prepend, mod). Step 2 triggers the probe on
-    # Module#prepend, but the probe's own module was JUST prepended in
-    # the same call, so the probe fires correctly (Module#prepend is
-    # already instrumented by the time it fires).
+    # DI installs the probe by: 1) prepending a new method hook to the
+    # class with cls.send(:prepend, hook), 2) defining the wrapper method
+    # in the hook. The prepend of step 1 runs the original Module#prepend,
+    # and every later prepend, such as the one of the test block, runs the
+    # probe.
 
     include_context "permissive settings"
 
@@ -672,10 +671,10 @@ RSpec.describe "Stdlib probe integration: probes on methods invoked by DI proces
         Class.new.prepend(mod)
       end
 
-      # Probe is installed and the wrapper module is recorded on the probe.
+      # Probe is installed and its method hook is recorded on the probe.
       # Payloads may or may not be generated depending on rate limiting,
       # so the assertion is on installation state rather than payload count.
-      expect(probe.instrumentation_module).to be_a(Module)
+      expect(probe.method_hook).to be_a(Datadog::DI::MethodHook)
     end
   end
 
@@ -836,15 +835,14 @@ RSpec.describe "Stdlib probe integration: probes on methods invoked by DI proces
   end
 
   context "method probe on Object#send" do
-    # The wrapper used to call `instrumenter.send(:run_method_probe, ...)`
-    # because run_method_probe was private. With Object#send probed, that .send
-    # would be intercepted by the wrapper before DI.enter_probe ran (the guard
-    # was set inside run_method_probe), so DI.in_probe? was false on the
-    # recursive entry and the wrapper recursed indefinitely.
+    # With Object#send probed, a `.send` call in the wrapper would be
+    # intercepted before DI.enter_probe ran (the guard is set inside the
+    # probe chain), so DI.in_probe? would be false on the recursive entry
+    # and the wrapper would recurse indefinitely.
     #
-    # Fix: run_method_probe is now public; the wrapper calls it directly. No
+    # run_method_probe_chain is public; the wrapper calls it directly. No
     # `.send` on the hot path means an Object#send / Kernel#send probe cannot
-    # intercept the call into run_method_probe.
+    # intercept the call into run_method_probe_chain.
 
     include_context "permissive settings"
 

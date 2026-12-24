@@ -3,6 +3,7 @@
 require "datadog/di/spec_helper"
 require "datadog/di/instrumenter"
 require "datadog/di/correlation_sampler"
+require "datadog/di/logger"
 require_relative "hook_method"
 require_relative "hook_line_basic"
 
@@ -31,7 +32,7 @@ RSpec.describe "Datadog::DI::Instrumenter circuit breaker" do
     Datadog::DI::Serializer.new(settings, redactor, logger: logger, guardrails_telemetry: guardrails_telemetry)
   end
 
-  let(:logger) { logger_allowing_debug }
+  let(:logger) { instance_double(Datadog::DI::Logger, debug: nil, trace: nil) }
 
   let(:guardrails_telemetry) do
     Datadog::DI::GuardrailsTelemetry.new(telemetry: nil)

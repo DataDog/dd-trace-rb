@@ -1,0 +1,6 @@
+{
+  "type": "Changed",
+  "product": "Dynamic Instrumentation",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6879",
+  "message": "Give every probe of a method that has several probes the duration of the method itself, so log snapshot durations and `@duration` in probe expressions exclude the processing of the other probes."
+}

@@ -1,0 +1,6 @@
+{
+  "type": "Fixed",
+  "product": "Dynamic Instrumentation",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6879",
+  "message": "Fix tracer frames at the top of log probe snapshot stack traces when other probes on the same method run outside the log probe."
+}

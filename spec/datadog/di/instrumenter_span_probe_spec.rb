@@ -288,7 +288,7 @@ RSpec.describe "Datadog::DI::Instrumenter span probes" do
         expect(log_contexts.first.admission_span.name).to eq "dd.dynamic.span"
         expect(log_contexts.first.admission_span.id).to eq dynamic_spans.first.id
         expect(trace_messages).to include(
-          "di: moved span probe span-1 outside the other method probes on HookTestClass.hook_test_method",
+          "di: log probe log-1 runs at position 2 of 2 on HookTestClass#hook_test_method",
         )
       end
 

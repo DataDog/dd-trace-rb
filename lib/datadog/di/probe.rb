@@ -370,8 +370,10 @@ module Datadog
         Utils.path_can_match_spec?(path, file)
       end
 
-      # Instrumentation module for method probes.
-      attr_accessor :instrumentation_module
+      # The method hook that runs the probe, for installed method probes,
+      # or nil when the probe is not installed on a method.
+      # @return [MethodHook, nil]
+      attr_accessor :method_hook
 
       # Line trace point for line probes. Normally this would be a targeted
       # trace point.

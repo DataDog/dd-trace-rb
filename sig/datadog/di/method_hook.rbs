@@ -1,0 +1,43 @@
+module Datadog
+  module DI
+    class MethodHook < Module
+      WRAPPER_PATH: String
+
+      @target_class: Module
+
+      @method_name: String
+
+      @instrumenter: Instrumenter
+
+      @first_entry: Entry?
+
+      def initialize: (Module target_class, String method_name, Instrumenter instrumenter) -> void
+
+      attr_reader target_class: Module
+
+      attr_reader method_name: String
+
+      attr_reader instrumenter: Instrumenter
+
+      attr_reader first_entry: Entry?
+
+      def probed_method: () -> UnboundMethod?
+
+      # responder is a duck-typed interface (the callbacks of the probe's
+      # runner) with no shared base class to name.
+      def add: (Probe probe, untyped responder, [String, Integer]? method_location) -> Integer
+
+      def remove: (Probe probe) -> void
+
+      def probe_count: () -> Integer
+
+      private
+
+      def entries: () -> Array[Entry]
+
+      def link: (Array[Entry] list) -> Entry?
+
+      def define_wrapper: () -> void
+    end
+  end
+end

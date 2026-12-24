@@ -19,6 +19,8 @@ module Datadog
 
       SPAN_PROBE_OPERATION_NAME: String
 
+      HOOK_FRAME_PATHS: Array[String]
+
       CORRELATION_DROP_SKIP_REASONS: Hash[Symbol, String]
 
       @settings: Datadog::Core::Configuration::Settings
@@ -45,7 +47,7 @@ module Datadog
 
       @metric_unavailable_warning: Core::Utils::OnlyOnce
 
-      @method_probes_by_module: Hash[Module, Probe]
+      @method_hooks: Hash[Module, Hash[String, MethodHook]]
 
       def initialize: (Datadog::Core::Configuration::Settings settings, Serializer serializer, DI::Logger logger, guardrails_telemetry: GuardrailsTelemetry, capture_expression_evaluator: CaptureExpressionEvaluator, correlation_sampler: CorrelationSampler, ?metric_emitter: MetricEmitter?, ?code_tracker: CodeTracker?, ?telemetry: Core::Telemetry::Component?) -> void
 
@@ -91,15 +93,9 @@ module Datadog
       def self.get_local_variables: (TracePoint trace_point) -> Hash[Symbol, untyped]
       def self.get_instance_variables: (Object self) -> Hash[Symbol, untyped]
 
-      # untyped uses: args/kwargs values, target_self, and the return type
-      # all carry the customer-supplied method's signature, which is unknown
-      # at this layer. responder is a duck-typed interface
-      # (#probe_executed_callback, #probe_expression_evaluation_failed_callback,
-      # #probe_metric_recorded_callback, #probe_span_finished_callback,
-      # #probe_disabled_callback) with no shared base class to name.
-      def run_method_probe: (Array[untyped] args, Hash[Symbol, untyped] kwargs, Proc? target_block, any target_self, Probe probe, untyped responder, [String, Integer]? loc, String method_name) { () -> untyped } -> untyped
-
-      def run_metric_probe: (Array[untyped] args, Hash[Symbol, untyped] kwargs, any target_self, Probe probe, untyped responder) { () -> untyped } -> untyped
+      # untyped uses: args/kwargs values and the return type carry the
+      # customer-supplied method's signature, which is unknown at this layer.
+      def run_method_probe_chain: (MethodHook::Entry first_entry, Array[untyped] args, Hash[Symbol, untyped] kwargs, Proc? target_block, any target_self) { () -> untyped } -> untyped
 
       # Ruby < 3 only. Splits a splat-captured argument list into
       # [positional_args, kwargs]; the trailing hash, if any, becomes kwargs.
@@ -109,11 +105,15 @@ module Datadog
 
       attr_reader lock: Thread::Mutex
 
-      attr_reader method_probes_by_module: Hash[Module, Probe]
+      attr_reader method_hooks: Hash[Module, Hash[String, MethodHook]]
 
-      def probed_method: (Module cls, String method_name) -> UnboundMethod?
+      def run_method_probe_entry: (MethodHook::Entry entry, MethodHook::Timing? timing, Array[untyped] args, Hash[Symbol, untyped] kwargs, Proc? target_block, any target_self) { () -> untyped } -> untyped
 
-      def move_span_probes_outermost: (Module cls, String method_name) -> void
+      def run_method_probe: (MethodHook::Entry entry, MethodHook::Timing? timing, Array[untyped] args, Hash[Symbol, untyped] kwargs, Proc? target_block, any target_self) { () -> untyped } -> untyped
+
+      # responder is a duck-typed interface (#probe_metric_recorded_callback,
+      # #probe_disabled_callback) with no shared base class to name.
+      def run_metric_probe: (MethodHook::Timing? timing, Array[untyped] args, Hash[Symbol, untyped] kwargs, any target_self, Probe probe, untyped responder) { () -> untyped } -> untyped
 
       def run_span_probe: (Probe probe, untyped responder) { () -> untyped } -> untyped
 

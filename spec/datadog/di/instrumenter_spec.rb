@@ -1529,7 +1529,7 @@ RSpec.describe Datadog::DI::Instrumenter do
           "metric probes are unavailable: #{Datadog::DI::Instrumenter::METRIC_DEPENDENCY_REQUIRED_REASON}",
         )
 
-        expect(metric_probe.instrumentation_module).to be nil
+        expect(metric_probe.method_hook).to be nil
       end
 
       it "logs the reason at warn for the first rejected metric probe of the instrumenter" do
@@ -1565,7 +1565,7 @@ RSpec.describe Datadog::DI::Instrumenter do
         begin
           instrumenter.hook(log_probe, responder)
 
-          expect(log_probe.instrumentation_module).to_not be nil
+          expect(log_probe.method_hook).to_not be nil
         ensure
           instrumenter.unhook(log_probe)
         end
@@ -1576,7 +1576,7 @@ RSpec.describe Datadog::DI::Instrumenter do
       it "hooks the metric probe like any method probe" do
         instrumenter.hook(metric_probe, responder)
 
-        expect(metric_probe.instrumentation_module).to_not be nil
+        expect(metric_probe.method_hook).to_not be nil
       end
     end
   end
@@ -3148,6 +3148,12 @@ RSpec.describe Datadog::DI::Instrumenter do
   describe "global rate limiting" do
     let(:telemetry) { instance_double(Datadog::Core::Telemetry::Component).as_null_object }
 
+    let(:trace_messages) { [] }
+
+    before do
+      allow(logger).to receive(:trace) { |&block| trace_messages << block.call }
+    end
+
     let(:guardrails_telemetry) do
       Datadog::DI::GuardrailsTelemetry.new(telemetry: telemetry)
     end
@@ -3339,9 +3345,7 @@ RSpec.describe Datadog::DI::Instrumenter do
           expect(HookTestClass.new.hook_test_method).to eq 42
 
           expect(observed_calls.length).to eq 0
-          expect(logger).to have_received(:trace) do |&block|
-            expect(block.call).to match(/global rate limit \(rateLimitGlobal\)/)
-          end
+          expect(trace_messages).to include(a_string_matching(/global rate limit \(rateLimitGlobal\)/))
         end
       end
 
@@ -3385,9 +3389,7 @@ RSpec.describe Datadog::DI::Instrumenter do
           expect(HookTestClass.new.hook_test_method).to eq 42
 
           expect(observed_calls.length).to eq 0
-          expect(logger).to have_received(:trace) do |&block|
-            expect(block.call).to match(/per-probe rate limit \(rateLimitProbe\)/)
-          end
+          expect(trace_messages).to include(a_string_matching(/per-probe rate limit \(rateLimitProbe\)/))
         end
       end
 
@@ -3477,9 +3479,7 @@ RSpec.describe Datadog::DI::Instrumenter do
           HookLineTestClass.new.test_method
 
           expect(observed_calls).to be_empty
-          expect(logger).to have_received(:trace) do |&block|
-            expect(block.call).to match(/per-probe rate limit \(rateLimitProbe\)/)
-          end
+          expect(trace_messages).to include(a_string_matching(/per-probe rate limit \(rateLimitProbe\)/))
         end
       end
 
@@ -3500,9 +3500,7 @@ RSpec.describe Datadog::DI::Instrumenter do
           HookLineTestClass.new.test_method
 
           expect(observed_calls).to be_empty
-          expect(logger).to have_received(:trace) do |&block|
-            expect(block.call).to match(/global rate limit \(rateLimitGlobal\)/)
-          end
+          expect(trace_messages).to include(a_string_matching(/global rate limit \(rateLimitGlobal\)/))
         end
       end
 
@@ -3714,9 +3712,7 @@ RSpec.describe Datadog::DI::Instrumenter do
 
             expect(DITestClass.new.test_method(42)).to eq 43
 
-            expect(logger).to have_received(:trace) do |&block|
-              expect(block.call).to match(/global rate limit \(rateLimitGlobal\)/)
-            end
+            expect(trace_messages).to include(a_string_matching(/global rate limit \(rateLimitGlobal\)/))
           end
 
           context "when emitting the skip metric raises" do
@@ -3751,9 +3747,7 @@ RSpec.describe Datadog::DI::Instrumenter do
 
             expect(DITestClass.new.test_method(42)).to eq 43
 
-            expect(logger).to have_received(:trace) do |&block|
-              expect(block.call).to match(/per-probe rate limit \(evaluationErrorThrottled\)/)
-            end
+            expect(trace_messages).to include(a_string_matching(/per-probe rate limit \(evaluationErrorThrottled\)/))
           end
         end
       end
