@@ -5,19 +5,18 @@
 #include "datadog_ruby_common.h"
 
 static VALUE _native_report_ruby_exception(VALUE _self, VALUE exception_type,
-                                          VALUE message, VALUE frames_data);
+                                          VALUE frames_data);
 
 static bool process_crash_frames(VALUE frames_data, ddog_crasht_Handle_StackTrace *stack_trace);
 
 void crashtracker_report_exception_init(VALUE crashtracker_class) {
   rb_define_singleton_method(crashtracker_class, "_native_report_ruby_exception",
-                            _native_report_ruby_exception, 3);
+                            _native_report_ruby_exception, 2);
 }
 
 static VALUE _native_report_ruby_exception(DDTRACE_UNUSED VALUE _self, VALUE exception_type,
-                                          VALUE message, VALUE frames_data) {
+                                          VALUE frames_data) {
   ENFORCE_TYPE(exception_type, T_STRING);
-  ENFORCE_TYPE(message, T_STRING);
   ENFORCE_TYPE(frames_data, T_ARRAY);
 
   // Build stack trace
@@ -42,7 +41,8 @@ static VALUE _native_report_ruby_exception(DDTRACE_UNUSED VALUE _self, VALUE exc
   // ddog_crasht_report_unhandled_exception takes ownership of stack_trace
   ddog_VoidResult result = ddog_crasht_report_unhandled_exception(
     char_slice_from_ruby_string(exception_type),
-    char_slice_from_ruby_string(message),
+    // Deliberately omit the message as it can contain application data
+    DDOG_CHARSLICE_C(""),
     stack_trace
   );
 
