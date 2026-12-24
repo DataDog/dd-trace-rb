@@ -10,6 +10,12 @@ RSpec.describe Datadog::Tracing::Contrib::ViewComponent::Utils do
       it { is_expected.to eq('welcome/my_component.rb') }
     end
 
+    context 'with the `components/` directory repeated in the identifier' do
+      let(:name) { '/rails/app/components/admin/components/sidebar_component.rb' }
+
+      it { is_expected.to eq('admin/components/sidebar_component.rb') }
+    end
+
     context 'with nil identifer' do
       let(:name) { nil }
 
