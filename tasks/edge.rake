@@ -66,6 +66,7 @@ namespace :edge do
       "sequel" => "sequel",
       "shoryuken" => ["shoryuken", "aws-sdk-sqs"],
       "sneakers" => "kicks",
+      "store_model" => "store_model",
       "stripe" => "stripe",
       "waterdrop" => "waterdrop",
       # Add more integrations here, when their gems need to track the latest

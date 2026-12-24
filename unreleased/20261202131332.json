@@ -1,0 +1,7 @@
+{
+  "type": "Added",
+  "product": "Tracing",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6770",
+  "message": "Add an opt-in `store_model` integration that traces decoding, encoding, and dirty checks of StoreModel attributes. Enable it with `c.tracing.instrument :store_model`.",
+  "author": "@HoneyryderChuck"
+}

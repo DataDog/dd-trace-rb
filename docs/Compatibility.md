@@ -115,6 +115,7 @@ For a list of available integrations, and their configuration options, refer to 
 | Sidekiq                    | `sidekiq`                  | `>= 3.5.4`                                  | `>= 3.5.4`                                  | [Link][44]       | [Link](https://github.com/mperham/sidekiq)                                   |
 | Sinatra                    | `sinatra`                  | `>= 1.4`                                    | `>= 1.4`                                    | [Link][45]       | [Link](https://github.com/sinatra/sinatra)                                   |
 | Sneakers                   | `sneakers`                 | `>= 2.12.0`                                 | `>= 2.12.0`                                 | [Link][46]       | [Link](https://github.com/jondot/sneakers)                                   |
+| StoreModel                 | `store_model`              | `>= 1.0.0`                                  | `>= 1.0.0`                                  | [Link][57]       | [Link](https://github.com/DmitryTsepelev/store_model)                        |
 | Stripe                     | `stripe`                   | `>= 5.15.0`                                 | `>= 5.15.0`                                 | [Link][47]       | [Link](https://github.com/stripe/stripe-ruby)                                |
 | Sucker Punch               | `sucker_punch`             | `>= 2.0`                                    | `>= 2.0`                                    | [Link][48]       | [Link](https://github.com/brandonhilkert/sucker_punch)                       |
 | WaterDrop                  | `waterdrop`                | `>= 2.8.8.rc1`                              | `>= 2.8.8.rc1`                              | [Link][55]       | [Link](https://github.com/karafka/waterdrop) |
@@ -277,3 +278,5 @@ new release of 1.21.0 (or 1.20.1). Those bugfixes will not be backported as patc
 [55]: https://docs.datadoghq.com/tracing/trace_collection/automatic_instrumentation/dd_libraries/ruby/#karafka
 
 [56]: https://docs.datadoghq.com/tracing/trace_collection/dd_libraries/ruby#kicks
+
+[57]: https://docs.datadoghq.com/tracing/trace_collection/dd_libraries/ruby#storemodel
