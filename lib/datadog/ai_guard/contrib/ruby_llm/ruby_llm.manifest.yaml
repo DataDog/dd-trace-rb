@@ -1,0 +1,10 @@
+_v: 1
+name: ruby_llm
+display_name: RubyLLM
+description: Instruments RubyLLM chat completions and tool executions with AI Guard evaluation, blocking, and redaction.
+packages:
+- name: ruby_llm
+category:
+- gen_ai
+systems: []
+creation_date: '2026-01-15'
