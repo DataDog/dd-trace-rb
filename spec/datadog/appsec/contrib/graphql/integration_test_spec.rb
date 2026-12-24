@@ -275,7 +275,7 @@ RSpec.describe "GraphQL integration tests",
           context "followed by a non-blocking query" do
             it do
               post "/graphql", query: '{ mutationUserByName(name: "k9") { id } }'
-              expect(JSON.parse(last_response.body)["data"]["mutationUserByName"]["id"]).to eq("1")
+              expect(JSON.parse(last_response.body).dig("data", "mutationUserByName", "id")).to eq("1")
             end
           end
 
@@ -283,7 +283,7 @@ RSpec.describe "GraphQL integration tests",
             # Should not modify the user list
             it do
               post "/graphql", query: 'mutation { createUser(name: "$testattack") { user { name, id } } }'
-              expect(JSON.parse(last_response.body)["errors"][0]["title"]).to eq("Blocked")
+              expect(JSON.parse(last_response.body).dig("errors", 0, "title")).to eq("Blocked")
               expect(TestGraphQL::Users.users["$testattack"]).to be_nil
             end
           end
@@ -319,7 +319,7 @@ RSpec.describe "GraphQL integration tests",
           context "followed by a non-blocking query" do
             it do
               post "/graphql", query: '{ mutationUserByName(name: "k9") { id } }'
-              expect(JSON.parse(last_response.body)["errors"][0]["message"]).to eq("User not found")
+              expect(JSON.parse(last_response.body).dig("errors", 0, "message")).to eq("User not found")
             end
           end
         end

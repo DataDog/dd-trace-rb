@@ -2015,13 +2015,13 @@ RSpec.describe "Instrumentation integration" do
 
         # Verify snapshot was captured with binary data escaped
         expect(captured_snapshot).not_to be_nil
-        expect(captured_snapshot[:debugger][:snapshot][:captures]).to have_key(:entry)
+        expect(captured_snapshot.dig(:debugger, :snapshot, :captures)).to have_key(:entry)
 
-        entry_capture = captured_snapshot[:debugger][:snapshot][:captures][:entry]
+        entry_capture = captured_snapshot.dig(:debugger, :snapshot, :captures, :entry)
         expect(entry_capture[:arguments]).to have_key(:arg1)
 
         # The binary string is escaped to b'...' format
-        binary_param_value = entry_capture[:arguments][:arg1][:value]
+        binary_param_value = entry_capture.dig(:arguments, :arg1, :value)
         expect(binary_param_value).to be_a(String)
         expect(binary_param_value).to eq("b'\\x80\\x81\\x82\\xff\\xfe'")
         expect(binary_param_value.encoding).to eq(Encoding::UTF_8)
@@ -2067,18 +2067,18 @@ RSpec.describe "Instrumentation integration" do
 
         # Verify snapshot captured the return value as escaped string
         expect(captured_snapshot).not_to be_nil
-        return_capture = captured_snapshot[:debugger][:snapshot][:captures][:return]
+        return_capture = captured_snapshot.dig(:debugger, :snapshot, :captures, :return)
         expect(return_capture[:arguments]).to have_key(:@return)
 
-        return_value = return_capture[:arguments][:@return][:value]
+        return_value = return_capture.dig(:arguments, :@return, :value)
         expect(return_value).to start_with("b'")
         expect(return_value.encoding).to eq(Encoding::UTF_8)
         expect(return_value).to include('\\x80') # First high byte
 
         # The 300-byte binary string exceeds max_capture_string_length (255)
         # Truncated to first 255 bytes, then escaped to 1023 chars (b' + 255*4 + ')
-        expect(return_capture[:arguments][:@return][:truncated]).to be true
-        expect(return_capture[:arguments][:@return][:size]).to eq(300) # Original byte count
+        expect(return_capture.dig(:arguments, :@return, :truncated)).to be true
+        expect(return_capture.dig(:arguments, :@return, :size)).to eq(300) # Original byte count
 
         # JSON encoding should now succeed
         expect {
