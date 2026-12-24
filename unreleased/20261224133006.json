@@ -1,0 +1,6 @@
+{
+  "type": "Changed",
+  "product": "Dynamic Instrumentation",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6879",
+  "message": "Run the probes of a method that has several probes in the order of their creation, after its span probes: the probe created first starts first and finishes last, as in the Python tracer."
+}
