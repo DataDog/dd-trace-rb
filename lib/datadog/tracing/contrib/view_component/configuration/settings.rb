@@ -17,13 +17,6 @@ module Datadog
               o.default true
             end
 
-            # @!visibility private
-            option :analytics_enabled do |o|
-              o.type :bool
-              o.env Ext::ENV_ANALYTICS_ENABLED
-              o.default false
-            end
-
             # TODO: Rename to components_base_path when revisiting the ActionView refactor
             # The ViewComponent and ActionView configurations should mirror each other, since they're generally
             # run together. We may also need to revisit that the format is correct.
