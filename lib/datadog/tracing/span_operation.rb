@@ -42,7 +42,8 @@ module Datadog
         :trace_id,
         :type
 
-      attr_accessor :links, :status, :span_events
+      attr_accessor :status
+      attr_writer :links, :span_events
 
       def initialize(
         name,
@@ -58,7 +59,8 @@ module Datadog
         type: nil,
         links: nil,
         span_events: nil,
-        id: nil
+        id: nil,
+        trace_op: nil
       )
         @logger = logger
 
@@ -77,10 +79,10 @@ module Datadog
         @trace_id = trace_id || Tracing::Utils::TraceId.next_id
 
         @status = 0
-        # stores array of span links
-        @links = links || []
-        # stores array of span events
-        @span_events = span_events || []
+        # stores array of span links (lazily initialized)
+        @links = links
+        # stores array of span events (lazily initialized)
+        @span_events = span_events
 
         # start_time and end_time track wall clock. In Ruby, wall clock
         # has less accuracy than monotonic clock, so if possible we look to only use wall clock
@@ -98,7 +100,8 @@ module Datadog
         set_tags(tags) if tags
 
         # Some other SpanOperation-specific behavior
-        @events = events || Events.new(logger: logger)
+        @events = events
+        @trace_op = trace_op
         @before_start_published = false
         @span = nil
 
@@ -106,13 +109,25 @@ module Datadog
           # Nothing, default error handler is already set up.
         elsif on_error.is_a?(Proc)
           # Subscribe :on_error event
-          @events.on_error.wrap_default(&on_error)
+          (@events ||= build_events).on_error.wrap_default(&on_error)
         else
           logger.warn("on_error argument to SpanOperation ignored because is not a Proc: #{on_error}")
         end
 
         # Start the span with start time, if given.
         start(start_time) if start_time
+      end
+
+      def links
+        @links ||= []
+      end
+
+      def span_events
+        @span_events ||= []
+      end
+
+      def clear_tag(key)
+        @meta&.delete(key)
       end
 
       # Operation name.
@@ -218,7 +233,11 @@ module Datadog
             @before_start_published = true
 
             # Trigger before_start event
-            events.before_start.publish(self)
+            if (ev = @events)
+              ev.before_start.publish(self)
+            elsif (trace_op = @trace_op)
+              trace_op.send(:start_span, self)
+            end
           end
         end
 
@@ -248,7 +267,9 @@ module Datadog
         @duration_end = stop_time.nil? ? duration_marker : nil
 
         # Trigger after_stop event
-        events.after_stop.publish(self, exception)
+        if (ev = @events)
+          ev.after_stop.publish(self, exception)
+        end
 
         self
       end
@@ -285,16 +306,24 @@ module Datadog
         stop(end_time)
 
         # Allow subscribers to enrich the span before it is finalized.
-        events.before_finish.publish(self)
+        if (ev = @events)
+          ev.before_finish.publish(self)
+        elsif (trace_op = @trace_op)
+          trace_op.send(:before_finish_span, self)
+        end
 
         # Build span
         # Memoize for performance reasons
         @span = build_span
 
         # Trigger after_finish event
-        events.after_finish.publish(span, self)
+        if (ev = @events)
+          ev.after_finish.publish(@span, self)
+        elsif (trace_op = @trace_op)
+          trace_op.send(:finish_span, @span, self)
+        end
 
-        span
+        @span
       end
 
       def finished?
@@ -339,7 +368,7 @@ module Datadog
 
         # Steep: Caused by wrong declaration, should be the same parameters as `merge`
         # https://github.com/ruby/rbs/blob/3d0fb3a7fdde60af7120e875fe3bd7237b5b6a88/core/hash.rbs#L1468
-        @span_events << SpanEvent.new("exception", attributes: event_attributes.merge!(attributes)) # steep:ignore ArgumentTypeMismatch
+        span_events << SpanEvent.new("exception", attributes: event_attributes.merge!(attributes)) # steep:ignore ArgumentTypeMismatch
       end
 
       # Return a string representation of the span.
@@ -519,9 +548,19 @@ module Datadog
       # Keep span reference private: we don't want users
       # modifying the finalized span from the operation after
       # it has been finished.
-      attr_reader \
-        :events,
-        :span
+      attr_reader :span
+
+      def events
+        @events ||= build_events
+      end
+
+      def build_events
+        ev = Events.new(logger: @logger)
+        if (trace_op = @trace_op)
+          trace_op.send(:bind_span_events!, ev)
+        end
+        ev
+      end
 
       # Stored only for `service_entry` calculation.
       # Use `parent_id` for the effective parent span id.
@@ -537,9 +576,9 @@ module Datadog
           duration: duration,
           end_time: @end_time,
           id: @id,
-          meta: Core::Utils::SafeDup.frozen_or_dup(meta),
-          metrics: Core::Utils::SafeDup.frozen_or_dup(metrics),
-          metastruct: Core::Utils::SafeDup.frozen_or_dup(metastruct),
+          meta: @meta ? Core::Utils::SafeDup.frozen_or_dup(@meta) : nil,
+          metrics: @metrics ? Core::Utils::SafeDup.frozen_or_dup(@metrics) : nil,
+          metastruct: @metastruct ? Core::Utils::SafeDup.frozen_or_dup(@metastruct) : nil,
           parent_id: @parent_id,
           resource: @resource,
           service: @service,

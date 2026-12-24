@@ -170,9 +170,10 @@ module Datadog
 
       def activate_span!: (untyped span_op) -> untyped
       def deactivate_span!: (untyped span_op) -> untyped
+      def bind_span_events!: (untyped span_events) -> untyped
       def start_span: (untyped span_op) -> untyped
       def before_finish_span: (untyped span_op) -> untyped
-      def finish_span: (untyped span, untyped span_op, untyped parent) -> untyped
+      def finish_span: (untyped span, untyped span_op, ?untyped _parent) -> untyped
 
       def set_root_span!: (untyped span) -> (nil | untyped)
 
