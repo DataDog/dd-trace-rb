@@ -735,8 +735,11 @@ module Datadog
       # @param loc [Array(String, Integer), nil] source location of the probed method, or nil for virtual/lazily-defined methods
       # @param method_name [String] name of the probed method, used as the synthetic top stack frame label
       # @yield invokes the original method via super and returns its value
-      # @return [Object] the original method's return value, or re-raises its exception
-      def run_method_probe(args, kwargs, target_block, target_self,
+      # @return [BasicObject] the original method's return value, or re-raises its exception
+      # Steep cannot correlate rv being nil with exc being set on the
+      # yield-rescue path, so the body's static (nil | X) mismatches the
+      # X return contract that every non-raising path satisfies.
+      def run_method_probe(args, kwargs, target_block, target_self, # steep:ignore MethodBodyTypeMismatch
         probe, responder, loc, method_name)
         # Disabled probe: skip DI processing entirely. enter_probe is not
         # called on this path so the guard is never set — there is no DI
@@ -992,7 +995,7 @@ module Datadog
       # @param responder [#probe_metric_recorded_callback, #probe_disabled_callback] callback target for the EMITTING
       #   and disabled statuses
       # @yield invokes the original method via super and returns its value
-      # @return [Object] the original method's return value, or re-raises its exception
+      # @return [BasicObject] the original method's return value, or re-raises its exception
       def run_metric_probe(args, kwargs, target_self, probe, responder)
         di_start_time = Process.clock_gettime(Process::CLOCK_THREAD_CPUTIME_ID)
 
@@ -1267,7 +1270,7 @@ module Datadog
       # @param kwargs [Hash{Symbol => Object}] keyword arguments passed to the probed method
       # @param target_self [any] the receiver of the probed method invocation
       # @param probe [Probe] the metric probe being evaluated
-      # @param return_value [Object, nil] the method's return value, for exit timing
+      # @param return_value [BasicObject, nil] the method's return value, for exit timing
       # @param duration [Float, nil] the method's execution duration in seconds, for exit timing
       # @param exception [Exception, nil] the exception the method raised, for exit timing
       # @return [Context, nil] the evaluation context

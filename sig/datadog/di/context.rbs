@@ -24,13 +24,13 @@ module Datadog
 
       @admission_span: Datadog::Tracing::SpanOperation?
 
-      @return_value: Object?
+      @return_value: BasicObject?
 
       @duration: Float?
 
       @exception: Exception?
 
-      def initialize: (probe: Probe, settings: Datadog::Core::Configuration::Settings, serializer: Serializer, ?locals: Hash[Symbol, untyped]?, ?target_self: Object?, ?path: String?, ?caller_locations: Array[Thread::Backtrace::Location]?, ?serialized_entry_args: Hash[Symbol, untyped]?, ?entry_capture_expressions: Hash[String, untyped]?, ?entry_capture_evaluation_errors: Array[EvaluationFailure]?, ?admission_trace: Datadog::Tracing::TraceOperation?, ?admission_span: Datadog::Tracing::SpanOperation?, ?return_value: Object?, ?duration: Float?, ?exception: Exception?) -> void
+      def initialize: (probe: Probe, settings: Datadog::Core::Configuration::Settings, serializer: Serializer, ?locals: Hash[Symbol, untyped]?, ?target_self: Object?, ?path: String?, ?caller_locations: Array[Thread::Backtrace::Location]?, ?serialized_entry_args: Hash[Symbol, untyped]?, ?entry_capture_expressions: Hash[String, untyped]?, ?entry_capture_evaluation_errors: Array[EvaluationFailure]?, ?admission_trace: Datadog::Tracing::TraceOperation?, ?admission_span: Datadog::Tracing::SpanOperation?, ?return_value: BasicObject?, ?duration: Float?, ?exception: Exception?) -> void
 
       attr_reader probe: Probe
 
@@ -49,7 +49,7 @@ module Datadog
       attr_reader entry_capture_evaluation_errors: Array[EvaluationFailure]?
       attr_reader admission_trace: Datadog::Tracing::TraceOperation?
       attr_reader admission_span: Datadog::Tracing::SpanOperation?
-      attr_reader return_value: Object?
+      attr_reader return_value: BasicObject?
       attr_reader duration: Float?
       attr_reader exception: Exception?
 

@@ -32,7 +32,7 @@ module Datadog
       #   APM trace active when the sampling gate admitted the probe hit
       # @param admission_span [Datadog::Tracing::SpanOperation, nil] the APM
       #   span active when the sampling gate admitted the probe hit
-      # @param return_value [Object, nil] the instrumented method's return
+      # @param return_value [BasicObject, nil] the instrumented method's return
       #   value, for a method probe
       # @param duration [Float, nil] the instrumented method's execution
       #   time, in seconds, for a method probe
