@@ -12,7 +12,7 @@ module Datadog
         class Integration
           include Contrib::Integration
 
-          MINIMUM_VERSION = "2.34.0"
+          MINIMUM_VERSION = Gem::Version.new('3.23.2')
 
           # @public_api Changing the integration name or integration options can cause breaking changes
           register_as :view_component, auto_patch: false

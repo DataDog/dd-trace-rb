@@ -10,10 +10,6 @@ RSpec.describe 'ViewComponent integration tests', execute_in_fork: Rails.version
   include ViewComponent::TestHelpers
 
   let(:initialize_block) do
-    if Gem.loaded_specs["view_component"].version <= Gem::Version.new("3")
-      require "view_component/engine"
-    end
-
     proc do
       config.view_component.instrumentation_enabled = true
       if Gem.loaded_specs["view_component"].version >= Gem::Version.new("4")
@@ -41,11 +37,7 @@ RSpec.describe 'ViewComponent integration tests', execute_in_fork: Rails.version
 
   before do
     Datadog.configure do |c|
-      if Gem.loaded_specs["view_component"].version >= Gem::Version.new("3")
-        c.tracing.instrument :view_component
-      else
-        c.tracing.instrument :view_component, use_deprecated_instrumentation_name: true
-      end
+      c.tracing.instrument :view_component
     end
 
     allow(ENV).to receive(:[]).and_call_original
