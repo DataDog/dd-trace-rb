@@ -4,19 +4,11 @@ require "datadog"
 require "net/http"
 
 RSpec.describe Datadog::Tracing::Contrib::HTTP::Instrumentation do
-  let(:host) { "127.0.0.1" }
-  let(:port) { 1234 }
-  let(:uri) { "http://#{host}:#{port}" }
-  let(:path) { "/my/path" }
-
-  let(:client) { Net::HTTP.new(host, port) }
-  let(:configuration_options) { {} }
-
   before do
     Datadog.registry[:http].reset_configuration!
     WebMock.enable!(allow: agent_url)
-    Datadog.configure { |c| c.tracing.instrument :http, configuration_options }
-    stub_request(:get, "#{uri}#{path}").to_return(status: 200, body: "{}")
+    Datadog.configure { |c| c.tracing.instrument :http }
+    stub_request(:get, "http://127.0.0.1:1234/my/path").to_return(status: 200, body: "{}")
   end
 
   after do
@@ -26,7 +18,7 @@ RSpec.describe Datadog::Tracing::Contrib::HTTP::Instrumentation do
   end
 
   describe "#request" do
-    subject(:response) { client.get(path) }
+    subject(:response) { Net::HTTP.new("127.0.0.1", 1234).get("/my/path") }
 
     context "when tracing is disabled" do
       before do
