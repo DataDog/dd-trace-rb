@@ -122,6 +122,37 @@ RSpec.shared_examples "Baggage distributed format" do
           expect(data["baggage"]).to eq("key1=value1")
         end
       end
+
+      context "when the baggage header already has members" do
+        let(:digest) do
+          Datadog::Tracing::TraceDigest.new(baggage: {"dd.key" => "dd-value"})
+        end
+
+        before { data["baggage"] = "app.key=app-value" }
+
+        it "merges existing header members with injected baggage" do
+          inject!
+          expect(data["baggage"]).to eq("app.key=app-value,dd.key=dd-value")
+        end
+
+        context "when the same key is present in both" do
+          before { data["baggage"] = "dd.key=app-value" }
+
+          it "overrides the existing member with the injected value" do
+            inject!
+            expect(data["baggage"]).to eq("dd.key=dd-value")
+          end
+        end
+
+        context "with whitespace around existing members" do
+          before { data["baggage"] = " app.key=app-value " }
+
+          it "merges after normalizing existing members" do
+            inject!
+            expect(data["baggage"]).to eq("app.key=app-value,dd.key=dd-value")
+          end
+        end
+      end
     end
   end
 

@@ -34,7 +34,10 @@ module Datadog
         def inject!(digest, data)
           return if digest.nil? || digest.baggage.nil?
 
-          baggage_items = digest.baggage.reject { |k, v| k.nil? || v.nil? }
+          tracer_baggage = digest.baggage.reject { |k, v| k.nil? || v.nil? }
+          return if tracer_baggage.empty?
+
+          baggage_items = merge_baggage_for_injection(data, tracer_baggage)
           return if baggage_items.empty?
 
           begin
@@ -104,6 +107,28 @@ module Datadog
         end
 
         private
+
+        # Merges any existing `baggage` header in +data+ with tracer baggage.
+        # Tracer entries override existing members with the same key, per W3C mutating baggage.
+        def merge_baggage_for_injection(data, tracer_baggage)
+          existing_header = data[@baggage_key]
+          existing_baggage = if existing_header.nil? || existing_header.to_s.empty?
+            {}
+          else
+            parse_baggage_header(existing_header)
+          end
+
+          return tracer_baggage if existing_baggage.empty?
+
+          merged = []
+          existing_baggage.each_key do |key|
+            merged << [key, tracer_baggage.fetch(key, existing_baggage[key])]
+          end
+          tracer_baggage.each_key do |key|
+            merged << [key, tracer_baggage[key]] unless existing_baggage.key?(key)
+          end
+          merged.to_h
+        end
 
         def encode_item(item, safe_characters)
           # Strip whitespace and URL-encode the item
