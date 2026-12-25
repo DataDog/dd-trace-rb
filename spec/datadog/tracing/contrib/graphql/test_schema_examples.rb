@@ -187,7 +187,7 @@ RSpec.shared_examples "graphql instrumentation with unified naming convention tr
     let(:graphql_execute) { spans.find { |s| s.name == "graphql.execute" } }
 
     it "creates query span for error" do
-      expect(result.to_h["errors"][0]["message"]).to eq("GraphQL error")
+      expect(result.to_h.dig("errors", 0, "message")).to eq("GraphQL error")
       expect(result.to_h["data"]).to eq("err1" => nil, "err2" => nil)
 
       expect(graphql_execute.resource).to eq("query Error")
@@ -229,7 +229,7 @@ RSpec.shared_examples "graphql instrumentation with unified naming convention tr
       with_env "DD_TRACE_GRAPHQL_ERROR_EXTENSIONS" => "int,str,bool,array-1-2,hash-a-b,object"
 
       it "creates query span for error with extensions" do
-        expect(result.to_h["errors"][0]["message"]).to eq("GraphQL error")
+        expect(result.to_h.dig("errors", 0, "message")).to eq("GraphQL error")
 
         expect(graphql_execute.events[0]).to match(
           a_span_event_with(
@@ -259,7 +259,7 @@ RSpec.shared_examples "graphql instrumentation with unified naming convention tr
         "DD_TRACE_GRAPHQL_ERROR_EXTENSIONS" => "int"
 
       it "creates exception span events with OpenTelemetry semantics and extensions" do
-        expect(result.to_h["errors"][0]["message"]).to eq("GraphQL error")
+        expect(result.to_h.dig("errors", 0, "message")).to eq("GraphQL error")
 
         expect(graphql_execute.events[0]).to match(
           a_span_event_with(

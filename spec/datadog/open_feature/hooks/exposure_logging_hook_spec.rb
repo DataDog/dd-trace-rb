@@ -230,7 +230,7 @@ RSpec.describe Datadog::OpenFeature::Hooks::ExposureLoggingHook do
 
     expect(evaluate(hooks: [hook]).value).to be(true)
     expect(exposures.map { |event| event[:subject][:id] }).to eq(["subject", "subject"])
-    expect(exposures.map { |event| event[:subject][:attributes]["marker"] }).to eq(["original", "original"])
+    expect(exposures.map { |event| event.dig(:subject, :attributes, "marker") }).to eq(["original", "original"])
     expect(exposures.map { |event| event[:variant][:key] }).to eq(["on", "on"])
   end
 

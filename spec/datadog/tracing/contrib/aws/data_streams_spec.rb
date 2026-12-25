@@ -75,7 +75,7 @@ RSpec.describe "AWS Data Streams instrumentation" do
         message_attributes: {"_datadog" => {data_type: "String", string_value: '{"x-datadog-trace-id":"1"}'}},
       )
 
-      carrier = JSON.parse(sent_params(sqs, :send_message)[:message_attributes]["_datadog"][:string_value])
+      carrier = JSON.parse(sent_params(sqs, :send_message).dig(:message_attributes, "_datadog", :string_value))
       expect(carrier).to include("x-datadog-trace-id" => "1", "dd-pathway-ctx-base64" => kind_of(String))
     end
 
@@ -128,7 +128,7 @@ RSpec.describe "AWS Data Streams instrumentation" do
       )
 
       entries = sent_params(sqs, :send_message_batch)[:entries]
-      expect(entries.map { |e| e[:message_attributes]["_datadog"][:data_type] }).to eq(["String", "String"])
+      expect(entries.map { |e| e.dig(:message_attributes, "_datadog", :data_type) }).to eq(["String", "String"])
     end
 
     it "leaves the batch alone when the attributes would exceed the aggregate SQS size limit" do
@@ -157,7 +157,7 @@ RSpec.describe "AWS Data Streams instrumentation" do
 
     it "continues the pathway written by the producer" do
       sqs.send_message(queue_url: queue_url, message_body: "hi")
-      carrier = sent_params(sqs, :send_message)[:message_attributes]["_datadog"][:string_value]
+      carrier = sent_params(sqs, :send_message).fetch(:message_attributes).fetch("_datadog").fetch(:string_value)
       Datadog::DataStreams.pathway_context = nil
 
       context = consume_messages([{message_id: "1", body: "hi", message_attributes: {"_datadog" => {data_type: "String", string_value: carrier}}}])
@@ -175,7 +175,7 @@ RSpec.describe "AWS Data Streams instrumentation" do
 
     it "restores the caller's context after consuming a batch" do
       sqs.send_message(queue_url: queue_url, message_body: "hi")
-      carrier = sent_params(sqs, :send_message)[:message_attributes]["_datadog"][:string_value]
+      carrier = sent_params(sqs, :send_message).fetch(:message_attributes).fetch("_datadog").fetch(:string_value)
       caller_context = Datadog::DataStreams.pathway_context
       attribute = {data_type: "String", string_value: carrier}
 
@@ -189,7 +189,7 @@ RSpec.describe "AWS Data Streams instrumentation" do
 
     it "keeps consuming when an earlier message in the batch is malformed" do
       sqs.send_message(queue_url: queue_url, message_body: "hi")
-      carrier = sent_params(sqs, :send_message)[:message_attributes]["_datadog"][:string_value]
+      carrier = sent_params(sqs, :send_message).fetch(:message_attributes).fetch("_datadog").fetch(:string_value)
       Datadog::DataStreams.pathway_context = nil
       malformed = JSON.generate("Type" => "Notification", "MessageAttributes" => "not-a-hash")
 
@@ -203,7 +203,7 @@ RSpec.describe "AWS Data Streams instrumentation" do
 
     it "clears the pathway when the sole message is malformed" do
       sqs.send_message(queue_url: queue_url, message_body: "hi")
-      carrier = sent_params(sqs, :send_message)[:message_attributes]["_datadog"][:string_value]
+      carrier = sent_params(sqs, :send_message).fetch(:message_attributes).fetch("_datadog").fetch(:string_value)
       Datadog::DataStreams.pathway_context = nil
       good = {data_type: "String", string_value: carrier}
       malformed = JSON.generate("Type" => "Notification", "MessageAttributes" => "not-a-hash")
@@ -233,7 +233,7 @@ RSpec.describe "AWS Data Streams instrumentation" do
       )
 
       entries = sent_params(sns, :publish_batch)[:publish_batch_request_entries]
-      expect(entries.map { |e| e[:message_attributes]["_datadog"][:data_type] }).to eq(["Binary", "Binary"])
+      expect(entries.map { |e| e.dig(:message_attributes, "_datadog", :data_type) }).to eq(["Binary", "Binary"])
     end
 
     it "leaves the publish alone when the attribute would exceed the SNS size limit" do

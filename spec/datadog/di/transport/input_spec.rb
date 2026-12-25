@@ -91,7 +91,7 @@ RSpec.describe Datadog::DI::Transport::Input::Transport do
 
         # Can round-trip through JSON
         parsed = JSON.parse(json_output)
-        expect(parsed["captures"]["locals"]["binary_data"]).to eq(
+        expect(parsed.dig("captures", "locals", "binary_data")).to eq(
           "type" => "String",
           "value" => escaped_binary,
         )
