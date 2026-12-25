@@ -157,7 +157,7 @@ RSpec.describe "AWS Data Streams instrumentation" do
 
     it "continues the pathway written by the producer" do
       sqs.send_message(queue_url: queue_url, message_body: "hi")
-      carrier = sent_params(sqs, :send_message).dig(:message_attributes, "_datadog", :string_value)
+      carrier = sent_params(sqs, :send_message).fetch(:message_attributes).fetch("_datadog").fetch(:string_value)
       Datadog::DataStreams.pathway_context = nil
 
       context = consume_messages([{message_id: "1", body: "hi", message_attributes: {"_datadog" => {data_type: "String", string_value: carrier}}}])
@@ -175,7 +175,7 @@ RSpec.describe "AWS Data Streams instrumentation" do
 
     it "restores the caller's context after consuming a batch" do
       sqs.send_message(queue_url: queue_url, message_body: "hi")
-      carrier = sent_params(sqs, :send_message).dig(:message_attributes, "_datadog", :string_value)
+      carrier = sent_params(sqs, :send_message).fetch(:message_attributes).fetch("_datadog").fetch(:string_value)
       caller_context = Datadog::DataStreams.pathway_context
       attribute = {data_type: "String", string_value: carrier}
 
@@ -189,7 +189,7 @@ RSpec.describe "AWS Data Streams instrumentation" do
 
     it "keeps consuming when an earlier message in the batch is malformed" do
       sqs.send_message(queue_url: queue_url, message_body: "hi")
-      carrier = sent_params(sqs, :send_message).dig(:message_attributes, "_datadog", :string_value)
+      carrier = sent_params(sqs, :send_message).fetch(:message_attributes).fetch("_datadog").fetch(:string_value)
       Datadog::DataStreams.pathway_context = nil
       malformed = JSON.generate("Type" => "Notification", "MessageAttributes" => "not-a-hash")
 
@@ -203,7 +203,7 @@ RSpec.describe "AWS Data Streams instrumentation" do
 
     it "clears the pathway when the sole message is malformed" do
       sqs.send_message(queue_url: queue_url, message_body: "hi")
-      carrier = sent_params(sqs, :send_message).dig(:message_attributes, "_datadog", :string_value)
+      carrier = sent_params(sqs, :send_message).fetch(:message_attributes).fetch("_datadog").fetch(:string_value)
       Datadog::DataStreams.pathway_context = nil
       good = {data_type: "String", string_value: carrier}
       malformed = JSON.generate("Type" => "Notification", "MessageAttributes" => "not-a-hash")
