@@ -277,4 +277,36 @@ RSpec.describe "Datadog::Tracing::Contrib::GraphQL::UnifiedTrace" do
       end
     end
   end
+
+  describe "RED metrics" do
+    require "datadog/tracing/contrib/graphql/test_schema_examples"
+    require "datadog"
+
+    before(:context) { load_test_schema }
+    after(:context) do
+      unload_test_schema
+      remove_patch!(:graphql)
+    end
+
+    before do
+      Datadog.configuration.tracing[:graphql].reset!
+      Datadog.configure do |c|
+        c.tracing.instrument :graphql, with_unified_tracer: true
+      end
+    end
+
+    subject!(:result) { TestGraphQLSchema.execute(query: "query Users { user(id: 1) { name } }") }
+
+    let(:graphql_execute) { spans.find { |s| s.name == "graphql.execute" } }
+    let(:graphql_resolve) { spans.find { |s| s.name == "graphql.resolve" } }
+
+    it "marks the graphql.execute span as measured" do
+      expect(result.to_h["errors"]).to be_nil
+      expect(graphql_execute).to be_measured
+    end
+
+    it "does not mark graphql.resolve spans as measured" do
+      expect(graphql_resolve.get_metric(Datadog::Tracing::Metadata::Ext::Analytics::TAG_MEASURED)).to be_nil
+    end
+  end
 end
