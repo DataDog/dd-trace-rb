@@ -57,7 +57,7 @@ RSpec.describe Datadog::DI::ProbeNotificationBuilder do
   let(:telemetry) { instance_double(Datadog::Core::Telemetry::Component).as_null_object }
 
   let(:guardrails_telemetry) do
-    Datadog::DI::GuardrailsTelemetry.new(settings: settings, logger: logger, telemetry: telemetry)
+    Datadog::DI::GuardrailsTelemetry.new(telemetry: telemetry)
   end
 
   let(:capture_expression_evaluator) do
@@ -541,6 +541,31 @@ RSpec.describe Datadog::DI::ProbeNotificationBuilder do
           type: "Object", notCapturedReason: "timeout",
         )
       end
+    end
+  end
+
+  describe "#build_executed with a BasicObject return value" do
+    let(:probe) do
+      Datadog::DI::Probe.new(id: "123", type: :log,
+        type_name: "TestClass", method_name: "test_method",
+        capture_snapshot: true)
+    end
+
+    let(:context) do
+      Datadog::DI::Context.new(
+        probe: probe,
+        settings: settings, serializer: serializer,
+        target_self: Object.new,
+        serialized_entry_args: {},
+        return_value: ::BasicObject.new, duration: 0.1,
+      )
+    end
+
+    it "serializes a BasicObject return value" do
+      payload = builder.build_executed(context)
+      expect(payload.dig(:debugger, :snapshot, :captures, :return, :arguments, :@return)).to eq(
+        type: "BasicObject", fields: {},
+      )
     end
   end
 

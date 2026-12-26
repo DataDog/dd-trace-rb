@@ -5,6 +5,12 @@ module Datadog
         class Client < Core::Transport::HTTP::Client
           include Datadog::Tracing::Transport::Statistics
           include Datadog::Tracing::Transport::HTTP::Statistics
+
+          @logger: Core::Logger
+
+          attr_reader logger: Core::Logger
+
+          def initialize: (Core::Transport::HTTP::API::Instance instance, logger: Core::Logger) -> void
         end
       end
     end

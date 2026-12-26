@@ -41,6 +41,10 @@ RSpec.describe Datadog::Profiling::Collectors::DynamicSamplingRate do
           .to be(current_monotonic_wall_time_ns + max_time_until_next_sample_ns)
       end
     end
+
+    it "caps the interval when the calculated sleep exceeds the range of uint64_t" do
+      expect(described_class::Testing._native_after_sample(1e-10, 0, 100_000_000)).to eq(10_000_000_000)
+    end
   end
 
   describe "dynamic_sampling_rate_should_sample" do

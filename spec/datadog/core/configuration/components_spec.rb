@@ -3,6 +3,7 @@ require "datadog/di/spec_helper"
 require "datadog/profiling/spec_helper"
 
 require "logger"
+require "weakref"
 
 require "datadog/core/configuration/components"
 require "datadog/core/diagnostics/environment_logger"
@@ -65,6 +66,7 @@ RSpec.describe Datadog::Core::Configuration::Components do
     let(:profiler) { Datadog::Profiling.supported? ? instance_double(Datadog::Profiling::Profiler) : nil }
     let(:runtime_metrics) { instance_double(Datadog::Core::Workers::RuntimeMetrics) }
     let(:health_metrics) { instance_double(Datadog::Core::Diagnostics::Health::Metrics) }
+    let(:statsd) { instance_double(Datadog::Statsd) }
 
     before do
       expect(described_class).to receive(:build_logger)
@@ -90,12 +92,14 @@ RSpec.describe Datadog::Core::Configuration::Components do
         logger: logger,
       ).and_return([profiler, environment_logger_extra])
 
+      expect(described_class).to receive(:build_statsd).with(logger).and_return(statsd)
+
       expect(described_class).to receive(:build_runtime_metrics_worker)
-        .with(settings, logger, telemetry)
+        .with(settings, logger, telemetry, statsd: statsd)
         .and_return(runtime_metrics)
 
       expect(described_class).to receive(:build_health_metrics)
-        .with(settings, logger, telemetry)
+        .with(settings, logger, telemetry, statsd: statsd)
         .and_return(health_metrics)
 
       expect(Datadog::Core::Configuration::Deprecations).to receive(:log_deprecations_from_all_sources)
@@ -108,6 +112,7 @@ RSpec.describe Datadog::Core::Configuration::Components do
       expect(components.profiler).to be profiler
       expect(components.runtime_metrics).to be runtime_metrics
       expect(components.health_metrics).to be health_metrics
+      expect(components.statsd).to be statsd
       expect(components.agent_info).to eq agent_info
     end
 
@@ -328,12 +333,16 @@ RSpec.describe Datadog::Core::Configuration::Components do
   end
 
   describe "::build_health_metrics" do
-    subject(:build_health_metrics) { described_class.build_health_metrics(settings, logger, telemetry) }
+    subject(:build_health_metrics) do
+      described_class.build_health_metrics(settings, logger, telemetry, statsd: components_statsd)
+    end
+
+    let(:components_statsd) { instance_double(Datadog::Statsd) }
 
     context "given settings" do
       shared_examples_for "new health metrics" do
         let(:health_metrics) { instance_double(Datadog::Core::Diagnostics::Health::Metrics) }
-        let(:default_options) { {enabled: settings.health_metrics.enabled} }
+        let(:default_options) { {enabled: settings.health_metrics.enabled, statsd: components_statsd} }
         let(:options) { {} }
 
         before do
@@ -375,6 +384,12 @@ RSpec.describe Datadog::Core::Configuration::Components do
         it_behaves_like "new health metrics" do
           let(:options) { {statsd: statsd} }
         end
+      end
+
+      context "without a components-built client" do
+        let(:components_statsd) { nil }
+
+        it_behaves_like "new health metrics"
       end
     end
   end
@@ -470,15 +485,21 @@ RSpec.describe Datadog::Core::Configuration::Components do
   end
 
   describe "::build_runtime_metrics" do
-    subject(:build_runtime_metrics) { described_class.build_runtime_metrics(settings, logger, telemetry) }
+    subject(:build_runtime_metrics) do
+      described_class.build_runtime_metrics(settings, logger, telemetry, statsd: components_statsd)
+    end
+
+    let(:components_statsd) { instance_double(Datadog::Statsd) }
 
     context "given settings" do
       shared_examples_for "new runtime metrics" do
         let(:runtime_metrics) { instance_double(Datadog::Core::Runtime::Metrics) }
         let(:default_options) do
           {enabled: settings.runtime_metrics.enabled,
+           statsd: components_statsd,
            services: [settings.service],
            experimental_runtime_id_enabled: settings.runtime_metrics.experimental_runtime_id_enabled,
+           class_count_enabled: settings.runtime_metrics.class_count_enabled,
            experimental_propagate_process_tags_enabled: settings.experimental_propagate_process_tags_enabled}
         end
         let(:options) { {} }
@@ -538,6 +559,12 @@ RSpec.describe Datadog::Core::Configuration::Components do
         end
       end
 
+      context "without a components-built client" do
+        let(:components_statsd) { nil }
+
+        it_behaves_like "new runtime metrics"
+      end
+
       context "with :experimental_runtime_id_enabled" do
         let(:experimental_runtime_id_enabled) { double("experimental_runtime_id_enabled") }
 
@@ -551,11 +578,29 @@ RSpec.describe Datadog::Core::Configuration::Components do
           let(:options) { {experimental_runtime_id_enabled: experimental_runtime_id_enabled} }
         end
       end
+
+      context "with :class_count_enabled" do
+        let(:class_count_enabled) { double("class_count_enabled") }
+
+        before do
+          allow(settings.runtime_metrics)
+            .to receive(:class_count_enabled)
+            .and_return(class_count_enabled)
+        end
+
+        it_behaves_like "new runtime metrics" do
+          let(:options) { {class_count_enabled: class_count_enabled} }
+        end
+      end
     end
   end
 
   describe "::build_runtime_metrics_worker" do
-    subject(:build_runtime_metrics_worker) { described_class.build_runtime_metrics_worker(settings, logger, telemetry) }
+    subject(:build_runtime_metrics_worker) do
+      described_class.build_runtime_metrics_worker(settings, logger, telemetry, statsd: components_statsd)
+    end
+
+    let(:components_statsd) { instance_double(Datadog::Statsd) }
 
     context "given settings" do
       shared_examples_for "new runtime metrics worker" do
@@ -571,7 +616,7 @@ RSpec.describe Datadog::Core::Configuration::Components do
 
         before do
           allow(described_class).to receive(:build_runtime_metrics)
-            .with(settings, logger, telemetry)
+            .with(settings, logger, telemetry, statsd: components_statsd)
             .and_return(runtime_metrics)
 
           expect(Datadog::Core::Workers::RuntimeMetrics).to receive(:new)
@@ -1434,12 +1479,22 @@ RSpec.describe Datadog::Core::Configuration::Components do
         expect(components.dynamic_instrumentation).to receive(:shutdown!) unless components.dynamic_instrumentation.nil?
         expect(components.symbol_database).to receive(:shutdown!) unless components.symbol_database.nil?
         expect(components.appsec).to receive(:shutdown!) unless components.appsec.nil?
-        expect(components.runtime_metrics).to receive(:stop)
-          .with(true, close_metrics: false)
-        expect(components.runtime_metrics.metrics.statsd).to receive(:close)
-        expect(components.health_metrics.statsd).to receive(:close)
+        expect(components.runtime_metrics).to receive(:stop).with(true)
+        expect(components.statsd).to receive(:close)
         expect(components.telemetry).to receive(:emit_closing!)
         expect(components.telemetry).to receive(:shutdown!)
+
+        shutdown!
+      end
+
+      it "closes the DogStatsD client after the shutdown of dynamic instrumentation" do
+        dynamic_instrumentation = instance_double(Datadog::DI::Component)
+        allow(Datadog::DI::Component).to receive(:build).and_return(dynamic_instrumentation)
+        allow(components.symbol_database).to receive(:shutdown!) unless components.symbol_database.nil?
+        allow(components.telemetry).to receive(:shutdown!)
+
+        expect(dynamic_instrumentation).to receive(:shutdown!).ordered
+        expect(components.statsd).to receive(:close).ordered
 
         shutdown!
       end
@@ -1466,14 +1521,22 @@ RSpec.describe Datadog::Core::Configuration::Components do
           expect(components.appsec).to receive(:shutdown!) unless components.appsec.nil?
           expect(components.tracer).to receive(:shutdown!)
           expect(components.profiler).to receive(:shutdown!) unless components.profiler.nil?
-          expect(components.runtime_metrics).to receive(:stop)
-            .with(true, close_metrics: false)
-          expect(components.runtime_metrics.metrics.statsd).to receive(:close)
-          expect(components.health_metrics.statsd).to receive(:close)
+          expect(components.runtime_metrics).to receive(:stop).with(true)
+          expect(components.statsd).to receive(:close)
           expect(components.telemetry).to receive(:emit_closing!)
           expect(components.telemetry).to receive(:shutdown!)
 
           expect { shutdown! }.not_to raise_error
+        end
+      end
+
+      context "when closing a DogStatsD client raises" do
+        let(:error) { IOError.new("closed stream") }
+
+        it "raises the exception to the caller" do
+          allow(components.statsd).to receive(:close).and_raise(error)
+
+          expect { shutdown! }.to raise_error(error)
         end
       end
     end
@@ -1481,15 +1544,13 @@ RSpec.describe Datadog::Core::Configuration::Components do
     context "given a replacement" do
       shared_context "replacement" do
         let(:replacement) { instance_double(described_class) }
+        let(:replacement_open_feature_activation) { nil }
         let(:tracer) { instance_double(Datadog::Tracing::Tracer) }
         let(:profiler) { Datadog::Profiling.supported? ? instance_double(Datadog::Profiling::Profiler) : nil }
         let(:remote) { instance_double(Datadog::Core::Remote::Component) }
         let(:appsec) { instance_double(Datadog::AppSec::Component) }
         let(:dynamic_instrumentation) { instance_double(Datadog::DI::Component) }
-        let(:runtime_metrics_worker) { instance_double(Datadog::Core::Workers::RuntimeMetrics, metrics: runtime_metrics) }
-        let(:runtime_metrics) { instance_double(Datadog::Core::Runtime::Metrics, statsd: statsd) }
-        let(:health_metrics) { instance_double(Datadog::Core::Diagnostics::Health::Metrics, statsd: statsd) }
-        let(:statsd) { instance_double(::Datadog::Statsd) }
+        let(:replacement_statsd_clients) { [instance_double(::Datadog::Statsd)] }
 
         before do
           allow(replacement).to receive(:tracer).and_return(tracer)
@@ -1497,43 +1558,44 @@ RSpec.describe Datadog::Core::Configuration::Components do
           allow(replacement).to receive(:appsec).and_return(appsec)
           allow(replacement).to receive(:dynamic_instrumentation).and_return(dynamic_instrumentation)
           allow(replacement).to receive(:remote).and_return(remote)
-          allow(replacement).to receive(:runtime_metrics).and_return(runtime_metrics_worker)
-          allow(replacement).to receive(:health_metrics).and_return(health_metrics)
+          allow(replacement).to receive(:statsd_clients).and_return(replacement_statsd_clients)
           allow(replacement).to receive(:telemetry).and_return(telemetry)
+          allow(replacement).to receive(:open_feature_activation).and_return(replacement_open_feature_activation)
+          # A double is not a Components instance, so Ruby rejects the protected call on it.
+          replacement.singleton_class.send(:public, :open_feature_activation)
         end
       end
 
       context "when no components are reused" do
         include_context "replacement"
 
+        let(:replacement_open_feature_activation) { instance_double(Datadog::OpenFeature::Activation) }
+
         it "shuts down all components" do
+          expect(components.send(:open_feature_activation)).to receive(:shutdown!)
+            .with(replacement_open_feature_activation)
           expect(components.tracer).to receive(:shutdown!)
           expect(components.profiler).to receive(:shutdown!) unless components.profiler.nil?
           expect(components.appsec).to receive(:shutdown!) unless components.appsec.nil?
           expect(components.dynamic_instrumentation).to receive(:shutdown!) unless components.dynamic_instrumentation.nil?
-          expect(components.runtime_metrics).to receive(:stop)
-            .with(true, close_metrics: false)
-          expect(components.runtime_metrics.metrics.statsd).to receive(:close)
-          expect(components.health_metrics.statsd).to receive(:close)
+          expect(components.runtime_metrics).to receive(:stop).with(true)
+          expect(components.statsd).to receive(:close)
           expect(components.remote).to receive(:shutdown!)
           expect(components.telemetry).to receive(:shutdown!)
 
           shutdown!
         end
 
-        context "and Statsd is not initialized" do
+        context "and dogstatsd-ruby is unavailable" do
           before do
-            allow(components.runtime_metrics.metrics)
-              .to receive(:statsd)
-              .and_return(nil)
+            allow(described_class).to receive(:build_statsd).and_return(nil)
           end
 
           it "shuts down all components" do
+            expect(components.statsd).to be nil
             expect(components.tracer).to receive(:shutdown!)
             expect(components.profiler).to receive(:shutdown!) unless components.profiler.nil?
-            expect(components.runtime_metrics).to receive(:stop)
-              .with(true, close_metrics: false)
-            expect(components.health_metrics.statsd).to receive(:close)
+            expect(components.runtime_metrics).to receive(:stop).with(true)
             expect(components.remote).to receive(:shutdown!)
             expect(components.telemetry).to receive(:shutdown!)
 
@@ -1550,10 +1612,8 @@ RSpec.describe Datadog::Core::Configuration::Components do
         it "shuts down all components but the tracer" do
           expect(components.tracer).to_not receive(:shutdown!)
           expect(components.profiler).to receive(:shutdown!) unless components.profiler.nil?
-          expect(components.runtime_metrics).to receive(:stop)
-            .with(true, close_metrics: false)
-          expect(components.runtime_metrics.metrics.statsd).to receive(:close)
-          expect(components.health_metrics.statsd).to receive(:close)
+          expect(components.runtime_metrics).to receive(:stop).with(true)
+          expect(components.statsd).to receive(:close)
           expect(components.remote).to receive(:shutdown!)
           expect(components.telemetry).to receive(:shutdown!)
 
@@ -1561,18 +1621,21 @@ RSpec.describe Datadog::Core::Configuration::Components do
         end
       end
 
-      context "when one of Statsd instances are reused" do
+      context "when the customer-supplied runtime metrics client is reused" do
         include_context "replacement" do
-          let(:runtime_metrics_worker) { components.runtime_metrics }
+          let(:replacement_statsd_clients) { [runtime_metrics_statsd] }
         end
 
-        it "shuts down all components but the tracer" do
+        let(:runtime_metrics_statsd) { instance_double(::Datadog::Statsd) }
+
+        before { settings.runtime_metrics.statsd = runtime_metrics_statsd }
+
+        it "closes the client that the components built and keeps the reused client open" do
+          expect(components.runtime_metrics.metrics.statsd).to be runtime_metrics_statsd
           expect(components.tracer).to receive(:shutdown!)
-          expect(components.profiler).to receive(:shutdown!) unless components.profiler.nil?
-          expect(components.runtime_metrics).to receive(:stop)
-            .with(true, close_metrics: false)
-          expect(components.runtime_metrics.metrics.statsd).to_not receive(:close)
-          expect(components.health_metrics.statsd).to receive(:close)
+          expect(components.runtime_metrics).to receive(:stop).with(true)
+          expect(runtime_metrics_statsd).to_not receive(:close)
+          expect(components.statsd).to receive(:close)
           expect(components.remote).to receive(:shutdown!)
           expect(components.telemetry).to receive(:shutdown!)
 
@@ -1580,24 +1643,300 @@ RSpec.describe Datadog::Core::Configuration::Components do
         end
       end
 
-      context "when both Statsd instances are reused" do
+      context "when both customer-supplied clients are reused" do
         include_context "replacement" do
-          let(:runtime_metrics_worker) { components.runtime_metrics }
-          let(:health_metrics) { components.health_metrics }
+          let(:replacement_statsd_clients) { [runtime_metrics_statsd, health_metrics_statsd] }
         end
 
-        it "shuts down all components but the tracer" do
+        let(:runtime_metrics_statsd) { instance_double(::Datadog::Statsd) }
+        let(:health_metrics_statsd) { instance_double(::Datadog::Statsd) }
+
+        before do
+          settings.runtime_metrics.statsd = runtime_metrics_statsd
+          settings.health_metrics.statsd = health_metrics_statsd
+        end
+
+        it "closes only the client that the components built" do
           expect(components.tracer).to receive(:shutdown!)
-          expect(components.profiler).to receive(:shutdown!) unless components.profiler.nil?
-          expect(components.runtime_metrics).to receive(:stop)
-            .with(true, close_metrics: false)
-          expect(components.runtime_metrics.metrics.statsd).to_not receive(:close)
-          expect(components.health_metrics.statsd).to_not receive(:close)
+          expect(components.runtime_metrics).to receive(:stop).with(true)
+          expect(runtime_metrics_statsd).to_not receive(:close)
+          expect(health_metrics_statsd).to_not receive(:close)
+          expect(components.statsd).to receive(:close)
           expect(components.remote).to receive(:shutdown!)
           expect(components.telemetry).to receive(:shutdown!)
 
           shutdown!
         end
+      end
+    end
+  end
+
+  describe "DogStatsD client of dynamic instrumentation" do
+    let(:di_statsd) { [] }
+
+    before do
+      allow(Datadog::DI::Component).to receive(:build) do |*_args, statsd:, **_kwargs|
+        di_statsd << statsd
+        nil
+      end
+    end
+
+    it "is the client that the components built" do
+      expect(components.statsd).to_not be nil
+      expect(di_statsd).to eq([components.statsd])
+    end
+
+    context "with customer-supplied clients for runtime and health metrics" do
+      before do
+        settings.runtime_metrics.statsd = instance_double(::Datadog::Statsd)
+        settings.health_metrics.statsd = instance_double(::Datadog::Statsd)
+      end
+
+      it "is the client that the components built" do
+        expect(components.runtime_metrics.metrics.statsd).to be settings.runtime_metrics.statsd
+        expect(components.health_metrics.statsd).to be settings.health_metrics.statsd
+        expect(di_statsd).to eq([components.statsd])
+      end
+    end
+  end
+
+  describe "#statsd_clients" do
+    subject(:statsd_clients) { components.statsd_clients }
+
+    it "lists the client that the components built once" do
+      expect(components.runtime_metrics.metrics.statsd).to be components.statsd
+      expect(components.health_metrics.statsd).to be components.statsd
+
+      is_expected.to eq([components.statsd])
+    end
+
+    context "with customer-supplied clients" do
+      let(:runtime_metrics_statsd) { instance_double(::Datadog::Statsd) }
+      let(:health_metrics_statsd) { instance_double(::Datadog::Statsd) }
+
+      before do
+        settings.runtime_metrics.statsd = runtime_metrics_statsd
+        settings.health_metrics.statsd = health_metrics_statsd
+      end
+
+      it { is_expected.to eq([components.statsd, runtime_metrics_statsd, health_metrics_statsd]) }
+    end
+
+    context "when dogstatsd-ruby is unavailable" do
+      before do
+        allow(described_class).to receive(:build_statsd).and_return(nil)
+      end
+
+      it { is_expected.to eq([]) }
+    end
+  end
+
+  describe "::build_statsd" do
+    subject(:build_statsd) { described_class.build_statsd(logger) }
+
+    let(:statsd) { instance_double(::Datadog::Statsd) }
+    let(:single_thread_options) do
+      version = Datadog::Core::Metrics::Dogstatsd.installed_version
+      Datadog::Core::Metrics::Dogstatsd.single_thread_supported?(version) ? {single_thread: true} : {}
+    end
+    let(:dogstatsd_url) { nil }
+    let(:dogstatsd_socket) { nil }
+    let(:dogstatsd_port) { nil }
+    let(:agent_host) { nil }
+    let(:metric_agent_port) { nil }
+
+    around do |example|
+      ClimateControl.modify(
+        Datadog::Core::Configuration::Ext::Metrics::ENV_DOGSTATSD_URL => dogstatsd_url,
+        Datadog::Core::Configuration::Ext::Metrics::ENV_DOGSTATSD_SOCKET => dogstatsd_socket,
+        "DD_DOGSTATSD_PORT" => dogstatsd_port,
+        Datadog::Core::Configuration::Ext::Agent::ENV_DEFAULT_HOST => agent_host,
+        Datadog::Core::Configuration::Ext::Metrics::ENV_DEFAULT_PORT => metric_agent_port,
+      ) do
+        example.run
+      end
+    end
+
+    before do
+      allow(logger).to receive(:warn)
+      allow(Datadog::Statsd).to receive(:new).and_return(statsd)
+    end
+
+    shared_examples "a UDP client" do |host, port|
+      it "returns a client that sends to #{host}:#{port}" do
+        expect(Datadog::Statsd).to receive(:new).with(host, port, **single_thread_options).and_return(statsd)
+
+        is_expected.to be statsd
+      end
+    end
+
+    shared_examples "a Unix domain socket client" do |socket_path|
+      it "returns a client that sends to the #{socket_path} socket" do
+        expect(Datadog::Statsd).to receive(:new)
+          .with(nil, nil, socket_path: socket_path, **single_thread_options)
+          .and_return(statsd)
+
+        is_expected.to be statsd
+      end
+    end
+
+    context "without DogStatsD environment variables" do
+      it_behaves_like "a UDP client", "127.0.0.1", 8125
+    end
+
+    context "with DD_AGENT_HOST and DD_METRIC_AGENT_PORT" do
+      let(:agent_host) { "dogstatsd.example" }
+      let(:metric_agent_port) { "18125" }
+
+      it_behaves_like "a UDP client", "dogstatsd.example", 18125
+    end
+
+    context "when DD_DOGSTATSD_URL is a unix:// URL" do
+      let(:dogstatsd_url) { "unix:///var/run/datadog/dsd.socket" }
+
+      it_behaves_like "a Unix domain socket client", "/var/run/datadog/dsd.socket"
+
+      context "and DD_DOGSTATSD_SOCKET and DD_DOGSTATSD_PORT are also set" do
+        let(:dogstatsd_socket) { "/var/run/other/dsd.socket" }
+        let(:dogstatsd_port) { "9125" }
+
+        it_behaves_like "a Unix domain socket client", "/var/run/datadog/dsd.socket"
+      end
+
+      context "and DD_AGENT_HOST is also set" do
+        let(:agent_host) { "agent-host" }
+
+        it_behaves_like "a UDP client", "agent-host", 8125
+      end
+
+      context "and DD_METRIC_AGENT_PORT is also set" do
+        let(:metric_agent_port) { "9125" }
+
+        it_behaves_like "a UDP client", "127.0.0.1", 9125
+      end
+    end
+
+    context "when DD_DOGSTATSD_URL is a udp:// URL with a port" do
+      let(:dogstatsd_url) { "udp://dogstatsd-host:9125" }
+
+      it_behaves_like "a UDP client", "dogstatsd-host", 9125
+    end
+
+    context "when DD_DOGSTATSD_URL is a udp:// URL with port 65535" do
+      let(:dogstatsd_url) { "udp://dogstatsd-host:65535" }
+
+      it_behaves_like "a UDP client", "dogstatsd-host", 65_535
+    end
+
+    context "when DD_DOGSTATSD_URL is a udp:// URL without a port" do
+      let(:dogstatsd_url) { "udp://dogstatsd-host" }
+
+      it_behaves_like "a UDP client", "dogstatsd-host", 8125
+    end
+
+    {
+      "a URL with an unsupported scheme" => "http://dogstatsd-host:8125",
+      "a unix:// URL without a path" => "unix://",
+      "a udp:// URL without a host" => "udp://",
+      "a udp:// URL with a non-numeric port" => "udp://dogstatsd-host:port",
+      "a URL with an unsupported scheme and credentials" => "http://user:secret@dogstatsd-host:8125",
+      "a udp:// URL with port 0" => "udp://dogstatsd-host:0",
+      "a udp:// URL with a port above 65535" => "udp://dogstatsd-host:70000",
+      "a udp:// URL with a path" => "udp://dogstatsd-host:8125/metrics",
+      "a udp:// URL with a query" => "udp://dogstatsd-host:8125?key=value",
+      "a udp:// URL with a fragment" => "udp://dogstatsd-host:8125#fragment",
+      "a udp:// URL with user information" => "udp://user:secret@dogstatsd-host:8125",
+      "a udp:// URL with empty user information" => "udp://@dogstatsd-host:8125",
+      "a udp:// URL with an empty port" => "udp://dogstatsd-host:",
+    }.each do |url_description, url|
+      context "when DD_DOGSTATSD_URL is #{url_description}" do
+        let(:dogstatsd_url) { url }
+
+        it "logs a warning that names DD_DOGSTATSD_URL and omits its value" do
+          expect(logger).to receive(:warn).with(
+            "Ignoring invalid DD_DOGSTATSD_URL: expected udp://HOST[:PORT] or unix://PATH.",
+          )
+
+          build_statsd
+        end
+
+        it_behaves_like "a UDP client", "127.0.0.1", 8125
+
+        context "and DD_DOGSTATSD_SOCKET is set" do
+          let(:dogstatsd_socket) { "/var/run/datadog/dsd.socket" }
+
+          it_behaves_like "a Unix domain socket client", "/var/run/datadog/dsd.socket"
+        end
+      end
+    end
+
+    context "when DD_DOGSTATSD_URL is empty" do
+      let(:dogstatsd_url) { "" }
+
+      it "logs no warning" do
+        expect(logger).to_not receive(:warn)
+
+        build_statsd
+      end
+
+      it_behaves_like "a UDP client", "127.0.0.1", 8125
+
+      context "and DD_DOGSTATSD_SOCKET is set" do
+        let(:dogstatsd_socket) { "/var/run/datadog/dsd.socket" }
+
+        it_behaves_like "a Unix domain socket client", "/var/run/datadog/dsd.socket"
+      end
+    end
+
+    context "when DD_DOGSTATSD_SOCKET is set" do
+      let(:dogstatsd_socket) { "/var/run/datadog/dsd.socket" }
+
+      it_behaves_like "a Unix domain socket client", "/var/run/datadog/dsd.socket"
+
+      context "and DD_AGENT_HOST is also set" do
+        let(:agent_host) { "agent-host" }
+
+        it_behaves_like "a UDP client", "agent-host", 8125
+      end
+    end
+
+    context "when DD_DOGSTATSD_SOCKET is empty" do
+      let(:dogstatsd_socket) { "" }
+
+      it_behaves_like "a UDP client", "127.0.0.1", 8125
+    end
+
+    context "when the client constructor raises" do
+      let(:error) { ArgumentError.new("Unknown cardinality: lowest") }
+
+      it "raises the exception to the caller" do
+        allow(Datadog::Statsd).to receive(:new).and_raise(error)
+
+        expect { build_statsd }.to raise_error(error)
+      end
+    end
+
+    context "with an incompatible dogstatsd-ruby version" do
+      before do
+        allow(Datadog::Core::Metrics::Dogstatsd).to receive(:installed_version).and_return(Gem::Version.new("5.1.0"))
+      end
+
+      it "builds no client" do
+        expect(Datadog::Statsd).to_not receive(:new)
+
+        is_expected.to be nil
+      end
+    end
+
+    context "without dogstatsd-ruby" do
+      before do
+        allow(Datadog::Core::Metrics::Dogstatsd).to receive(:installed_version).and_return(nil)
+      end
+
+      it "builds no client" do
+        expect(Datadog::Statsd).to_not receive(:new)
+
+        is_expected.to be nil
       end
     end
   end
@@ -1608,6 +1947,18 @@ RSpec.describe Datadog::Core::Configuration::Components do
     before do
       skip "Fork not supported" unless Process.respond_to?(:fork)
       skip "Process.spawn not supported" unless Process.respond_to?(:spawn)
+    end
+
+    it "does not leak the first components via the AtForkMonkeyPatch" do
+      expect_in_fork do
+        first = Thread.new { WeakRef.new(described_class.new(settings)) }.value
+        # We've seen some flakiness with GC clearing things, so this is a tiny preemptive avoid-flakiness attempt
+        10.times do
+          GC.start
+          break unless first.weakref_alive?
+        end
+        expect(first).to_not be_weakref_alive
+      end
     end
 
     it "applies AtForkMonkeyPatch and SpawnMonkeyPatch when Components is initialized" do

@@ -172,9 +172,7 @@ class DIInstrumentBenchmark
     # so the instrumenter's logger.trace calls on the global-rate-limit
     # skip path resolve; stdlib Logger has no trace method.
     di_logger = Datadog::DI::Logger.new(settings, logger)
-    guardrails_telemetry = Datadog::DI::GuardrailsTelemetry.new(
-      settings: settings, logger: di_logger, telemetry: telemetry,
-    )
+    guardrails_telemetry = Datadog::DI::GuardrailsTelemetry.new(telemetry: telemetry)
     serializer = Datadog::DI::Serializer.new(settings, redactor, logger: di_logger, guardrails_telemetry: guardrails_telemetry)
     @instrumenter = BenchInstrumenter.new(settings, serializer, di_logger,
       code_tracker: Datadog::DI.code_tracker, telemetry: telemetry,
@@ -183,7 +181,8 @@ class DIInstrumentBenchmark
         settings: settings, serializer: serializer, logger: di_logger,
         guardrails_telemetry: guardrails_telemetry, telemetry: telemetry,
       ),
-      correlation_sampler: Datadog::DI::CorrelationSampler.new)
+      correlation_sampler: Datadog::DI::CorrelationSampler.new,
+      metric_emitter: nil)
   end
 
   # Run one Benchmark.ips measurement for the given report label. The target

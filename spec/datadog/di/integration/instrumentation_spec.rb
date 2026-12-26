@@ -1,5 +1,6 @@
 require "datadog/di/spec_helper"
 require "datadog/di"
+require "timeout"
 
 # Note: this file contains integration tests for instrumentation.
 # This level of testing requires using ProbeManager in addition to Instrumenter.
@@ -52,6 +53,10 @@ class InstrumentationSpecTestClass
 
   def collection_method(items)
     items
+  end
+
+  def called_while_sending
+    nil
   end
 end
 
@@ -118,7 +123,7 @@ RSpec.describe "Instrumentation integration" do
     # Call start! so probe installation actually proceeds — the
     # definition trace point is disabled until start!, and the probe
     # notifier worker isn't running until start!.
-    Datadog::DI::Component.build(settings, agent_settings, logger, telemetry: telemetry).tap do |component|
+    Datadog::DI::Component.build(settings, agent_settings, logger, telemetry: telemetry, statsd: nil).tap do |component|
       if component.nil?
         raise "Component failed to create - unsuitable environment? Check log entries"
       end
@@ -216,23 +221,16 @@ RSpec.describe "Instrumentation integration" do
               capture_snapshot: false)
           end
 
-          it "installs probe which then is invoked and creates expected snapshot" do
+          def run_delayed_installation_test(expected_location_type:, &define_target_class)
             expect(diagnostics_transport).to receive(:send_diagnostics)
             # add_snapshot expectation replaces assertion on send_input
             expect(probe_manager.add_probe(probe)).to be false
 
-            # Probe should be pending
             expect(probe_manager.probe_repository.pending_probes).to eq(probe.id => probe)
             expect(probe_manager.probe_repository.installed_probes).to be_empty
 
-            class InstrumentationDelayedTestClass # rubocop:disable Lint/ConstantDefinitionInBlock
-              def test_method
-                43
-              end
-            end
+            target_class = define_target_class.call
 
-            # Probe should now be installed, verify it was moved in the
-            # accounting collections correctly.
             expect(probe_manager.probe_repository.pending_probes).to be_empty
             expect(probe_manager.probe_repository.installed_probes).to eq(probe.id => probe)
 
@@ -241,7 +239,7 @@ RSpec.describe "Instrumentation integration" do
               payload = payload_
             end
 
-            expect(InstrumentationDelayedTestClass.new.test_method).to eq(43)
+            expect(target_class.new.test_method).to eq(43)
             component.probe_notifier_worker.flush
 
             snapshot = payload.fetch(:debugger).fetch(:snapshot)
@@ -250,12 +248,76 @@ RSpec.describe "Instrumentation integration" do
               timestamp: Integer,
               evaluationErrors: [],
               probe: {id: "1234", version: 0, location: {
-                method: "test_method", type: "InstrumentationDelayedTestClass",
+                method: "test_method", type: expected_location_type,
               }},
               language: "ruby",
               stack: Array,
               captures: {},
             )
+          end
+
+          it "installs probe which then is invoked and creates expected snapshot" do
+            run_delayed_installation_test(expected_location_type: "InstrumentationDelayedTestClass") do
+              class InstrumentationDelayedTestClass # rubocop:disable Lint/ConstantDefinitionInBlock
+                def test_method
+                  43
+                end
+              end
+              InstrumentationDelayedTestClass
+            end
+          end
+
+          context "when the probe type name has a root namespace prefix" do
+            let(:probe) do
+              Datadog::DI::Probe.new(id: "1234", type: :log,
+                type_name: type_name, method_name: "test_method",
+                capture_snapshot: false)
+            end
+
+            context "when the type name starts with ::" do
+              let(:type_name) { "::InstrumentationDelayedRootPrefixTestClass" }
+
+              it "installs probe which then is invoked and creates snapshot with the type name as written" do
+                run_delayed_installation_test(expected_location_type: "::InstrumentationDelayedRootPrefixTestClass") do
+                  class InstrumentationDelayedRootPrefixTestClass # rubocop:disable Lint/ConstantDefinitionInBlock
+                    def test_method
+                      43
+                    end
+                  end
+                  InstrumentationDelayedRootPrefixTestClass
+                end
+              end
+            end
+
+            context "when the type name starts with Object::" do
+              let(:type_name) { "Object::InstrumentationDelayedObjectPrefixTestClass" }
+
+              it "installs probe which then is invoked and creates snapshot with the type name as written" do
+                run_delayed_installation_test(expected_location_type: "Object::InstrumentationDelayedObjectPrefixTestClass") do
+                  class InstrumentationDelayedObjectPrefixTestClass # rubocop:disable Lint/ConstantDefinitionInBlock
+                    def test_method
+                      43
+                    end
+                  end
+                  InstrumentationDelayedObjectPrefixTestClass
+                end
+              end
+            end
+
+            context "when the type name starts with ::Object::" do
+              let(:type_name) { "::Object::InstrumentationDelayedRootObjectPrefixTestClass" }
+
+              it "installs probe which then is invoked and creates snapshot with the type name as written" do
+                run_delayed_installation_test(expected_location_type: "::Object::InstrumentationDelayedRootObjectPrefixTestClass") do
+                  class InstrumentationDelayedRootObjectPrefixTestClass # rubocop:disable Lint/ConstantDefinitionInBlock
+                    def test_method
+                      43
+                    end
+                  end
+                  InstrumentationDelayedRootObjectPrefixTestClass
+                end
+              end
+            end
           end
 
           context "when the class is a derived class" do
@@ -266,39 +328,17 @@ RSpec.describe "Instrumentation integration" do
             end
 
             it "invokes probe and creates expected snapshot" do
-              expect(diagnostics_transport).to receive(:send_diagnostics)
-              # add_snapshot expectation replaces assertion on send_input
-              expect(probe_manager.add_probe(probe)).to be false
-
-              class InstrumentationDelayedBaseClass # rubocop:disable Lint/ConstantDefinitionInBlock
-              end
-
-              class InstrumentationDelayedDerivedTestClass < InstrumentationDelayedBaseClass # rubocop:disable Lint/ConstantDefinitionInBlock
-                def test_method
-                  43
+              run_delayed_installation_test(expected_location_type: "InstrumentationDelayedDerivedTestClass") do
+                class InstrumentationDelayedBaseClass # rubocop:disable Lint/ConstantDefinitionInBlock
                 end
+
+                class InstrumentationDelayedDerivedTestClass < InstrumentationDelayedBaseClass # rubocop:disable Lint/ConstantDefinitionInBlock
+                  def test_method
+                    43
+                  end
+                end
+                InstrumentationDelayedDerivedTestClass
               end
-
-              payload = nil
-              expect(component.probe_notifier_worker).to receive(:add_snapshot) do |payload_|
-                payload = payload_
-              end
-
-              expect(InstrumentationDelayedDerivedTestClass.new.test_method).to eq(43)
-              component.probe_notifier_worker.flush
-
-              snapshot = payload.fetch(:debugger).fetch(:snapshot)
-              expect(snapshot).to match(
-                id: String,
-                timestamp: Integer,
-                evaluationErrors: [],
-                probe: {id: "1234", version: 0, location: {
-                  method: "test_method", type: "InstrumentationDelayedDerivedTestClass",
-                }},
-                language: "ruby",
-                stack: Array,
-                captures: {},
-              )
             end
           end
         end
@@ -391,6 +431,45 @@ RSpec.describe "Instrumentation integration" do
               captures: {},
             )
           end
+        end
+      end
+
+      context "with another log probe on a method that the snapshot send calls" do
+        let(:probe) do
+          Datadog::DI::Probe.new(id: "1234", type: :log,
+            type_name: "InstrumentationSpecTestClass", method_name: "test_method",
+            capture_snapshot: false)
+        end
+
+        let(:send_callee_probe) do
+          Datadog::DI::Probe.new(id: "send-callee", type: :log,
+            type_name: "InstrumentationSpecTestClass", method_name: "called_while_sending",
+            capture_snapshot: false)
+        end
+
+        let(:sent_events) { [] }
+
+        before do
+          # The transport double calls the probed method while it sends the
+          # first batch, in place of the Ruby methods that the real input
+          # transport calls during a send.
+          allow(input_transport).to receive(:send_input) do |batch, *_args|
+            first_batch = sent_events.empty?
+            sent_events.concat(batch)
+            InstrumentationSpecTestClass.new.called_while_sending if first_batch
+          end
+
+          probe_manager.add_probe(send_callee_probe)
+          probe_manager.add_probe(probe)
+        end
+
+        it "sends the snapshot of the application call only" do
+          expect(InstrumentationSpecTestClass.new.test_method).to eq(42)
+
+          Timeout.timeout(5) { component.probe_notifier_worker.flush }
+
+          probe_ids = sent_events.map { |event| event.payload.dig(:debugger, :snapshot, :probe, :id) }
+          expect(probe_ids).to eq(["1234"])
         end
       end
 

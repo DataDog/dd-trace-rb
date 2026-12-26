@@ -145,7 +145,13 @@ end
 
 have_func "malloc_stats"
 
+$defs << "-DROOT_FIBER_REQUIRES_SWITCH" if RUBY_VERSION >= "4.1"
+
 $defs << "-DHAVE_ZJIT_FRAME" if RUBY_VERSION >= "4.1"
+
+# TODO: Once CI is updated from preview2 to 4.1 stable, uncomment this and remove the
+# ISeq helper check in create_makefile_with_core. Preview2 lacks these helpers.
+# $defs << "-DNO_ISEQ_HELPERS" if RUBY_VERSION < "4.1"
 
 # On older Rubies, there was no primitive mutex and condition variable implemented in `thread_sync.rb` (internal)
 $defs << "-DNO_PRIMITIVE_MUTEX_AND_CONDITION_VARIABLE" if RUBY_VERSION < "4"
@@ -280,7 +286,7 @@ Datadog::RubyCoreSource.define_singleton_method(:with_cppflags) do |newflags, &b
   super("#{Shellwords.escape(newflags)} #{$CPPFLAGS}", &block)
 end
 
-Datadog::RubyCoreSource
+result = Datadog::RubyCoreSource
   .create_makefile_with_core(
     proc do
       headers_available =
@@ -290,17 +296,26 @@ Datadog::RubyCoreSource
         (RUBY_VERSION < "3" || have_header("ractor_core.h") && have_header("internal/class.h", "vm_core.h"))
 
       if headers_available
-        # Warn on unused parameters to functions. Use `DDTRACE_UNUSED` to mark things as known-to-not-be-used.
-        # This is added as late as possible because in some Rubies we support (e.g. 3.3), adding this flag before
-        # checking if internal VM headers are available causes those checks to fail because of this warning (and not
-        # because the headers are not available.)
-        append_cflags "-Wunused-parameter"
+        # TODO: Remove this check once CI is updated from preview2 to 4.1 stable.
+        # See the NO_ISEQ_HELPERS definition above.
+        $CFLAGS += " -DNO_ISEQ_HELPERS" unless have_func("iseq_body_iseq_size", "vm_core.h")
+
+        # Enable these warnings last so -Werror doesn't make the header checks fail on warnings
+        # in Ruby's private headers.
+        append_cflags "-Wunused-parameter" # Use `DDTRACE_UNUSED` to mark things as known-to-not-be-used.
+        append_cflags "-Wshadow"
       end
 
       headers_available
     end,
     EXTENSION_NAME,
   )
+
+if result == :no_matching_headers
+  skip_building_extension!(Datadog::Profiling::NativeExtensionHelpers::Supported::NO_MATCHING_HEADERS)
+elsif result != true
+  skip_building_extension!(Datadog::Profiling::NativeExtensionHelpers::Supported::FAILED_TO_CREATE_MAKEFILE)
+end
 
 # rubocop:enable Style/GlobalVars
 # rubocop:enable Style/StderrPuts
