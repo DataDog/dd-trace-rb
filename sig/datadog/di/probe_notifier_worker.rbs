@@ -75,8 +75,6 @@ module Datadog
 
       private
 
-      def with_reentrancy_guard: [T] () { () -> T } -> T
-
       def wake_for_send: () -> void
 
       def last_sent: () -> Numeric

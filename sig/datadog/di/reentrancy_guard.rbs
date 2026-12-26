@@ -1,0 +1,5 @@
+module Datadog
+  module DI
+    def self.with_reentrancy_guard: [T] () { () -> T } -> T
+  end
+end
