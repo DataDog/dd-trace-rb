@@ -294,6 +294,17 @@ RSpec.describe Datadog::Tracing::Contrib::Extensions do
                 expect(settings.instrumented_integrations).to_not include(integration_name)
                 expect(integration.default_configuration.enabled).to be false
               end
+
+              it "does not configure or instrument it when enabled: true is scoped to a describes matcher" do
+                expect(integration).to_not receive(:configure)
+
+                settings.send(:instrument, integration_name, describes: /api\.example/, enabled: true)
+
+                expect(settings.instrumented_integrations).to_not include(integration_name)
+                expect(settings.integrations_pending_activation).to_not include(integration)
+                expect(integration.configurations.keys).to eq([:default])
+                expect(integration.default_configuration.enabled).to be false
+              end
             end
 
             context "after it was instrumented" do
