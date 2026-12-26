@@ -178,8 +178,9 @@ module Datadog
             def instrument(integration_name, options = {}, &block)
               integration = fetch_integration(integration_name)
 
-              if integration && (integration.default_configuration.enabled || options[:enabled])
-                configuration_name = options[:describes] || :default
+              configuration_name = options[:describes] || :default
+
+              if integration && (integration.default_configuration.enabled || (configuration_name == :default && options[:enabled]))
                 filtered_options = options.reject { |k, _v| k == :describes }
                 integration.configure(configuration_name, filtered_options, &block)
                 INSTRUMENTED_INTEGRATIONS_LOCK.synchronize do
