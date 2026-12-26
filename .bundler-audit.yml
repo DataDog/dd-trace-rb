@@ -177,3 +177,13 @@ ignore_gem_versions:
   - gem: dalli
     version: 5.1.1
     reason: "dalli_latest lockfiles on Ruby 3.3+ predate the fixes (5.1.3+); refresh the locks to pick up 5.1.4, then remove. Note GHSA-m252-9cgf-vx2w affects 5.1.1"
+
+  - gem: simplecov
+    version: 0.22.0
+    reason: "Pinned by the simplecov ~> 0.22.0 constraint in the base Gemfiles
+      (GHSA-v34c-wjr3-v6v9, low severity with no CVSS score: a crafted
+      .resultset.json can embed files outside SimpleCov.root in a generated
+      report). The first fix, simplecov 1.3.3, requires Ruby >= 3.3 (blocks
+      the Ruby 3.1/3.2 locks) and removes SimpleCov::Combine::FilesCombiner,
+      which spec/support/simplecov_fix.rb patches; remove once every audited
+      lock resolves simplecov >= 1.3.3"
