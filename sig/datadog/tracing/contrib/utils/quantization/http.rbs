@@ -21,6 +21,10 @@ module Datadog
 
             def self.url!: (untyped url, ?Hash[untyped, untyped] options) -> untyped
 
+            def self.opaque_url: (URI::Generic uri, Hash[untyped, untyped] options) -> String
+
+            def self.query_component: (String raw_query, untyped options) -> String?
+
             def self.query: (untyped query, ?Hash[untyped, untyped] options) -> untyped
 
             def self.query!: (untyped query, ?Hash[untyped, untyped] options) -> ("" | untyped)

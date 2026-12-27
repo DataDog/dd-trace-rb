@@ -267,6 +267,18 @@ RSpec.describe Datadog::Tracing::Contrib::Rack::HeaderTagging do
           }.to("/?")
         end
       end
+
+      context "when the URL is an opaque URI with a query" do
+        let(:headers) do
+          {"Location" => "myapp:callback?token=abc123"}
+        end
+
+        it "quantizes the URL query string" do
+          expect { tag_response_headers }.to change {
+            span_op.get_tag("http.response.headers.location")
+          }.to("myapp:callback?token")
+        end
+      end
     end
 
     context "when a URL-bearing response header is tagged via global header tags" do

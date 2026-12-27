@@ -195,6 +195,50 @@ RSpec.describe Datadog::Tracing::Contrib::Utils::Quantization::HTTP do
         end
       end
     end
+
+    context "given an opaque URI with a query" do
+      let(:url) { "myapp:callback?category_id=1&sort_by=asc#featured" }
+
+      context "default behavior" do
+        it { is_expected.to eq("myapp:callback?category_id&sort_by") }
+      end
+
+      context "with query: exclude: :all" do
+        let(:options) { {query: {exclude: :all}} }
+
+        it { is_expected.to eq("myapp:callback") }
+      end
+
+      context "with fragment: :show" do
+        let(:options) { {fragment: :show} }
+
+        it { is_expected.to eq("myapp:callback?category_id&sort_by#featured") }
+      end
+
+      context "with base: :exclude" do
+        let(:options) { {base: :exclude} }
+
+        it { is_expected.to eq("callback?category_id&sort_by") }
+      end
+
+      context "with the mailto scheme" do
+        let(:url) { "mailto:user@example.com?subject=secret" }
+
+        it { is_expected.to eq("mailto:user@example.com?subject") }
+
+        context "and query: exclude: :all" do
+          let(:options) { {query: {exclude: :all}} }
+
+          it { is_expected.to eq("mailto:user@example.com") }
+        end
+      end
+    end
+
+    context "given an opaque URI without a query" do
+      let(:url) { "urn:isbn:0451450523#featured" }
+
+      it { is_expected.to eq("urn:isbn:0451450523") }
+    end
   end
 
   describe "#base_url" do
