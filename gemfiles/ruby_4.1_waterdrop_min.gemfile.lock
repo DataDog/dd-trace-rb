@@ -47,33 +47,27 @@ GEM
     json-schema (6.2.0)
       addressable (~> 2.8)
       bigdecimal (>= 3.1, < 5)
-    karafka-core (2.6.4)
+    karafka-core (2.6.10)
       karafka-rdkafka (>= 0.20.0)
       logger (>= 1.6.0)
-    karafka-rdkafka (0.30.0)
+    karafka-rdkafka (0.32.4)
       ffi (~> 1.17.1)
       json (> 2.0)
       logger
       mini_portile2 (~> 2.6)
       rake (> 12)
-    karafka-rdkafka (0.30.0-aarch64-linux-gnu)
+    karafka-rdkafka (0.32.4-aarch64-linux-gnu)
       ffi (~> 1.17.1)
       json (> 2.0)
       logger
-      mini_portile2 (~> 2.6)
-      rake (> 12)
-    karafka-rdkafka (0.30.0-arm64-darwin)
+    karafka-rdkafka (0.32.4-arm64-darwin)
       ffi (~> 1.17.1)
       json (> 2.0)
       logger
-      mini_portile2 (~> 2.6)
-      rake (> 12)
-    karafka-rdkafka (0.30.0-x86_64-linux-gnu)
+    karafka-rdkafka (0.32.4-x86_64-linux-gnu)
       ffi (~> 1.17.1)
       json (> 2.0)
       logger
-      mini_portile2 (~> 2.6)
-      rake (> 12)
     libdatadog (54.0.0.0.0)
     libdatadog (54.0.0.0.0-aarch64-linux)
     libdatadog (54.0.0.0.0-arm64-darwin)
@@ -92,7 +86,7 @@ GEM
     memory_profiler (0.9.14)
     method_source (1.1.0)
     mini_portile2 (2.8.9)
-    msgpack (1.8.7)
+    msgpack (1.8.8)
     mutex_m (0.3.0)
     os (1.1.4)
     ostruct (0.6.3)
@@ -219,11 +213,11 @@ CHECKSUMS
   io-console (0.9.4) sha256=a403304f32928ee85e56d457b4612ca43f2703b561a3258844992bd24085fbb1
   json (2.21.2) sha256=1f1d3b7cf2b3ba1a69beca0bb6db13d5438b80bff3cd54cdaaa620b9b07c1c6a
   json-schema (6.2.0) sha256=e8bff46ed845a22c1ab2bd0d7eccf831c01fe23bb3920caa4c74db4306813666
-  karafka-core (2.6.4) sha256=e08166ca7ef12fadf0500f2a3aba63b5ba918a98533c3feaac9f43c90f159363
-  karafka-rdkafka (0.30.0) sha256=e491744d47eddf1b04953b10961ad7f8ddbbc3a760ae23f53a103cf887a84377
-  karafka-rdkafka (0.30.0-aarch64-linux-gnu) sha256=fd5b29c76897df538e9f081fe7298629bdca5bc8ce8f9598ec541bf41e6844ea
-  karafka-rdkafka (0.30.0-arm64-darwin) sha256=c292798ac07de4aa4f37e62bc73a6288453ea6b708f94fd1fb395db1f2d8ef99
-  karafka-rdkafka (0.30.0-x86_64-linux-gnu) sha256=0c122df13168196ac5a1eecb034d40c18e3bc4094e43c31e1ed71ccf094f0a4f
+  karafka-core (2.6.10) sha256=77489f5c7a7d19d30850dfe05d43495b91891ea6d2df30a6639b40fb83a9e724
+  karafka-rdkafka (0.32.4) sha256=84d17c69bdf91cf2a6f6b113273e43fed91eff06a99fbf17d0f0d29efc798220
+  karafka-rdkafka (0.32.4-aarch64-linux-gnu) sha256=7bebb4f01fdf0c3ecef50d6192b97587da092755bc137fa7b516aa795ac3ae91
+  karafka-rdkafka (0.32.4-arm64-darwin) sha256=57fb0f17022da093a14407b48f0453a14d462ef08e13609ea6f0c5b594c250f2
+  karafka-rdkafka (0.32.4-x86_64-linux-gnu) sha256=1b31b42d56e2f29a364f77ac73529717cd83d7bb32d4fc9541543fd52d1591ee
   libdatadog (54.0.0.0.0) sha256=1a79aafc6a76e0e849034598d9ab4625c9381656e6c213b5a302eea72daa6a75
   libdatadog (54.0.0.0.0-aarch64-linux) sha256=9742a587e1107f47acb93c1791df032f87f60870d2a7f6d501e4810b94edadc6
   libdatadog (54.0.0.0.0-arm64-darwin) sha256=cf42234c40bd4f58c8c199f71258085403f69b65893f69d570955eb25edfca38
@@ -237,7 +231,7 @@ CHECKSUMS
   memory_profiler (0.9.14) sha256=de558cf6525d8d56d2c0ea465b1664517fbe45560f892dc7a898d3b8c2863b12
   method_source (1.1.0) sha256=181301c9c45b731b4769bc81e8860e72f9161ad7d66dd99103c9ab84f560f5c5
   mini_portile2 (2.8.9) sha256=0cd7c7f824e010c072e33f68bc02d85a00aeb6fce05bb4819c03dfd3c140c289
-  msgpack (1.8.7) sha256=dfefec761b5f9047e6e8d95d2c7f8af4b3725d984a01942adc533aa819a2df33
+  msgpack (1.8.8) sha256=c7eab4ba08d2b272bf1d8bf1c2f9342b90d8e7a230efd2bf66389052f123320e
   mutex_m (0.3.0) sha256=cfcb04ac16b69c4813777022fdceda24e9f798e48092a2b817eb4c0a782b0751
   os (1.1.4) sha256=57816d6a334e7bd6aed048f4b0308226c5fb027433b67d90a9ab435f35108d3f
   ostruct (0.6.3) sha256=95a2ed4a4bd1d190784e666b47b2d3f078e4a9efda2fccf18f84ddc6538ed912
