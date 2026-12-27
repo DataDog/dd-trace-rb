@@ -255,6 +255,18 @@ RSpec.describe Datadog::Tracing::Contrib::Rack::HeaderTagging do
           span_op.get_tag("http.response.headers.location")
         }.to("http://example.com/callback?token")
       end
+
+      context "when the URL contains an invalid UTF-8 byte sequence" do
+        let(:headers) do
+          {"Location" => "http://example.com/callback?token=\xFF"}
+        end
+
+        it "tags the quantization placeholder" do
+          expect { tag_response_headers }.to change {
+            span_op.get_tag("http.response.headers.location")
+          }.to("/?")
+        end
+      end
     end
 
     context "when a URL-bearing response header is tagged via global header tags" do

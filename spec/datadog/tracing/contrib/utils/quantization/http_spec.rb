@@ -150,6 +150,18 @@ RSpec.describe Datadog::Tracing::Contrib::Utils::Quantization::HTTP do
         end
       end
 
+      context "with an invalid UTF-8 byte sequence" do
+        let(:url) { "http://example.com/path?category_id=\xFF" }
+
+        it { is_expected.to eq(format("/%s", described_class::PLACEHOLDER)) }
+      end
+
+      context "with an ASCII-incompatible encoding" do
+        let(:url) { "http://example.com/path?category_id=1".encode(Encoding::UTF_16LE) }
+
+        it { is_expected.to eq(format("/%s", described_class::PLACEHOLDER)) }
+      end
+
       context "with internal obfuscation and the default replacement" do
         let(:url) { "http://example.com/path?password=hunter2" }
         let(:options) { {query: {obfuscate: :internal}} }
@@ -219,6 +231,18 @@ RSpec.describe Datadog::Tracing::Contrib::Utils::Quantization::HTTP do
 
       context "that is entirely invalid" do
         let(:url) { "\x00" }
+
+        it { is_expected.to eq("") }
+      end
+
+      context "with an invalid UTF-8 byte sequence" do
+        let(:url) { "http://example.com/path?category_id=\xFF" }
+
+        it { is_expected.to eq("") }
+      end
+
+      context "with an ASCII-incompatible encoding" do
+        let(:url) { "http://example.com/path?category_id=1".encode(Encoding::UTF_16LE) }
 
         it { is_expected.to eq("") }
       end

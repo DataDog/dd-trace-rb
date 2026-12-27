@@ -117,6 +117,10 @@ module Datadog
             end
 
             def self.base_url(url, options = {})
+              # The regexp match raises on invalid byte sequences and on
+              # ASCII-incompatible encodings.
+              return "" unless url.valid_encoding? && url.encoding.ascii_compatible?
+
               if (m = RFC3986_URL_BASE.match(url))
                 m[1]
               else
