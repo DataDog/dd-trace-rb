@@ -244,10 +244,10 @@ RSpec.describe Datadog::Core::Crashtracking::Component do
         )
 
         # Verify stack trace is present and complete
-        stack_frames = crash_report[:error][:stack][:frames]
+        stack_frames = crash_report.dig(:error, :stack, :frames)
         expect(stack_frames).to be_an(Array)
         expect(stack_frames.length).to be > 0
-        expect(crash_report[:error][:stack][:incomplete]).to be false
+        expect(crash_report.dig(:error, :stack, :incomplete)).to be false
 
         # Verify that the stack frames match the exception backtrace
         exception_backtrace = exception.backtrace_locations

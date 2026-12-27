@@ -2962,7 +2962,7 @@ RSpec.describe Datadog::DI::Instrumenter do
 
           expect(snapshot_payloads.length).to eq 1
           snapshot = snapshot_payloads.first[:debugger][:snapshot]
-          expect(snapshot[:captures][:return][:captureExpressions]).to eq({})
+          expect(snapshot.dig(:captures, :return, :captureExpressions)).to eq({})
           evaluation_errors = snapshot[:evaluationErrors]
           expect(evaluation_errors.length).to eq 1
           expect(evaluation_errors.first[:expr]).to eq("filtered")
@@ -3139,7 +3139,7 @@ RSpec.describe Datadog::DI::Instrumenter do
       end
 
       entry_args = snapshot_payloads.map do |payload|
-        payload[:debugger][:snapshot][:captures][:entry][:arguments]
+        payload.dig(:debugger, :snapshot, :captures, :entry, :arguments)
       end
       expect(entry_args.map { |args| args[:arg2] }).to contain_exactly(
         {type: "String", value: "outer"},
@@ -3927,7 +3927,7 @@ RSpec.describe Datadog::DI::Instrumenter do
 
         expect(observed_calls.length).to eq 1
         inner = observed_calls.first.serialized_entry_args[:arg1]
-        expect(inner[:elements][0][:entries][0][1][:notCapturedReason]).to eq "depth"
+        expect(inner.dig(:elements, 0, :entries, 0, 1, :notCapturedReason)).to eq "depth"
       end
     end
 

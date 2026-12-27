@@ -350,7 +350,7 @@ RSpec.describe Datadog::DI::ProbeNotificationBuilder do
         expect_lazy_log(logger, :debug, /di: probe 123: template evaluation timed out: Datadog::DI::Error::EvaluationTimeout/)
 
         expect(payload[:message]).to eq("[evaluation error]")
-        evaluation_errors = payload[:debugger][:snapshot][:evaluationErrors]
+        evaluation_errors = payload.dig(:debugger, :snapshot, :evaluationErrors)
         expect(evaluation_errors.length).to eq(1)
         expect(evaluation_errors.first[:message]).to match(/EvaluationTimeout/)
       end
@@ -488,7 +488,7 @@ RSpec.describe Datadog::DI::ProbeNotificationBuilder do
         end
 
         it "reports notCapturedReason timeout for the captured local" do
-          captured = payload[:debugger][:snapshot][:captures][:lines][1]
+          captured = payload.dig(:debugger, :snapshot, :captures, :lines, 1)
           expect(captured[:locals][:foo]).to eq(
             type: "Integer", notCapturedReason: "timeout",
           )
@@ -533,7 +533,7 @@ RSpec.describe Datadog::DI::ProbeNotificationBuilder do
       end
 
       it "reports notCapturedReason timeout for the return value and self" do
-        return_arguments = payload[:debugger][:snapshot][:captures][:return][:arguments]
+        return_arguments = payload.dig(:debugger, :snapshot, :captures, :return, :arguments)
         expect(return_arguments[:@return]).to eq(
           type: "Integer", notCapturedReason: "timeout",
         )
@@ -993,15 +993,15 @@ RSpec.describe Datadog::DI::ProbeNotificationBuilder do
 
       it "emits captureExpressions under the line block" do
         payload = builder.build_snapshot(context)
-        lines = payload[:debugger][:snapshot][:captures][:lines]
+        lines = payload.dig(:debugger, :snapshot, :captures, :lines)
         expect(lines.keys).to eq([1])
         expect(lines[1][:captureExpressions].keys).to eq(["x"])
-        expect(lines[1][:captureExpressions]["x"]).to include(type: "Integer", value: "42")
+        expect(lines.dig(1, :captureExpressions, "x")).to include(type: "Integer", value: "42")
       end
 
       it "does not emit locals or arguments blocks alongside captureExpressions" do
         payload = builder.build_snapshot(context)
-        lines = payload[:debugger][:snapshot][:captures][:lines]
+        lines = payload.dig(:debugger, :snapshot, :captures, :lines)
         expect(lines[1]).not_to have_key(:locals)
         expect(lines[1]).not_to have_key(:arguments)
       end
@@ -1015,10 +1015,10 @@ RSpec.describe Datadog::DI::ProbeNotificationBuilder do
 
       it "emits captureExpressions in the return block and omits the entry block" do
         payload = builder.build_snapshot(context)
-        captures = payload[:debugger][:snapshot][:captures]
+        captures = payload.dig(:debugger, :snapshot, :captures)
         expect(captures).not_to have_key(:entry)
         expect(captures[:return][:captureExpressions].keys).to eq(["x"])
-        expect(captures[:return][:captureExpressions]["x"]).to include(type: "Integer", value: "42")
+        expect(captures.dig(:return, :captureExpressions, "x")).to include(type: "Integer", value: "42")
       end
     end
 
@@ -1046,7 +1046,7 @@ RSpec.describe Datadog::DI::ProbeNotificationBuilder do
 
       it "emits throwable in the return block alongside captureExpressions" do
         payload = builder.build_snapshot(context)
-        return_block = payload[:debugger][:snapshot][:captures][:return]
+        return_block = payload.dig(:debugger, :snapshot, :captures, :return)
         expect(return_block[:captureExpressions].keys).to eq(["x"])
         expect(return_block[:throwable][:type]).to eq("RuntimeError")
       end
@@ -1072,7 +1072,7 @@ RSpec.describe Datadog::DI::ProbeNotificationBuilder do
 
       it "emits the snapshot blocks and omits captureExpressions" do
         payload = builder.build_snapshot(context)
-        captures = payload[:debugger][:snapshot][:captures]
+        captures = payload.dig(:debugger, :snapshot, :captures)
         expect(captures[:return][:arguments]).to be_a(Hash)
         expect(captures[:entry]).not_to have_key(:captureExpressions)
         expect(captures[:return]).not_to have_key(:captureExpressions)
@@ -1099,7 +1099,7 @@ RSpec.describe Datadog::DI::ProbeNotificationBuilder do
 
       it "emits captureExpressions under the entry block and omits the return block" do
         payload = builder.build_snapshot(context)
-        captures = payload[:debugger][:snapshot][:captures]
+        captures = payload.dig(:debugger, :snapshot, :captures)
         expect(captures).to have_key(:entry)
         expect(captures).not_to have_key(:return)
         expect(captures[:entry][:captureExpressions]).to eq({"x" => {type: "Integer", value: "7"}})
@@ -1107,7 +1107,7 @@ RSpec.describe Datadog::DI::ProbeNotificationBuilder do
 
       it "consumes pre-computed entry-time block; does not re-evaluate against exit scope" do
         payload = builder.build_snapshot(context)
-        expect(payload[:debugger][:snapshot][:captures][:entry][:captureExpressions]["x"][:value]).to eq("7")
+        expect(payload.dig(:debugger, :snapshot, :captures, :entry, :captureExpressions, "x", :value)).to eq("7")
       end
 
       it "merges entry-time evaluation errors into the snapshot evaluationErrors array" do
@@ -1118,7 +1118,7 @@ RSpec.describe Datadog::DI::ProbeNotificationBuilder do
           entry_capture_evaluation_errors: [Datadog::DI::EvaluationFailure.new(expr: "x", message: "NameError: badvar")],
         )
         payload = builder.build_snapshot(context)
-        errors = payload[:debugger][:snapshot][:evaluationErrors]
+        errors = payload.dig(:debugger, :snapshot, :evaluationErrors)
         expect(errors).to include(expr: "x", message: "NameError: badvar")
       end
 
@@ -1128,7 +1128,7 @@ RSpec.describe Datadog::DI::ProbeNotificationBuilder do
           probe: probe, target_self: nil,
         )
         payload = builder.build_snapshot(context)
-        captures = payload[:debugger][:snapshot][:captures]
+        captures = payload.dig(:debugger, :snapshot, :captures)
         expect(captures[:entry][:captureExpressions]).to eq({})
         expect(captures).not_to have_key(:return)
       end
@@ -1148,7 +1148,7 @@ RSpec.describe Datadog::DI::ProbeNotificationBuilder do
       it "omits the failing key from captureExpressions and reports in top-level evaluationErrors" do
         payload = builder.build_snapshot(context)
         snapshot = payload[:debugger][:snapshot]
-        expect(snapshot[:captures][:lines][1][:captureExpressions]).to eq({})
+        expect(snapshot.dig(:captures, :lines, 1, :captureExpressions)).to eq({})
         expect(snapshot[:evaluationErrors].size).to eq(1)
         expect(snapshot[:evaluationErrors].first[:expr]).to eq("bad")
         expect(snapshot[:evaluationErrors].first[:message]).to include("ExpressionEvaluationError")
