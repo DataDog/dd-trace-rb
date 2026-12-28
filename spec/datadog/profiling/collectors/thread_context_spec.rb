@@ -2300,6 +2300,41 @@ RSpec.describe Datadog::Profiling::Collectors::ThreadContext do
   end
 
   describe "#per_thread_context" do
+    context "when threads are sampled right after being created" do
+      # A new thread may get sampled before its native thread starts running and records its ids. We can't control when
+      # that happens, so we try with many threads to make it likely.
+      let(:new_threads_and_contexts) do
+        thread_context_collector
+
+        Array.new(300) do
+          started = Queue.new
+          thread = Thread.new do
+            started << (Thread.current.native_thread_id if Thread.current.respond_to?(:native_thread_id))
+            sleep
+          end
+          sample
+          native_thread_id = started.pop
+          context = per_thread_context.fetch(thread)
+          thread.kill
+          thread.join
+
+          {native_thread_id: native_thread_id, context: context}
+        end
+      end
+
+      it "tracks their cpu time" do
+        expect(new_threads_and_contexts.map { |it| it.fetch(:context) }).to all(include(thread_cpu_time_id_valid?: true))
+      end
+
+      it "identifies them by their native thread id" do
+        skip "Behavior does not apply to current Ruby version" if RubyVersion.is?("< 3.1")
+
+        native_ids = new_threads_and_contexts.map { |it| it.fetch(:context).fetch(:thread_id).split.first }
+
+        expect(native_ids).to eq(new_threads_and_contexts.map { |it| it.fetch(:native_thread_id).to_s })
+      end
+    end
+
     context "after sampling" do
       before do
         @wall_time_before_sample_ns = Datadog::Core::Utils::Time.get_time(:nanosecond)
