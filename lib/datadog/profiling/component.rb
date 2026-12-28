@@ -125,6 +125,9 @@ module Datadog
         code_provenance_collector =
           (Profiling::Collectors::CodeProvenance.new if settings.profiling.advanced.code_provenance_enabled)
 
+        # Eagerly generate and cache this, so it can be shared with any child processes on fork
+        code_provenance_collector&.refresh&.generate_json
+
         Profiling::Exporter.new(
           worker: worker,
           info_collector: info_collector,

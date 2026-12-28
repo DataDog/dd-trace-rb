@@ -1,0 +1,6 @@
+{
+  "type": "Changed",
+  "product": "Profiling",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6868",
+  "message": "Reduce the overhead of collecting gem metadata for profiles."
+}

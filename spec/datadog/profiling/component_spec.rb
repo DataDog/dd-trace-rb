@@ -634,6 +634,16 @@ RSpec.describe Datadog::Profiling::Component do
         build_profiler_component
       end
 
+      it "eagerly refreshes and serializes code provenance during profiler initialization" do
+        collector = instance_double(Datadog::Profiling::Collectors::CodeProvenance)
+        allow(Datadog::Profiling::Collectors::CodeProvenance).to receive(:new).and_return(collector)
+
+        expect(collector).to receive(:refresh).and_return(collector)
+        expect(collector).to receive(:generate_json)
+
+        build_profiler_component
+      end
+
       context "when code provenance is disabled" do
         before { settings.profiling.advanced.code_provenance_enabled = false }
 
