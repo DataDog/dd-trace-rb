@@ -2307,18 +2307,14 @@ RSpec.describe Datadog::Profiling::Collectors::ThreadContext do
         thread_context_collector
 
         Array.new(300) do
-          started = Queue.new
           thread = Thread.new do
-            started << (Thread.current.native_thread_id if Thread.current.respond_to?(:native_thread_id))
-            sleep
+            {
+              native_thread_id: (Thread.current.native_thread_id if Thread.current.respond_to?(:native_thread_id)),
+              context: per_thread_context.fetch(Thread.current),
+            }
           end
           sample
-          native_thread_id = started.pop
-          context = per_thread_context.fetch(thread)
-          thread.kill
-          thread.join
-
-          {native_thread_id: native_thread_id, context: context}
+          thread.value
         end
       end
 
@@ -2345,23 +2341,15 @@ RSpec.describe Datadog::Profiling::Collectors::ThreadContext do
           cpu_time_at_sample = per_thread_context.fetch(Thread.current).fetch(:cpu_time_at_previous_sample_ns)
         end
 
-        started = Queue.new
         hook.enable
-        thread = Thread.new do
-          started << true
-          sleep
-        end
-        started.pop
-        hook.disable
+        context = Thread.new { per_thread_context.fetch(Thread.current) }.value
 
-        expect(per_thread_context.fetch(thread)).to include(
+        expect(context).to include(
           thread_cpu_time_id_valid?: true,
           cpu_time_at_previous_sample_ns: cpu_time_at_sample,
         )
       ensure
         hook&.disable
-        thread&.kill
-        thread&.join
       end
     end
 
