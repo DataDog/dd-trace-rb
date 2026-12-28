@@ -63,13 +63,17 @@ module Datadog
           # @param agent_settings [Datadog::Core::Configuration::AgentSettingsResolver::AgentSettings]
           #   Agent connection settings, including the request timeout.
           # @param logger [Logger]
-          def initialize(agent_settings:, logger:)
+          # @param v1_protocol [Boolean] build native V1 trace chunks and let the
+          #   exporter send them as V1 when the Agent advertises it, downgrading
+          #   them to v0.4 otherwise.
+          def initialize(agent_settings:, logger:, v1_protocol: false)
             unless Native.supported?
               raise "Native transport is not supported: #{UNSUPPORTED_REASON}"
             end
 
             @logger = logger
             @telemetry = nil
+            @v1_protocol = v1_protocol
 
             # Serializes native sends and is held across a fork. See the
             # fork-safety note below.
@@ -85,7 +89,13 @@ module Datadog
             language_version = Core::Environment::Ext::LANG_VERSION
             language_interpreter = Core::Environment::Ext::LANG_INTERPRETER
             hostname = begin
-              Core::Environment::Socket.hostname
+              # The Agent attributes a V1 payload's hostname to every trace,
+              # like `_dd.hostname`, which is only sent with report_hostname.
+              if v1_protocol
+                Core::Environment::Socket.resolved_hostname(Datadog.configuration)
+              else
+                Core::Environment::Socket.hostname
+              end
             rescue
               nil
             end
@@ -105,6 +115,7 @@ module Datadog
               service: service,
               version: version,
               client_computed_stats: !Datadog.configuration.apm.tracing.enabled,
+              v1_protocol: v1_protocol,
             )
             @exporter = exporter
 
@@ -278,10 +289,17 @@ module Datadog
             return [] if traces.empty?
 
             # Apply trace-level tags to root spans (same as the HTTP transport)
-            traces.each { |trace| TraceFormatter.format!(trace, transport: "native") }
+            if @v1_protocol
+              v1_chunks = traces.map do |trace|
+                formatter = TraceFormatter.new(trace)
+                formatter.format!(transport: "native")
+                v1_trace_chunk(formatter)
+              end
+            else
+              traces.each { |trace| TraceFormatter.format!(trace, transport: "native") }
+            end
 
-            # Build the Array<Array<Span>> structure expected by the C extension.
-            # Each trace segment becomes one inner array (one trace chunk).
+            # Each trace segment becomes one trace chunk.
             chunks = traces.map(&:spans)
 
             native_events_supported = native_events_supported?
@@ -298,8 +316,10 @@ module Datadog
               exporter = @exporter
               raise "Native transport has been closed" if exporter.nil?
 
-              exporter._native_send_traces(chunks, native_events_supported) do |observations|
-                @telemetry&.record(observations)
+              if v1_chunks
+                send_chunks_v1(exporter, v1_chunks, native_events_supported)
+              else
+                send_chunks_v04(exporter, chunks, native_events_supported)
               end
             end
 
@@ -314,6 +334,63 @@ module Datadog
           end
 
           private
+
+          def send_chunks_v04(exporter, chunks, native_events_supported)
+            exporter._native_send_traces(chunks, native_events_supported) do |observations|
+              @telemetry&.record(observations)
+            end
+          end
+
+          def send_chunks_v1(exporter, chunks, native_events_supported)
+            exporter._native_send_traces_v1(chunks, native_events_supported) do |observations|
+              @telemetry&.record(observations)
+            end
+          end
+
+          # The Agent reads a V1 chunk's sampling priority, origin and decision
+          # maker only from the chunk's dedicated fields, never from span
+          # attributes, and decodes a missing priority as 0 (auto reject). They
+          # are therefore read back from the span the formatter decorated (the
+          # local root, or the last span of a partial flush), which keeps
+          # carrying them as attributes.
+          #
+          # @return [Array] +[spans, priority, origin, sampling_mechanism]+, as
+          #   expected by +TraceExporter#_native_send_traces_v1+
+          def v1_trace_chunk(formatter)
+            spans = formatter.trace.spans
+            carrier = formatter.root_span
+            return [spans, nil, nil, nil] unless carrier
+
+            priority = carrier.get_metric(Tracing::Metadata::Ext::Distributed::TAG_SAMPLING_PRIORITY)
+            origin = carrier.get_tag(Tracing::Metadata::Ext::Distributed::TAG_ORIGIN)
+            decision_maker = carrier.get_tag(Tracing::Metadata::Ext::Distributed::TAG_DECISION_MAKER)
+
+            [
+              spans,
+              v1_sampling_priority(priority),
+              (origin if origin.is_a?(String)),
+              v1_sampling_mechanism(decision_maker),
+            ]
+          end
+
+          def v1_sampling_priority(priority)
+            priority = priority.to_i if priority.is_a?(Float) && priority.finite?
+            priority if priority.is_a?(Integer) && priority.between?(V1_INT32_MIN, V1_INT32_MAX)
+          end
+
+          # +_dd.p.dm+ is +-<mechanism>+ (the part before the dash once held a hash).
+          def v1_sampling_mechanism(decision_maker)
+            return unless decision_maker.is_a?(String) && V1_DECISION_MAKER_PATTERN.match?(decision_maker)
+
+            mechanism = decision_maker.to_i.abs
+            mechanism if mechanism <= V1_UINT32_MAX
+          end
+
+          V1_DECISION_MAKER_PATTERN = /\A-?\d+\z/
+          V1_INT32_MIN = -2_147_483_648
+          V1_INT32_MAX = 2_147_483_647
+          V1_UINT32_MAX = 4_294_967_295
+          private_constant :V1_DECISION_MAKER_PATTERN, :V1_INT32_MIN, :V1_INT32_MAX, :V1_UINT32_MAX
 
           # Writes each span's events into the legacy JSON +events+ meta tag
           # when the agent lacks typed-event support, mutating spans in place.

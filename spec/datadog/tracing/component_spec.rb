@@ -27,7 +27,7 @@ RSpec.describe Datadog::Tracing::Component do
 
     before do
       allow(described_class).to receive(:build_native_transport)
-        .with(agent_settings)
+        .with(agent_settings, settings)
         .and_return(native_transport)
     end
 
@@ -589,6 +589,38 @@ RSpec.describe Datadog::Tracing::Component do
         expect(build_sampler.priority_sampler).to be_a(Datadog::Tracing::Sampling::RuleSampler)
         expect(build_sampler.priority_sampler.rules.first.sampler.sample_rate).to eq(0.5)
       end
+    end
+  end
+
+  describe "::build_native_transport" do
+    let(:settings) { Datadog::Core::Configuration::Settings.new }
+    let(:native_transport) { double("native transport") }
+    let(:agent_settings) { test_agent_settings }
+
+    before do
+      skip_if_libdatadog_not_supported
+      require "datadog/tracing/transport/native"
+    end
+
+    {nil => false, "0.4" => false, "1.0" => true}.each do |protocol_version, v1_protocol|
+      it "passes v1_protocol: #{v1_protocol} for agent protocol version #{protocol_version.inspect}" do
+        settings.tracing.agent_protocol_version = protocol_version
+        expect(Datadog::Tracing::Transport::Native::Transport).to receive(:new)
+          .with(agent_settings: agent_settings, logger: Datadog.logger, v1_protocol: v1_protocol)
+          .and_return(native_transport)
+
+        expect(described_class.build_native_transport(agent_settings, settings)).to be(native_transport)
+      end
+    end
+
+    it "warns and keeps v0.4 for an unsupported agent protocol version" do
+      settings.tracing.agent_protocol_version = "0.5"
+      expect(Datadog.logger).to receive(:warn).with(/Unsupported trace agent protocol version: "0.5"/)
+      expect(Datadog::Tracing::Transport::Native::Transport).to receive(:new)
+        .with(hash_including(v1_protocol: false))
+        .and_return(native_transport)
+
+      described_class.build_native_transport(agent_settings, settings)
     end
   end
 

@@ -4,6 +4,8 @@ module Datadog
       module Native
         UNSUPPORTED_REASON: String?
 
+        type v1_trace_chunk = [Array[Datadog::Tracing::Span], Integer?, String?, Integer?]
+
         def self.supported?: () -> bool
 
         # Defined by the C extension in +ext/libdatadog_api/trace_exporter.c+.
@@ -19,10 +21,13 @@ module Datadog
             service: String?,
             version: String?,
             ?client_computed_stats: bool,
-            ?timeout_milliseconds: Integer?
+            ?timeout_milliseconds: Integer?,
+            ?v1_protocol: bool
           ) -> TraceExporter
 
           def _native_send_traces: (Array[Array[Datadog::Tracing::Span]] chunks, bool native_events_supported) ?{ (Hash[Symbol, Integer]) -> void } -> Array[Response]
+
+          def _native_send_traces_v1: (Array[v1_trace_chunk] chunks, bool native_events_supported) ?{ (Hash[Symbol, Integer]) -> void } -> Array[Response]
 
           def _native_close: () -> nil
 
@@ -41,6 +46,7 @@ module Datadog
           @fork_mutex: Thread::Mutex
           @fork_hooks: Hash[Symbol, Proc]?
           @telemetry: Telemetry?
+          @v1_protocol: bool
 
           attr_reader logger: Datadog::Core::Logger
 
@@ -48,12 +54,30 @@ module Datadog
 
           attr_reader url: String
 
-          def initialize: (agent_settings: Datadog::Core::Configuration::AgentSettings, logger: Datadog::Core::Logger) -> void
+          def initialize: (agent_settings: Datadog::Core::Configuration::AgentSettings, logger: Datadog::Core::Logger, ?v1_protocol: bool) -> void
           def self.fork_hooks_remover: (Hash[Symbol, Proc] fork_hooks) -> Proc
           def close: () -> void
           def send_traces: (Array[Datadog::Tracing::TraceSegment] traces) -> Array[Response | InternalErrorResponse]
 
           private
+
+          V1_DECISION_MAKER_PATTERN: Regexp
+
+          V1_INT32_MIN: Integer
+
+          V1_INT32_MAX: Integer
+
+          V1_UINT32_MAX: Integer
+
+          def send_chunks_v04: (TraceExporter exporter, Array[Array[Datadog::Tracing::Span]] chunks, bool native_events_supported) -> Array[Response]
+
+          def send_chunks_v1: (TraceExporter exporter, Array[v1_trace_chunk] chunks, bool native_events_supported) -> Array[Response]
+
+          def v1_trace_chunk: (TraceFormatter formatter) -> v1_trace_chunk
+
+          def v1_sampling_priority: (untyped priority) -> Integer?
+
+          def v1_sampling_mechanism: (untyped decision_maker) -> Integer?
 
           def apply_legacy_span_events!: (Array[Array[Datadog::Tracing::Span]] chunks, bool native_events_supported) -> void
           def tracer_version_string: () -> String

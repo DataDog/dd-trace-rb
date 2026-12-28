@@ -22,12 +22,28 @@
  * Forward declarations
  * ======================================================================== */
 
+/* Selects the native model: V04 handles are ddog_TracerSpan, ddog_TracerSpanEvent
+ * and ddog_TracerTraceChunks pointers, V1 handles their ddog_*V1 counterparts. */
+typedef enum {
+  SPAN_FORMAT_V04 = 0,
+  SPAN_FORMAT_V1  = 1,
+} span_format;
+
 typedef struct {
-  ddog_TracerSpan *span;
+  void       *span;
+  span_format format;
 } raw_span_owner;
 
-/* Internal: convert a Ruby Span into the supplied raw Rust span owner */
-static void convert_ruby_span_to_rust(VALUE span, VALUE native_events_supported, raw_span_owner *owner);
+/* 128-bit trace ID split into two 64-bit halves */
+typedef struct {
+  uint64_t low;
+  uint64_t high;
+} trace_id_t;
+
+/* Internal: convert a Ruby Span into the supplied raw Rust span owner.
+ * V1 spans carry no trace ID, so +chunk_trace_id+ is required to check them. */
+static void convert_ruby_span_to_rust(VALUE span, VALUE native_events_supported, raw_span_owner *owner,
+                                      const trace_id_t *chunk_trace_id);
 
 /* TracerSpan methods */
 static VALUE _native_from_span(VALUE klass, VALUE span);
@@ -36,6 +52,7 @@ static VALUE _native_from_span(VALUE klass, VALUE span);
 static VALUE _native_exporter_new(int argc, VALUE *argv, VALUE klass);
 static VALUE _native_close(VALUE self);
 static VALUE _native_send_traces(VALUE self, VALUE traces, VALUE native_events_supported);
+static VALUE _native_send_traces_v1(VALUE self, VALUE traces, VALUE native_events_supported);
 static VALUE _native_before_fork(VALUE self);
 static VALUE _native_after_fork_in_parent(VALUE self);
 static VALUE _native_after_fork_in_child(VALUE self);
@@ -82,6 +99,12 @@ static ID id_negative_p;
 static VALUE event_name_key             = Qnil;
 static VALUE event_time_key             = Qnil;
 static VALUE event_attributes_key       = Qnil;
+
+/* Span meta keys promoted to dedicated V1 span fields */
+static VALUE meta_env_key               = Qnil;
+static VALUE meta_version_key           = Qnil;
+static VALUE meta_component_key         = Qnil;
+static VALUE meta_span_kind_key         = Qnil;
 static ID event_type_id;
 static ID event_string_value_id;
 static ID event_bool_value_id;
@@ -219,37 +242,34 @@ static inline void check_shared_runtime_error(const char *context,
  * Config helpers
  * ======================================================================== */
 
-// libdatadog v49 deprecated ddog_trace_exporter_config_* for a new builder API, but
-// ddog_trace_exporter_config_enable_observations has no builder equivalent yet.
-// Config and Builder are separate types, so we can't migrate piecemeal.
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+typedef struct ddog_TraceExporterBuilder_ForkSafeRuntime exporter_builder_t;
 
-typedef ddog_TraceExporterError *(*config_setter_fn)(
-    ddog_TraceExporterConfig *, ddog_CharSlice);
+typedef ddog_TraceExporterError *(*builder_setter_fn)(
+    exporter_builder_t *, ddog_CharSlice);
+
+/* ddog_trace_exporter_builder_free does not accept NULL: callers pass a live,
+ * unbuilt builder, which is freed before raising. */
+static inline void check_builder_error(exporter_builder_t *builder,
+                                       const char *context,
+                                       ddog_TraceExporterError *err) {
+  if (err == NULL) return;
+  ddog_trace_exporter_builder_free(builder);
+  check_exporter_error(context, err);
+}
 
 /*
- * Set a single string-valued config field. `rb_val` MUST be a Ruby String
- * (or nil, which is skipped): it is passed to char_slice_from_ruby_string,
- * which enforces the String type. This helper does not handle numeric or
- * other non-string config settings.
+ * Set a single string-valued builder field. `rb_val` MUST be a Ruby String
+ * (or nil, which is skipped), already type-checked so that building the
+ * slice cannot raise while the builder is live.
  */
-static inline void set_config_field(
-    ddog_TraceExporterConfig *config,
-    config_setter_fn setter,
+static inline void set_builder_field(
+    exporter_builder_t *builder,
+    builder_setter_fn setter,
     VALUE rb_val,
     const char *label) {
   if (rb_val == Qnil) return;
-
-  ddog_TraceExporterError *err =
-      setter(config, char_slice_from_ruby_string(rb_val));
-  if (err) {
-    ddog_trace_exporter_config_free(config);
-    check_exporter_error(label, err);
-  }
+  check_builder_error(builder, label, setter(builder, char_slice_from_ruby_string(rb_val)));
 }
-
-#pragma GCC diagnostic pop
 
 /* ========================================================================
  * Conversion helpers (Ruby -> C, require the GVL)
@@ -389,12 +409,6 @@ static VALUE normalize_span_events(VALUE span, size_t *max_array_length) {
   return normalized;
 }
 
-/* 128-bit trace ID split into two 64-bit halves */
-typedef struct {
-  uint64_t low;
-  uint64_t high;
-} trace_id_t;
-
 /* Ruby 128-bit Integer -> trace_id_t */
 static inline trace_id_t split_trace_id(VALUE trace_id) {
   /* Fast path: Fixnum fits in 63 bits, no high half */
@@ -425,11 +439,38 @@ static inline trace_id_t split_trace_id(VALUE trace_id) {
  * exits non-locally.)
  * ======================================================================== */
 
+/* Meta entries that a V1 span carries in dedicated fields instead of
+ * attributes, matching libdatadog's v0.4 -> V1 converter. */
 typedef struct {
-  ddog_TracerSpan        *span;
+  bool env;
+  bool version;
+  bool component;
+  bool span_kind;
+} v1_promoted_meta;
+
+typedef struct {
+  void                   *span;
+  span_format             format;
+  v1_promoted_meta        promoted; /* V1 only */
   ddog_TraceExporterError *error;  /* first error, if any */
   long                    skipped; /* entries skipped due to wrong type */
 } hash_iter_ctx;
+
+static inline bool ruby_string_equals(VALUE string, const char *literal, size_t len) {
+  return (size_t)RSTRING_LEN(string) == len && memcmp(RSTRING_PTR(string), literal, len) == 0;
+}
+
+#define RUBY_STRING_EQUALS_LITERAL(string, literal) \
+  ruby_string_equals(string, literal, sizeof(literal) - 1)
+
+/* `_dd.p.tid` is always dropped on V1: the chunk carries the full 128-bit ID. */
+static bool is_v1_promoted_meta_key(VALUE key, const v1_promoted_meta *promoted) {
+  return (promoted->env && RUBY_STRING_EQUALS_LITERAL(key, "env")) ||
+      (promoted->version && RUBY_STRING_EQUALS_LITERAL(key, "version")) ||
+      (promoted->component && RUBY_STRING_EQUALS_LITERAL(key, "component")) ||
+      (promoted->span_kind && RUBY_STRING_EQUALS_LITERAL(key, "span.kind")) ||
+      RUBY_STRING_EQUALS_LITERAL(key, "_dd.p.tid");
+}
 
 static int meta_iter_cb(VALUE key, VALUE value, VALUE arg) {
   hash_iter_ctx *ctx = (hash_iter_ctx *)arg;
@@ -444,11 +485,16 @@ static int meta_iter_cb(VALUE key, VALUE value, VALUE arg) {
     ctx->skipped++;
     return ST_CONTINUE;
   }
+  if (ctx->format == SPAN_FORMAT_V1 && is_v1_promoted_meta_key(key, &ctx->promoted)) {
+    return ST_CONTINUE;
+  }
 
   ddog_CharSlice ks = {.ptr = RSTRING_PTR(key),   .len = RSTRING_LEN(key)};
   ddog_CharSlice vs = {.ptr = RSTRING_PTR(value), .len = RSTRING_LEN(value)};
 
-  ddog_TraceExporterError *err = ddog_tracer_span_set_meta(ctx->span, ks, vs);
+  ddog_TraceExporterError *err = ctx->format == SPAN_FORMAT_V1
+      ? ddog_tracer_span_v1_set_attr_string((ddog_TracerSpanV1 *)ctx->span, ks, vs)
+      : ddog_tracer_span_set_meta((ddog_TracerSpan *)ctx->span, ks, vs);
   if (err != NULL) {
     ctx->error = err;
     return ST_STOP;
@@ -471,8 +517,10 @@ static int metrics_iter_cb(VALUE key, VALUE value, VALUE arg) {
    * directly. */
   ddog_CharSlice ks = {.ptr = RSTRING_PTR(key), .len = RSTRING_LEN(key)};
 
-  ddog_TraceExporterError *err =
-      ddog_tracer_span_set_metric(ctx->span, ks, NUM2DBL(value));
+  double metric = NUM2DBL(value);
+  ddog_TraceExporterError *err = ctx->format == SPAN_FORMAT_V1
+      ? ddog_tracer_span_v1_set_attr_double((ddog_TracerSpanV1 *)ctx->span, ks, metric)
+      : ddog_tracer_span_set_metric((ddog_TracerSpan *)ctx->span, ks, metric);
   if (err != NULL) {
     ctx->error = err;
     return ST_STOP;
@@ -485,12 +533,55 @@ typedef struct {
   VALUE span;
   VALUE normalized_events;
   raw_span_owner *owner;
+  const trace_id_t *chunk_trace_id; /* V1 only */
   void *allocation;
   void *array_scratch;
-  ddog_TracerSpanEvent **events;
+  void **events; /* event handles of owner->format */
   long event_count;
   size_t max_array_length;
 } span_conversion_ctx;
+
+static void free_native_event(span_format format, void *event) {
+  if (format == SPAN_FORMAT_V1) {
+    ddog_tracer_span_event_v1_free((ddog_TracerSpanEventV1 *)event);
+  } else {
+    ddog_tracer_span_event_free((ddog_TracerSpanEvent *)event);
+  }
+}
+
+static ddog_TraceExporterError *new_native_event(
+    span_format format, void **out, ddog_CharSlice name, uint64_t time_unix_nano) {
+  if (format == SPAN_FORMAT_V1) {
+    ddog_TracerSpanEventV1 *event = NULL;
+    ddog_TraceExporterError *err = ddog_tracer_span_event_v1_new(&event, name, time_unix_nano);
+    *out = event;
+    return err;
+  }
+  ddog_TracerSpanEvent *event = NULL;
+  ddog_TraceExporterError *err = ddog_tracer_span_event_new(&event, name, time_unix_nano);
+  *out = event;
+  return err;
+}
+
+/* The v0.4 and V1 event setters share their signatures except for the handle type. */
+#define DEFINE_NATIVE_EVENT_SETTER(suffix, value_type)                                   \
+  static ddog_TraceExporterError *set_native_event_##suffix(                              \
+      span_format format, void *event, ddog_CharSlice key, value_type value) {            \
+    return format == SPAN_FORMAT_V1                                                       \
+        ? ddog_tracer_span_event_v1_set_##suffix((ddog_TracerSpanEventV1 *)event, key, value) \
+        : ddog_tracer_span_event_set_##suffix((ddog_TracerSpanEvent *)event, key, value);  \
+  }
+
+DEFINE_NATIVE_EVENT_SETTER(string, ddog_CharSlice)
+DEFINE_NATIVE_EVENT_SETTER(bool, bool)
+DEFINE_NATIVE_EVENT_SETTER(int, int64_t)
+DEFINE_NATIVE_EVENT_SETTER(double, double)
+DEFINE_NATIVE_EVENT_SETTER(string_array, struct ddog_Slice_CharSlice)
+DEFINE_NATIVE_EVENT_SETTER(bool_array, struct ddog_Slice_Bool)
+DEFINE_NATIVE_EVENT_SETTER(int_array, struct ddog_Slice_I64)
+DEFINE_NATIVE_EVENT_SETTER(double_array, struct ddog_Slice_F64)
+
+#undef DEFINE_NATIVE_EVENT_SETTER
 
 typedef union {
   ddog_CharSlice string;
@@ -515,7 +606,7 @@ static VALUE free_span_conversion(VALUE arg) {
   if (ctx->events != NULL) {
     for (long i = 0; i < ctx->event_count; i++) {
       if (ctx->events[i] != NULL) {
-        ddog_tracer_span_event_free(ctx->events[i]);
+        free_native_event(ctx->owner->format, ctx->events[i]);
         ctx->events[i] = NULL;
       }
     }
@@ -532,7 +623,8 @@ static VALUE free_span_conversion(VALUE arg) {
 /* Attach one normalized Ruby attribute to an event. Unknown type codes are
  * unreachable because normalize_span_events already rejected them. */
 static ddog_TraceExporterError *set_native_event_attribute(
-    ddog_TracerSpanEvent *event,
+    span_format format,
+    void *event,
     VALUE key,
     VALUE attribute,
     void *scratch) {
@@ -541,20 +633,20 @@ static ddog_TraceExporterError *set_native_event_attribute(
 
   switch (type) {
     case SPAN_EVENT_STRING:
-      return ddog_tracer_span_event_set_string(
-          event, key_slice,
+      return set_native_event_string(
+          format, event, key_slice,
           char_slice_from_ruby_string(event_hash_value(attribute, event_string_value_id)));
     case SPAN_EVENT_BOOL:
-      return ddog_tracer_span_event_set_bool(
-          event, key_slice,
+      return set_native_event_bool(
+          format, event, key_slice,
           event_hash_value(attribute, event_bool_value_id) == Qtrue);
     case SPAN_EVENT_INT:
-      return ddog_tracer_span_event_set_int(
-          event, key_slice,
+      return set_native_event_int(
+          format, event, key_slice,
           NUM2LL(event_hash_value(attribute, event_int_value_id)));
     case SPAN_EVENT_DOUBLE:
-      return ddog_tracer_span_event_set_double(
-          event, key_slice,
+      return set_native_event_double(
+          format, event, key_slice,
           NUM2DBL(event_hash_value(attribute, event_double_value_id)));
     case SPAN_EVENT_ARRAY:
       break;
@@ -577,8 +669,8 @@ static ddog_TraceExporterError *set_native_event_attribute(
         VALUE value = event_hash_value(rb_ary_entry(values, i), event_string_value_id);
         out[i] = char_slice_from_ruby_string(value);
       }
-      return ddog_tracer_span_event_set_string_array(
-          event, key_slice,
+      return set_native_event_string_array(
+          format, event, key_slice,
           (struct ddog_Slice_CharSlice){.ptr = out, .len = (uintptr_t)length});
     }
     case SPAN_EVENT_BOOL: {
@@ -586,8 +678,8 @@ static ddog_TraceExporterError *set_native_event_attribute(
       for (long i = 0; i < length; i++) {
         out[i] = event_hash_value(rb_ary_entry(values, i), event_bool_value_id) == Qtrue;
       }
-      return ddog_tracer_span_event_set_bool_array(
-          event, key_slice,
+      return set_native_event_bool_array(
+          format, event, key_slice,
           (struct ddog_Slice_Bool){.ptr = out, .len = (uintptr_t)length});
     }
     case SPAN_EVENT_INT: {
@@ -595,8 +687,8 @@ static ddog_TraceExporterError *set_native_event_attribute(
       for (long i = 0; i < length; i++) {
         out[i] = NUM2LL(event_hash_value(rb_ary_entry(values, i), event_int_value_id));
       }
-      return ddog_tracer_span_event_set_int_array(
-          event, key_slice,
+      return set_native_event_int_array(
+          format, event, key_slice,
           (struct ddog_Slice_I64){.ptr = out, .len = (uintptr_t)length});
     }
     case SPAN_EVENT_DOUBLE: {
@@ -604,8 +696,8 @@ static ddog_TraceExporterError *set_native_event_attribute(
       for (long i = 0; i < length; i++) {
         out[i] = NUM2DBL(event_hash_value(rb_ary_entry(values, i), event_double_value_id));
       }
-      return ddog_tracer_span_event_set_double_array(
-          event, key_slice,
+      return set_native_event_double_array(
+          format, event, key_slice,
           (struct ddog_Slice_F64){.ptr = out, .len = (uintptr_t)length});
     }
     default:
@@ -618,7 +710,8 @@ static ddog_TraceExporterError *set_native_event_attribute(
 static void build_native_events(span_conversion_ctx *ctx) {
   for (long i = 0; i < ctx->event_count; i++) {
     VALUE source = rb_ary_entry(ctx->normalized_events, i);
-    ddog_TraceExporterError *err = ddog_tracer_span_event_new(
+    ddog_TraceExporterError *err = new_native_event(
+        ctx->owner->format,
         &ctx->events[i],
         char_slice_from_ruby_string(rb_ary_entry(source, 0)),
         NUM2ULL(rb_ary_entry(source, 1)));
@@ -628,7 +721,7 @@ static void build_native_events(span_conversion_ctx *ctx) {
     for (long j = 0; j < RARRAY_LEN(pairs); j++) {
       VALUE pair = rb_ary_entry(pairs, j);
       err = set_native_event_attribute(
-          ctx->events[i], rb_ary_entry(pair, 0), rb_ary_entry(pair, 1), ctx->array_scratch);
+          ctx->owner->format, ctx->events[i], rb_ary_entry(pair, 0), rb_ary_entry(pair, 1), ctx->array_scratch);
       check_exporter_error("Failed to set span event attribute", err);
     }
   }
@@ -1113,7 +1206,7 @@ static void prepare_metastruct(VALUE span, prepared_metastruct *prepared) {
 }
 
 static void set_prepared_metastruct(
-    ddog_TracerSpan *span, prepared_metastruct *prepared) {
+    const raw_span_owner *owner, prepared_metastruct *prepared) {
   for (size_t i = 0; i < prepared->len; i++) {
     prepared_metastruct_entry *entry = &prepared->entries[i];
     ddog_Slice_TracerValueToken tokens = {
@@ -1124,8 +1217,9 @@ static void set_prepared_metastruct(
       .ptr = (const char *)entry->key,
       .len = entry->key_len,
     };
-    ddog_TraceExporterError *err =
-        ddog_tracer_span_set_meta_struct(span, key, tokens);
+    ddog_TraceExporterError *err = owner->format == SPAN_FORMAT_V1
+        ? ddog_tracer_span_v1_set_attr_structured((ddog_TracerSpanV1 *)owner->span, key, tokens)
+        : ddog_tracer_span_set_meta_struct((ddog_TracerSpan *)owner->span, key, tokens);
     if (err != NULL) {
       free_prepared_metastruct(prepared);
       check_exporter_error("Failed to set span meta_struct", err);
@@ -1133,6 +1227,49 @@ static void set_prepared_metastruct(
   }
   free_prepared_metastruct(prepared);
 }
+
+/* OpenTelemetry SpanKind wire values used by ddog_TracerSpanV1Fields. */
+enum {
+  V1_SPAN_KIND_UNSPECIFIED = 0,
+  V1_SPAN_KIND_INTERNAL    = 1,
+  V1_SPAN_KIND_SERVER      = 2,
+  V1_SPAN_KIND_CLIENT      = 3,
+  V1_SPAN_KIND_PRODUCER    = 4,
+  V1_SPAN_KIND_CONSUMER    = 5,
+};
+
+/* An unknown kind stays unspecified so its `span.kind` string survives as an attribute. */
+static uint32_t v1_span_kind(VALUE kind) {
+  if (!RB_TYPE_P(kind, T_STRING)) return V1_SPAN_KIND_UNSPECIFIED;
+  if (RUBY_STRING_EQUALS_LITERAL(kind, "internal")) return V1_SPAN_KIND_INTERNAL;
+  if (RUBY_STRING_EQUALS_LITERAL(kind, "server")) return V1_SPAN_KIND_SERVER;
+  if (RUBY_STRING_EQUALS_LITERAL(kind, "client")) return V1_SPAN_KIND_CLIENT;
+  if (RUBY_STRING_EQUALS_LITERAL(kind, "producer")) return V1_SPAN_KIND_PRODUCER;
+  if (RUBY_STRING_EQUALS_LITERAL(kind, "consumer")) return V1_SPAN_KIND_CONSUMER;
+  return V1_SPAN_KIND_UNSPECIFIED;
+}
+
+/* rb_hash_lookup neither runs a default proc nor Ruby-level key comparison for
+ * String keys, so pointers borrowed before it stay valid. Empty values are not
+ * promoted: libdatadog treats an empty field as unset. */
+static VALUE promotable_meta_string(VALUE meta, VALUE key) {
+  if (!RB_TYPE_P(meta, T_HASH)) return Qnil;
+  VALUE value = rb_hash_lookup(meta, key);
+  return (RB_TYPE_P(value, T_STRING) && RSTRING_LEN(value) > 0) ? value : Qnil;
+}
+
+static ddog_TraceExporterError *add_native_event(const raw_span_owner *owner, void *event) {
+  return owner->format == SPAN_FORMAT_V1
+      ? ddog_tracer_span_v1_add_event((ddog_TracerSpanV1 *)owner->span, (ddog_TracerSpanEventV1 *)event)
+      : ddog_tracer_span_add_event((ddog_TracerSpan *)owner->span, (ddog_TracerSpanEvent *)event);
+}
+
+static ddog_TraceExporterError *set_native_links(const raw_span_owner *owner, ddog_Slice_TracerSpanLink links) {
+  return owner->format == SPAN_FORMAT_V1
+      ? ddog_tracer_span_v1_set_links((ddog_TracerSpanV1 *)owner->span, links)
+      : ddog_tracer_span_set_links((ddog_TracerSpan *)owner->span, links);
+}
+
 /* ========================================================================
  * Internal: convert a Ruby Span into a raw_span_owner
  *
@@ -1145,11 +1282,12 @@ static void set_prepared_metastruct(
 static VALUE build_rust_span(VALUE arg) {
   span_conversion_ctx *conversion = (span_conversion_ctx *)arg;
   VALUE span = conversion->span;
+  raw_span_owner *owner = conversion->owner;
 
-  if ((size_t)conversion->event_count > SIZE_MAX / sizeof(ddog_TracerSpanEvent *)) {
+  if ((size_t)conversion->event_count > SIZE_MAX / sizeof(void *)) {
     rb_raise(rb_eNoMemError, "span event conversion allocation is too large");
   }
-  size_t event_pointers_size = (size_t)conversion->event_count * sizeof(ddog_TracerSpanEvent *);
+  size_t event_pointers_size = (size_t)conversion->event_count * sizeof(void *);
   size_t scratch_alignment = offsetof(span_event_array_scratch_alignment, value);
   if (event_pointers_size > SIZE_MAX - (scratch_alignment - 1)) {
     rb_raise(rb_eNoMemError, "span event conversion allocation is too large");
@@ -1165,7 +1303,7 @@ static VALUE build_rust_span(VALUE arg) {
   size_t allocation_size = scratch_offset + conversion->max_array_length * sizeof(span_event_array_scratch);
   if (allocation_size > 0) {
     conversion->allocation = ruby_xcalloc(1, allocation_size);
-    conversion->events = (ddog_TracerSpanEvent **)conversion->allocation;
+    conversion->events = (void **)conversion->allocation;
     conversion->array_scratch = (char *)conversion->allocation + scratch_offset;
   }
 
@@ -1194,6 +1332,10 @@ static VALUE build_rust_span(VALUE arg) {
   int32_t  error_val = NUM2INT(rb_status);
 
   trace_id_t trace_id = split_trace_id(rb_trace_id);
+  if (owner->format == SPAN_FORMAT_V1 &&
+      (trace_id.low != conversion->chunk_trace_id->low || trace_id.high != conversion->chunk_trace_id->high)) {
+    rb_raise(rb_eArgError, "span trace_id does not match the trace_id of its V1 trace chunk");
+  }
 
   /* start (ns) */
   int64_t start_ns = 0;
@@ -1242,6 +1384,9 @@ static VALUE build_rust_span(VALUE arg) {
     }
   }
 
+  VALUE rb_meta = rb_ivar_get(span, at_meta_id);
+  hash_iter_ctx ctx = {.format = owner->format, .error = NULL, .skipped = 0};
+
   /* No Ruby callbacks occur between borrowing these pointers and the FFI call. */
   ddog_CharSlice name_s     = char_slice_from_ruby_string(rb_name);
   ddog_CharSlice service_s  = nullable_char_slice(rb_service);
@@ -1249,21 +1394,55 @@ static VALUE build_rust_span(VALUE arg) {
   ddog_CharSlice type_s     = nullable_char_slice(rb_type);
 
   /* Create Rust span and immediately consume the stable prepared values. */
-  ddog_TracerSpanFields fields = {
-    .service        = service_s,
-    .name           = name_s,
-    .resource       = resource_s,
-    .span_type      = type_s,
-    .trace_id_low   = trace_id.low,
-    .trace_id_high  = trace_id.high,
-    .span_id        = span_id,
-    .parent_id      = parent_id,
-    .start          = start_ns,
-    .duration       = duration_ns,
-    .error          = error_val,
-  };
+  ddog_TraceExporterError *err;
+  if (owner->format == SPAN_FORMAT_V1) {
+    VALUE rb_env       = promotable_meta_string(rb_meta, meta_env_key);
+    VALUE rb_version   = promotable_meta_string(rb_meta, meta_version_key);
+    VALUE rb_component = promotable_meta_string(rb_meta, meta_component_key);
+    uint32_t span_kind = v1_span_kind(promotable_meta_string(rb_meta, meta_span_kind_key));
+    ctx.promoted = (v1_promoted_meta){
+      .env       = rb_env != Qnil,
+      .version   = rb_version != Qnil,
+      .component = rb_component != Qnil,
+      .span_kind = span_kind != V1_SPAN_KIND_UNSPECIFIED,
+    };
 
-  ddog_TraceExporterError *err = ddog_tracer_span_new(&conversion->owner->span, &fields);
+    ddog_TracerSpanV1Fields fields = {
+      .service   = service_s,
+      .name      = name_s,
+      .resource  = resource_s,
+      .span_type = type_s,
+      .env       = nullable_char_slice(rb_env),
+      .version   = nullable_char_slice(rb_version),
+      .component = nullable_char_slice(rb_component),
+      .span_id   = span_id,
+      .parent_id = parent_id,
+      .start     = start_ns,
+      .duration  = duration_ns,
+      .error     = error_val != 0,
+      .span_kind = span_kind,
+    };
+    ddog_TracerSpanV1 *native_span = NULL;
+    err = ddog_tracer_span_v1_new(&native_span, &fields);
+    owner->span = native_span;
+  } else {
+    ddog_TracerSpanFields fields = {
+      .service        = service_s,
+      .name           = name_s,
+      .resource       = resource_s,
+      .span_type      = type_s,
+      .trace_id_low   = trace_id.low,
+      .trace_id_high  = trace_id.high,
+      .span_id        = span_id,
+      .parent_id      = parent_id,
+      .start          = start_ns,
+      .duration       = duration_ns,
+      .error          = error_val,
+    };
+    ddog_TracerSpan *native_span = NULL;
+    err = ddog_tracer_span_new(&native_span, &fields);
+    owner->span = native_span;
+  }
   if (err != NULL) {
     free_span_links_snapshot(&links_snapshot);
     free_prepared_metastruct(&metastruct);
@@ -1278,22 +1457,21 @@ static VALUE build_rust_span(VALUE arg) {
     /* libdatadog validates link strings as UTF-8, matching the native meta
      * setters. A validation error rejects this span conversion and therefore the
      * complete batch; send_traces reports it as an InternalErrorResponse. */
-    err = ddog_tracer_span_set_links(conversion->owner->span, links_slice);
+    err = set_native_links(owner, links_slice);
     free_span_links_snapshot(&links_snapshot);
     if (err != NULL) free_prepared_metastruct(&metastruct);
     check_exporter_error("Failed to set span links", err);
   }
-  set_prepared_metastruct(conversion->owner->span, &metastruct);
+  set_prepared_metastruct(owner, &metastruct);
 
   for (long i = 0; i < conversion->event_count; i++) {
-    err = ddog_tracer_span_add_event(conversion->owner->span, conversion->events[i]);
+    err = add_native_event(owner, conversion->events[i]);
     conversion->events[i] = NULL; /* add_event consumes the event on every path. */
     check_exporter_error("Failed to attach span event", err);
   }
 
-  hash_iter_ctx ctx = {.span = conversion->owner->span, .error = NULL, .skipped = 0};
+  ctx.span = owner->span;
 
-  VALUE rb_meta = rb_ivar_get(span, at_meta_id);
   if (RB_TYPE_P(rb_meta, T_HASH) && RHASH_SIZE(rb_meta) > 0) {
     rb_hash_foreach(rb_meta, meta_iter_cb, (VALUE)&ctx);
     check_exporter_error("Failed to set span meta", ctx.error);
@@ -1319,11 +1497,13 @@ static VALUE build_rust_span(VALUE arg) {
   return Qnil;
 }
 
-static void convert_ruby_span_to_rust(VALUE span, VALUE native_events_supported, raw_span_owner *owner) {
+static void convert_ruby_span_to_rust(VALUE span, VALUE native_events_supported, raw_span_owner *owner,
+                                      const trace_id_t *chunk_trace_id) {
   span_conversion_ctx ctx = {
     .span = span,
     .normalized_events = Qnil,
     .owner = owner,
+    .chunk_trace_id = chunk_trace_id,
   };
   if (native_events_supported == Qtrue) {
     ctx.normalized_events = normalize_span_events(span, &ctx.max_array_length);
@@ -1339,7 +1519,11 @@ static void convert_ruby_span_to_rust(VALUE span, VALUE native_events_supported,
 static VALUE free_raw_span(VALUE arg) {
   raw_span_owner *owner = (raw_span_owner *)arg;
   if (owner->span != NULL) {
-    ddog_tracer_span_free(owner->span);
+    if (owner->format == SPAN_FORMAT_V1) {
+      ddog_tracer_span_v1_free((ddog_TracerSpanV1 *)owner->span);
+    } else {
+      ddog_tracer_span_free((ddog_TracerSpan *)owner->span);
+    }
     owner->span = NULL;
   }
   return Qnil;
@@ -1356,7 +1540,7 @@ typedef struct {
 
 static VALUE convert_and_wrap_span(VALUE arg) {
   wrap_span_ctx *ctx = (wrap_span_ctx *)arg;
-  convert_ruby_span_to_rust(ctx->span, Qtrue, &ctx->owner);
+  convert_ruby_span_to_rust(ctx->span, Qtrue, &ctx->owner, NULL);
 
   VALUE wrapped = TypedData_Wrap_Struct(
       tracer_span_class, &tracer_span_typed_data, ctx->owner.span);
@@ -1365,7 +1549,7 @@ static VALUE convert_and_wrap_span(VALUE arg) {
 }
 
 static VALUE _native_from_span(DDTRACE_UNUSED VALUE klass, VALUE span) {
-  wrap_span_ctx ctx = {.span = span, .owner = {.span = NULL}};
+  wrap_span_ctx ctx = {.span = span, .owner = {.span = NULL, .format = SPAN_FORMAT_V04}};
   return rb_ensure(
       convert_and_wrap_span, (VALUE)&ctx,
       free_raw_span, (VALUE)&ctx.owner);
@@ -1422,7 +1606,7 @@ static VALUE create_ok_response(long trace_count, VALUE payload) {
  *     url:, tracer_version: nil, language: nil, language_version: nil,
  *     language_interpreter: nil, hostname: nil, env: nil,
  *     service: nil, version: nil, client_computed_stats: false,
- *     timeout_milliseconds: nil) -> TraceExporter
+ *     timeout_milliseconds: nil, v1_protocol: false) -> TraceExporter
  *
  * +url+ is required (String). Metadata arguments may be nil.
  * ======================================================================== */
@@ -1445,6 +1629,7 @@ static VALUE _native_exporter_new(
   VALUE rb_version              = rb_hash_fetch(options, ID2SYM(rb_intern("version")));
   VALUE rb_client_computed_stats = rb_hash_lookup2(options, ID2SYM(rb_intern("client_computed_stats")), Qfalse);
   VALUE rb_timeout_milliseconds = rb_hash_lookup2(options, ID2SYM(rb_intern("timeout_milliseconds")), Qnil);
+  VALUE rb_v1_protocol          = rb_hash_lookup2(options, ID2SYM(rb_intern("v1_protocol")), Qfalse);
 
   /* Phase 1: validate types (may raise, no Rust resources yet) */
   ENFORCE_TYPE(rb_url, T_STRING);
@@ -1459,6 +1644,9 @@ static VALUE _native_exporter_new(
   if (rb_client_computed_stats != Qtrue && rb_client_computed_stats != Qfalse) {
     rb_raise(rb_eTypeError, "client_computed_stats must be true or false");
   }
+  if (rb_v1_protocol != Qtrue && rb_v1_protocol != Qfalse) {
+    rb_raise(rb_eTypeError, "v1_protocol must be true or false");
+  }
 
   long long timeout_milliseconds = 0;
   if (rb_timeout_milliseconds != Qnil) {
@@ -1471,41 +1659,36 @@ static VALUE _native_exporter_new(
     }
   }
 
-  /* Phase 2: configure before creating the separately-owned runtime. */
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
-  ddog_TraceExporterConfig *config = NULL;
-  ddog_trace_exporter_config_new(&config);
-  ddog_TraceExporterError *observation_error = ddog_trace_exporter_config_enable_observations(config);
-  if (observation_error != NULL) {
-    ddog_trace_exporter_config_free(config);
-    check_exporter_error("Failed to select exporter observations", observation_error);
+  /* Phase 2: configure before creating the separately-owned runtime. Every
+   * value below is already type-checked, so only libdatadog errors can raise
+   * while the builder is live. */
+  exporter_builder_t *builder = NULL;
+  ddog_trace_exporter_builder_new(&builder);
+  if (builder == NULL) {
+    raise_error(rb_eRuntimeError, "Failed to create TraceExporter builder");
   }
 
-  set_config_field(config, ddog_trace_exporter_config_set_url,               rb_url,                   "url");
-  set_config_field(config, ddog_trace_exporter_config_set_tracer_version,    rb_tracer_version,        "tracer_version");
-  set_config_field(config, ddog_trace_exporter_config_set_language,          rb_language,              "language");
-  set_config_field(config, ddog_trace_exporter_config_set_lang_version,      rb_language_version,      "language_version");
-  set_config_field(config, ddog_trace_exporter_config_set_lang_interpreter,  rb_language_interpreter,  "language_interpreter");
-  set_config_field(config, ddog_trace_exporter_config_set_hostname,          rb_hostname,              "hostname");
-  set_config_field(config, ddog_trace_exporter_config_set_env,               rb_env,                   "env");
-  set_config_field(config, ddog_trace_exporter_config_set_service,           rb_service,               "service");
-  set_config_field(config, ddog_trace_exporter_config_set_version,           rb_version,               "version");
+  check_builder_error(builder, "Failed to select exporter observations",
+                      ddog_trace_exporter_builder_enable_observations(builder));
+
+  set_builder_field(builder, ddog_trace_exporter_builder_set_url,                  rb_url,                   "url");
+  set_builder_field(builder, ddog_trace_exporter_builder_set_tracer_version,       rb_tracer_version,        "tracer_version");
+  set_builder_field(builder, ddog_trace_exporter_builder_set_language,             rb_language,              "language");
+  set_builder_field(builder, ddog_trace_exporter_builder_set_language_version,     rb_language_version,      "language_version");
+  set_builder_field(builder, ddog_trace_exporter_builder_set_language_interpreter, rb_language_interpreter,  "language_interpreter");
+  set_builder_field(builder, ddog_trace_exporter_builder_set_hostname,             rb_hostname,              "hostname");
+  set_builder_field(builder, ddog_trace_exporter_builder_set_env,                  rb_env,                   "env");
+  set_builder_field(builder, ddog_trace_exporter_builder_set_service,              rb_service,               "service");
+  set_builder_field(builder, ddog_trace_exporter_builder_set_app_version,          rb_version,               "version");
 
   if (rb_timeout_milliseconds != Qnil) {
-    ddog_TraceExporterError *timeout_err = ddog_trace_exporter_config_set_connection_timeout(
-        config, (uint64_t)timeout_milliseconds);
-    if (timeout_err != NULL) {
-      ddog_trace_exporter_config_free(config);
-      check_exporter_error("Failed to configure native transport timeout", timeout_err);
-    }
+    check_builder_error(builder, "Failed to configure native transport timeout",
+                        ddog_trace_exporter_builder_set_connection_timeout(builder, (uint64_t)timeout_milliseconds));
   }
 
-  ddog_TraceExporterError *stats_err = ddog_trace_exporter_config_set_client_computed_stats(
-      config, rb_client_computed_stats == Qtrue);
-  if (stats_err != NULL) {
-    ddog_trace_exporter_config_free(config);
-    check_exporter_error("Failed to configure client-computed stats", stats_err);
+  if (rb_client_computed_stats == Qtrue) {
+    check_builder_error(builder, "Failed to configure client-computed stats",
+                        ddog_trace_exporter_builder_set_client_computed_stats(builder));
   }
 
   /*
@@ -1514,15 +1697,18 @@ static VALUE _native_exporter_new(
    * top-level spans per received chunk, which marks partially flushed children
    * whose parent is in another chunk as service entry spans.
    */
-  ddog_TraceExporterError *top_level_err =
-      ddog_trace_exporter_config_set_client_computed_top_level(config, true);
-  if (top_level_err != NULL) {
-    ddog_trace_exporter_config_free(config);
-    check_exporter_error("Failed to configure client-computed top-level", top_level_err);
+  check_builder_error(builder, "Failed to configure client-computed top-level",
+                      ddog_trace_exporter_builder_set_client_computed_top_level(builder));
+
+  /* libdatadog still negotiates V1 through the Agent's /info and downgrades
+   * to v0.4 at serialization time when the Agent lacks /v1.0/traces. */
+  if (rb_v1_protocol == Qtrue) {
+    check_builder_error(builder, "Failed to enable the V1 trace protocol",
+                        ddog_trace_exporter_builder_enable_v1_protocol(builder));
   }
 
   /*
-   * Create a SharedRuntime and attach it to the config before building the
+   * Create a SharedRuntime and attach it to the builder before building the
    * exporter.  The exporter holds a clone of the runtime's Arc; we keep our
    * own handle in the wrapper to drive fork-safety hooks and to free it when
    * the exporter is collected.
@@ -1530,7 +1716,7 @@ static VALUE _native_exporter_new(
   const ddog_ForkSafeRuntime *runtime = NULL;
   ddog_SharedRuntimeFFIError *rt_err = ddog_shared_runtime_new(&runtime);
   if (rt_err != NULL) {
-    ddog_trace_exporter_config_free(config);
+    ddog_trace_exporter_builder_free(builder);
     check_shared_runtime_error("Failed to create SharedRuntime", rt_err);
   }
 
@@ -1539,22 +1725,17 @@ static VALUE _native_exporter_new(
    * but the setter takes a non-const pointer.  The setter only clones the Arc,
    * so casting away const here is safe.
    */
-  {
-    ddog_TraceExporterError *attach_err = ddog_trace_exporter_config_set_shared_runtime(
-        config, (ddog_ForkSafeRuntime *)runtime);
-    if (attach_err != NULL) {
-      ddog_trace_exporter_config_free(config);
-      ddog_shared_runtime_free(runtime);
-      check_exporter_error("Failed to attach SharedRuntime to config", attach_err);
-    }
+  ddog_TraceExporterError *attach_err = ddog_trace_exporter_builder_set_shared_runtime(
+      builder, (ddog_ForkSafeRuntime *)runtime);
+  if (attach_err != NULL) {
+    ddog_shared_runtime_free(runtime);
+    check_builder_error(builder, "Failed to attach SharedRuntime to builder", attach_err);
   }
 
-  /* Phase 3: build the exporter from the config */
+  /* Phase 3: build consumes the builder on every path, including failure. */
   ddog_TraceExporter *exporter = NULL;
-  ddog_TraceExporterError *err = ddog_trace_exporter_new(&exporter, config);
-  ddog_trace_exporter_config_free(config);
-#pragma GCC diagnostic pop
-  config = NULL;
+  ddog_TraceExporterError *err = ddog_trace_exporter_builder_build(builder, &exporter);
+  builder = NULL;
 
   if (err) {
     ddog_shared_runtime_free(runtime);
@@ -1650,7 +1831,8 @@ static VALUE _native_after_fork_in_child(VALUE self) {
 
 typedef struct {
   const ddog_TraceExporter       *exporter;
-  ddog_TracerTraceChunks         *chunks;
+  void                           *chunks;  /* trace chunks of +format+ */
+  span_format                     format;
   ddog_TraceExporterResponse     *response;
   ddog_TraceExporterObservations  observations;
   ddog_TraceExporterCancelToken  *cancel_token;  /* borrowed, not owned */
@@ -1661,8 +1843,13 @@ typedef struct {
 
 static void *send_chunks_without_gvl(void *data) {
   send_chunks_args_t *args = (send_chunks_args_t *)data;
-  ddog_TraceExporterError *err = ddog_trace_exporter_send_trace_chunks_observed(
-      args->exporter, args->chunks, &args->response, &args->observations, args->cancel_token);
+  ddog_TraceExporterError *err = args->format == SPAN_FORMAT_V1
+      ? ddog_trace_exporter_send_trace_chunks_v1_observed(
+          args->exporter, (ddog_TracerTraceChunksV1 *)args->chunks, &args->response, &args->observations,
+          args->cancel_token)
+      : ddog_trace_exporter_send_trace_chunks_observed(
+          args->exporter, (ddog_TracerTraceChunks *)args->chunks, &args->response, &args->observations,
+          args->cancel_token);
   if (err != NULL) {
     args->error_code = err->code;
     args->failed = true;
@@ -1713,6 +1900,11 @@ static int check_if_pending_exception(void) {
  *
  * Each inner array maps to one trace chunk (Vec<Span> in Rust).
  *
+ * exporter._native_send_traces_v1(traces, native_events_supported) builds
+ * native V1 chunks instead. Each entry of +traces+ is
+ *   [spans, sampling_priority, origin, sampling_mechanism]
+ * where the last three are the chunk's dedicated V1 fields (nil when unset).
+ *
  * On success returns [Response(ok: true, trace_count: N)].
  * On error returns [Response(ok: false, ...)].
  *
@@ -1732,8 +1924,8 @@ typedef struct {
   VALUE                     native_events_supported;
   long                      trace_count;
   size_t                    span_count;
-  raw_span_owner            span_owner;
-  ddog_TracerTraceChunks   *chunks;  /* NULL after send consumes it */
+  raw_span_owner            span_owner;  /* span_owner.format selects the model */
+  void                     *chunks;  /* NULL after send consumes it */
   ddog_TraceExporterResponse *response;
 } send_traces_ctx;
 
@@ -1819,12 +2011,8 @@ static VALUE rethrow_interrupt(VALUE tag) {
   return Qnil;
 }
 
-/*
- * Body: build trace chunks from Ruby spans, then send them.
- * Passed to rb_ensure as the "try" block.
- */
-static VALUE build_and_send_traces(VALUE arg) {
-  send_traces_ctx *ctx = (send_traces_ctx *)arg;
+static void build_v04_chunks(send_traces_ctx *ctx) {
+  ddog_TracerTraceChunks *chunks = (ddog_TracerTraceChunks *)ctx->chunks;
 
   for (long i = 0; i < ctx->trace_count; i++) {
     VALUE chunk_spans = rb_ary_entry(ctx->traces, i);
@@ -1838,18 +2026,95 @@ static VALUE build_and_send_traces(VALUE arg) {
      * span_count, but a future libdatadog change (e.g. a fallible allocator)
      * could make it reachable. */
     ddog_TraceExporterError *begin_err =
-        ddog_tracer_trace_chunks_begin_chunk(ctx->chunks, (size_t)span_count);
+        ddog_tracer_trace_chunks_begin_chunk(chunks, (size_t)span_count);
     check_exporter_error("Failed to begin trace chunk", begin_err);
     for (long j = 0; j < span_count; j++) {
       convert_ruby_span_to_rust(
-          rb_ary_entry(chunk_spans, j), ctx->native_events_supported, &ctx->span_owner);
+          rb_ary_entry(chunk_spans, j), ctx->native_events_supported, &ctx->span_owner, NULL);
 
       ddog_TraceExporterError *push_err =
-          ddog_tracer_trace_chunks_push_span(ctx->chunks, ctx->span_owner.span);
+          ddog_tracer_trace_chunks_push_span(chunks, (ddog_TracerSpan *)ctx->span_owner.span);
       /* push_span consumes the span on every path. */
       ctx->span_owner.span = NULL;
       check_exporter_error("Failed to push span into trace chunk", push_err);
     }
+  }
+}
+
+static long long fixnum_in_range(VALUE value, long long min, long long max, const char *name) {
+  ENFORCE_TYPE(value, T_FIXNUM);
+  long long number = (long long)FIX2LONG(value);
+  if (number < min || number > max) {
+    rb_raise(rb_eRangeError, "%s is out of range: %lld", name, number);
+  }
+  return number;
+}
+
+static void build_v1_chunks(send_traces_ctx *ctx) {
+  ddog_TracerTraceChunksV1 *chunks = (ddog_TracerTraceChunksV1 *)ctx->chunks;
+
+  for (long i = 0; i < ctx->trace_count; i++) {
+    VALUE entry = rb_ary_entry(ctx->traces, i);
+    ENFORCE_TYPE(entry, T_ARRAY);
+    if (RARRAY_LEN(entry) != 4) {
+      rb_raise(rb_eArgError, "V1 trace entries must be [spans, priority, origin, sampling_mechanism]");
+    }
+    VALUE chunk_spans  = rb_ary_entry(entry, 0);
+    VALUE rb_priority  = rb_ary_entry(entry, 1);
+    VALUE rb_origin    = rb_ary_entry(entry, 2);
+    VALUE rb_mechanism = rb_ary_entry(entry, 3);
+    ENFORCE_TYPE(chunk_spans, T_ARRAY);
+    if (rb_origin != Qnil) ENFORCE_TYPE(rb_origin, T_STRING);
+    long long priority = rb_priority == Qnil
+        ? 0 : fixnum_in_range(rb_priority, INT32_MIN, INT32_MAX, "sampling priority");
+    long long mechanism = rb_mechanism == Qnil
+        ? 0 : fixnum_in_range(rb_mechanism, 0, UINT32_MAX, "sampling mechanism");
+
+    long span_count = RARRAY_LEN(chunk_spans);
+    ctx->span_count += (size_t)span_count;
+    trace_id_t trace_id = {0, 0};
+    if (span_count > 0) {
+      trace_id = split_trace_id(rb_ivar_get(rb_ary_entry(chunk_spans, 0), at_trace_id_id));
+    }
+
+    /* No Ruby callbacks occur between borrowing the origin and begin_chunk copying it. */
+    ddog_TracerTraceChunkV1Fields fields = {
+      .trace_id_low           = trace_id.low,
+      .trace_id_high          = trace_id.high,
+      .priority               = (int32_t)priority,
+      .has_priority           = rb_priority != Qnil,
+      .origin                 = nullable_char_slice(rb_origin),
+      .sampling_mechanism     = (uint32_t)mechanism,
+      .has_sampling_mechanism = rb_mechanism != Qnil,
+      .span_capacity          = (uintptr_t)span_count,
+    };
+    check_exporter_error("Failed to begin trace chunk",
+                         ddog_tracer_trace_chunks_v1_begin_chunk(chunks, &fields));
+
+    for (long j = 0; j < span_count; j++) {
+      convert_ruby_span_to_rust(
+          rb_ary_entry(chunk_spans, j), ctx->native_events_supported, &ctx->span_owner, &trace_id);
+
+      ddog_TraceExporterError *push_err =
+          ddog_tracer_trace_chunks_v1_push_span(chunks, (ddog_TracerSpanV1 *)ctx->span_owner.span);
+      /* push_span consumes the span on every path. */
+      ctx->span_owner.span = NULL;
+      check_exporter_error("Failed to push span into trace chunk", push_err);
+    }
+  }
+}
+
+/*
+ * Body: build trace chunks from Ruby spans, then send them.
+ * Passed to rb_ensure as the "try" block.
+ */
+static VALUE build_and_send_traces(VALUE arg) {
+  send_traces_ctx *ctx = (send_traces_ctx *)arg;
+
+  if (ctx->span_owner.format == SPAN_FORMAT_V1) {
+    build_v1_chunks(ctx);
+  } else {
+    build_v04_chunks(ctx);
   }
 
   /*
@@ -1873,6 +2138,7 @@ static VALUE build_and_send_traces(VALUE arg) {
   send_chunks_args_t args = {
     .exporter     = ctx->exporter,
     .chunks       = ctx->chunks,
+    .format       = ctx->span_owner.format,
     .response     = NULL,
     .cancel_token = cancel_token,
     .failed       = false,
@@ -1953,13 +2219,17 @@ static VALUE free_send_resources(VALUE arg) {
     ctx->response = NULL;
   }
   if (ctx->chunks != NULL) {
-    ddog_tracer_trace_chunks_free(ctx->chunks);
+    if (ctx->span_owner.format == SPAN_FORMAT_V1) {
+      ddog_tracer_trace_chunks_v1_free((ddog_TracerTraceChunksV1 *)ctx->chunks);
+    } else {
+      ddog_tracer_trace_chunks_free((ddog_TracerTraceChunks *)ctx->chunks);
+    }
     ctx->chunks = NULL;
   }
   return Qnil;
 }
 
-static VALUE _native_send_traces(VALUE self, VALUE traces, VALUE native_events_supported) {
+static VALUE send_traces(VALUE self, VALUE traces, VALUE native_events_supported, span_format format) {
   ENFORCE_TYPE(traces, T_ARRAY);
   if (native_events_supported != Qtrue && native_events_supported != Qfalse) {
     rb_raise(rb_eTypeError, "native_events_supported must be true or false");
@@ -1981,9 +2251,17 @@ static VALUE _native_send_traces(VALUE self, VALUE traces, VALUE native_events_s
   }
 
   /* Allocate trace chunks */
-  ddog_TracerTraceChunks *chunks = NULL;
-  ddog_TraceExporterError *chunks_err =
-      ddog_tracer_trace_chunks_new((size_t)trace_count, &chunks);
+  void *chunks = NULL;
+  ddog_TraceExporterError *chunks_err;
+  if (format == SPAN_FORMAT_V1) {
+    ddog_TracerTraceChunksV1 *v1_chunks = NULL;
+    chunks_err = ddog_tracer_trace_chunks_v1_new((size_t)trace_count, &v1_chunks);
+    chunks = v1_chunks;
+  } else {
+    ddog_TracerTraceChunks *v04_chunks = NULL;
+    chunks_err = ddog_tracer_trace_chunks_new((size_t)trace_count, &v04_chunks);
+    chunks = v04_chunks;
+  }
   if (chunks_err != NULL) {
     ddog_trace_exporter_error_free(chunks_err);
     raise_error(rb_eRuntimeError, "Failed to allocate trace chunks");
@@ -1994,13 +2272,21 @@ static VALUE _native_send_traces(VALUE self, VALUE traces, VALUE native_events_s
     .traces      = traces,
     .native_events_supported = native_events_supported,
     .trace_count = trace_count,
-    .span_owner  = {.span = NULL},
+    .span_owner  = {.span = NULL, .format = format},
     .chunks      = chunks,
   };
 
   return rb_ensure(
       build_and_send_traces, (VALUE)&ctx,
       free_send_resources, (VALUE)&ctx);
+}
+
+static VALUE _native_send_traces(VALUE self, VALUE traces, VALUE native_events_supported) {
+  return send_traces(self, traces, native_events_supported, SPAN_FORMAT_V04);
+}
+
+static VALUE _native_send_traces_v1(VALUE self, VALUE traces, VALUE native_events_supported) {
+  return send_traces(self, traces, native_events_supported, SPAN_FORMAT_V1);
 }
 
 /* ========================================================================
@@ -2044,6 +2330,9 @@ void trace_exporter_init(VALUE tracing_module) {
   /* Instance: _native_send_traces(traces, native_events_supported) -> Array[Response] */
   rb_define_method(trace_exporter_class, "_native_send_traces",
                    _native_send_traces, 2);
+  /* Instance: _native_send_traces_v1(traces, native_events_supported) -> Array[Response] */
+  rb_define_method(trace_exporter_class, "_native_send_traces_v1",
+                   _native_send_traces_v1, 2);
   rb_define_method(trace_exporter_class, "_native_close", _native_close, 0);
 
   /* Instance: fork safety hooks */
@@ -2100,6 +2389,15 @@ void trace_exporter_init(VALUE tracing_module) {
   rb_global_variable(&event_name_key);
   rb_global_variable(&event_time_key);
   rb_global_variable(&event_attributes_key);
+
+  rb_global_variable(&meta_env_key);
+  rb_global_variable(&meta_version_key);
+  rb_global_variable(&meta_component_key);
+  rb_global_variable(&meta_span_kind_key);
+  meta_env_key = rb_obj_freeze(rb_str_new_cstr("env"));
+  meta_version_key = rb_obj_freeze(rb_str_new_cstr("version"));
+  meta_component_key = rb_obj_freeze(rb_str_new_cstr("component"));
+  meta_span_kind_key = rb_obj_freeze(rb_str_new_cstr("span.kind"));
   event_type_id = rb_intern("type");
   event_string_value_id = rb_intern("string_value");
   event_bool_value_id = rb_intern("bool_value");
