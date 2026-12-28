@@ -24,23 +24,30 @@ RSpec.describe "Native transport V1 trace protocol" do
     allow(Datadog.configuration.tracing).to receive(:native_span_events).and_return(true)
   end
 
-  # Runs in a fork and reports each trace request (path, headers, body) through a pipe.
+  # Runs in a fork and reports each trace and stats request (path, headers,
+  # body) through a pipe.
   class V1CapturingAgent # rubocop:disable Lint/ConstantDefinitionInBlock
     V1_PATH = "/v1.0/traces"
     V04_PATH = "/v0.4/traces"
+    STATS_PATH = "/v0.6/stats"
 
-    attr_reader :port
+    attr_reader :port, :history
 
-    def initialize(v1:)
+    # +client_drop_p0s+ advertises that the Agent expects client-computed
+    # stats, which is what lets a tracer compute and send them.
+    def initialize(v1:, client_drop_p0s: false)
+      @history = []
       @read_io, @write_io = IO.pipe
       server = TCPServer.new("127.0.0.1", 0)
       @port = server.addr[1]
       # A distinct state makes libdatadog refresh its process-global /info
       # cache, which a previous example's agent may have populated.
       state = SecureRandom.hex(8)
-      endpoints = [V04_PATH, "/v0.5/traces", "/v0.6/stats"]
+      endpoints = [V04_PATH, "/v0.5/traces", STATS_PATH]
       endpoints << V1_PATH if v1
-      info = JSON.generate(version: "7.99.0", endpoints: endpoints, span_events: true, client_drop_p0s: false)
+      info = JSON.generate(
+        version: "7.99.0", endpoints: endpoints, span_events: true, client_drop_p0s: client_drop_p0s,
+      )
 
       @pid = fork do
         @read_io.close
@@ -72,7 +79,7 @@ RSpec.describe "Native transport V1 trace protocol" do
             end
             # Reported before responding, so every request of a completed send
             # is already in the pipe.
-            if path&.include?("/traces")
+            if path&.include?("/traces") || path == STATS_PATH
               payload = Marshal.dump(path: path, headers: headers, body: body)
               pipe_mutex.synchronize do
                 @write_io.write([payload.bytesize].pack("N"))
@@ -100,7 +107,9 @@ RSpec.describe "Native transport V1 trace protocol" do
       len_bytes = @read_io.read(4)
       raise "Agent pipe closed" if len_bytes.nil? || len_bytes.bytesize < 4
 
-      Marshal.load(@read_io.read(len_bytes.unpack1("N"))) # rubocop:disable Security/MarshalLoad
+      request = Marshal.load(@read_io.read(len_bytes.unpack1("N"))) # rubocop:disable Security/MarshalLoad
+      @history << request
+      request
     end
 
     # Every request reported so far; libdatadog may retry a failed one.
@@ -247,8 +256,8 @@ RSpec.describe "Native transport V1 trace protocol" do
     )
   end
 
-  def with_agent(v1:)
-    agent = V1CapturingAgent.new(v1: v1)
+  def with_agent(v1:, client_drop_p0s: false)
+    agent = V1CapturingAgent.new(v1: v1, client_drop_p0s: client_drop_p0s)
     yield agent
   ensure
     agent&.stop
@@ -337,26 +346,29 @@ RSpec.describe "Native transport V1 trace protocol" do
     )
   end
 
-  def send_v1(traces_factory)
-    result = nil
-    with_agent(v1: true) do |agent|
-      with_transport(agent, v1_protocol: true) do |transport|
-        request = send_until(transport, agent, V1CapturingAgent::V1_PATH) { traces_factory.call }
-        result = V1PayloadDecoder.decode(request.fetch(:body))
+  # Sends fresh traces until one reaches the endpoint the exporter should
+  # settle on, then closes the transport, which flushes any client stats.
+  #
+  # @return [Array] the trace request and every request the agent received
+  def exchange(traces_factory, agent_v1:, v1_protocol:, client_drop_p0s: false)
+    path = (agent_v1 && v1_protocol) ? V1CapturingAgent::V1_PATH : V1CapturingAgent::V04_PATH
+    with_agent(v1: agent_v1, client_drop_p0s: client_drop_p0s) do |agent|
+      request = with_transport(agent, v1_protocol: v1_protocol) do |transport|
+        send_until(transport, agent, path) { traces_factory.call }
       end
+      agent.drain_requests
+      [request, agent.history]
     end
-    result
+  end
+
+  def send_v1(traces_factory)
+    request, = exchange(traces_factory, agent_v1: true, v1_protocol: true)
+    V1PayloadDecoder.decode(request.fetch(:body))
   end
 
   def send_v04(traces_factory, v1_protocol:)
-    result = nil
-    with_agent(v1: false) do |agent|
-      with_transport(agent, v1_protocol: v1_protocol) do |transport|
-        request = send_until(transport, agent, V1CapturingAgent::V04_PATH) { traces_factory.call }
-        result = MessagePack.unpack(request.fetch(:body))
-      end
-    end
-    result
+    request, = exchange(traces_factory, agent_v1: false, v1_protocol: v1_protocol)
+    MessagePack.unpack(request.fetch(:body))
   end
 
   describe "with the V1 protocol disabled" do
@@ -506,13 +518,6 @@ RSpec.describe "Native transport V1 trace protocol" do
       expect(final.fetch(:spans).first.fetch(:attributes)).to include("_dd.tracing.transport" => "native")
     end
 
-    it "sends the payload hostname only when hostname reporting is enabled" do
-      expect(send_v1(-> { [rich_trace] })).not_to have_key(:hostname)
-
-      allow(Datadog.configuration.tracing).to receive(:report_hostname).and_return(true)
-      expect(send_v1(-> { [rich_trace] })).to include(hostname: Datadog::Core::Environment::Socket.hostname)
-    end
-
     it "rejects a chunk mixing spans of different traces without sending it" do
       with_agent(v1: true) do |agent|
         with_transport(agent, v1_protocol: true) do |transport|
@@ -578,17 +583,148 @@ RSpec.describe "Native transport V1 trace protocol" do
         JSON.parse(v04.first.find { |s| s["span_id"] == 1 }.fetch("meta").fetch("events")),
       )
     end
+  end
 
-    it "does not add the configured version to spans of other services" do
-      allow(Datadog.configuration).to receive(:version).and_return("9.9.9")
+  # A trace flushed by a real tracer, so trace-level fields such as the
+  # hostname come from the configuration like in production.
+  def traced_segment(**tracer_options)
+    traces = []
+    writer = double("writer")
+    allow(writer).to receive(:write) { |trace| traces << trace }
+    tracer = Datadog::Tracing::Tracer.new(writer: writer, **tracer_options)
+    tracer.trace("op") {}
+    traces.fetch(0)
+  end
 
-      v04 = send_v04(-> { [rich_trace] }, v1_protocol: false)
-      downgraded = send_v04(-> { [rich_trace] }, v1_protocol: true)
+  def v04_root_meta(payload)
+    payload.first.find { |s| s["parent_id"].to_i.zero? }.fetch("meta")
+  end
 
-      child_meta = ->(payload) { payload.first.find { |s| s["span_id"] == 2 }.fetch("meta") }
-      expect(child_meta.call(v04)).not_to have_key("version")
+  describe "sampling priority" do
+    # The first trace is kept by a custom sampler that never decides a
+    # priority; the others carry an explicit one.
+    let(:priority_traces) do
+      lambda do
+        explicit = [0, 1, 2, -1].each_with_index.map do |priority, i|
+          segment([span("p#{i}", id: 10 + i, parent_id: 0, trace_id: 0x100 + i)],
+            root_span_id: 10 + i, sampling_priority: priority)
+        end
+        [traced_segment(sampler: Datadog::Tracing::Sampling::AllSampler.new)] + explicit
+      end
+    end
+
+    def v04_priorities(payload)
+      payload.map do |chunk|
+        chunk.map { |s| s.fetch("metrics", {})["_sampling_priority_v1"] }.compact.first&.to_f
+      end
+    end
+
+    it "is left unset for traces a custom sampler keeps" do
+      trace = traced_segment(sampler: Datadog::Tracing::Sampling::AllSampler.new)
+
+      expect(trace.spans.map(&:name)).to eq(["op"])
+      expect(trace.sampling_priority).to be_nil
+    end
+
+    it "keeps an unset priority absent on the v0.4 path" do
+      expect(v04_priorities(send_v04(priority_traces, v1_protocol: false))).to eq([nil, 0.0, 1.0, 2.0, -1.0])
+    end
+
+    it "keeps an unset priority absent when V1 chunks are downgraded to v0.4" do
+      expect(v04_priorities(send_v04(priority_traces, v1_protocol: true))).to eq([nil, 0.0, 1.0, 2.0, -1.0])
+    end
+
+    # In v0.4 the Agent reads a missing priority as "no decision". The V1
+    # chunk priority is a plain int32, and the Agent decodes a missing one as
+    # 0 (auto reject), so these traces are sampled differently once on V1.
+    it "omits an unset priority from the V1 chunk, unlike an explicit zero" do
+      chunks = send_v1(priority_traces).fetch(:chunks)
+
+      expect(chunks.map { |c| c.fetch(:priority, :absent) }).to eq([:absent, 0, 1, 2, -1])
+    end
+  end
+
+  describe "hostname and client stats" do
+    {
+      "hostname reporting disabled" => [false, nil],
+      "hostname reporting enabled" => [true, nil],
+      "a custom hostname" => [true, "custom-host"],
+    }.each do |description, (report_hostname, custom_hostname)|
+      context "with #{description}" do
+        before do
+          allow(Datadog.configuration.tracing).to receive(:report_hostname).and_return(report_hostname)
+          allow(Datadog.configuration).to receive(:hostname).and_return(custom_hostname)
+        end
+
+        let(:expected_hostname) { custom_hostname || Datadog::Core::Environment::Socket.hostname if report_hostname }
+
+        # The agent asks for client-computed stats, and closing the transport
+        # flushes any stats the exporter computed.
+        it "reports the same hostname on every path and sends the same client stats" do
+          factory = -> { [traced_segment] }
+          v04_request, v04_history = exchange(factory, agent_v1: false, v1_protocol: false, client_drop_p0s: true)
+          v1_request, v1_history = exchange(factory, agent_v1: true, v1_protocol: true, client_drop_p0s: true)
+          downgraded_request, downgraded_history =
+            exchange(factory, agent_v1: false, v1_protocol: true, client_drop_p0s: true)
+
+          v1 = V1PayloadDecoder.decode(v1_request.fetch(:body))
+          v1_root = v1.fetch(:chunks).first.fetch(:spans).first
+          expect(
+            v04: v04_root_meta(MessagePack.unpack(v04_request.fetch(:body)))["_dd.hostname"],
+            v1_payload: v1[:hostname],
+            v1_span: v1_root.fetch(:attributes)["_dd.hostname"],
+            downgraded: v04_root_meta(MessagePack.unpack(downgraded_request.fetch(:body)))["_dd.hostname"],
+          ).to eq(v04: expected_hostname, v1_payload: expected_hostname, v1_span: expected_hostname,
+            downgraded: expected_hostname)
+
+          stats = [v04_history, v1_history, downgraded_history].map do |history|
+            history.select { |r| r.fetch(:path) == V1CapturingAgent::STATS_PATH }.map { |r| r.fetch(:body) }
+          end
+          expect(stats).to eq([[], [], []])
+        end
+      end
+    end
+  end
+
+  describe "span versions" do
+    before { allow(Datadog.configuration).to receive(:version).and_return("1.2.3") }
+
+    let(:versioned_trace) do
+      lambda do
+        root = span("web", id: 1, parent_id: 0, trace_id: 0x88, meta: {"version" => "1.2.3"})
+        other = span("db", id: 2, parent_id: 1, trace_id: 0x88, service: "db")
+        versioned = span("cache", id: 3, parent_id: 1, trace_id: 0x88, service: "cache", meta: {"version" => "7.0"})
+        [segment([other, versioned, root], root_span_id: 1, sampling_priority: 1)]
+      end
+    end
+
+    def v04_versions(payload)
+      payload.first.map { |s| [s.fetch("service"), s.fetch("meta", {})["version"]] }.to_h
+    end
+
+    it "keeps each span's own version on the v0.4 path" do
+      expect(v04_versions(send_v04(versioned_trace, v1_protocol: false)))
+        .to eq("svc" => "1.2.3", "db" => nil, "cache" => "7.0")
+    end
+
+    it "keeps each span's own version in V1 chunks" do
+      spans = send_v1(versioned_trace).fetch(:chunks).first.fetch(:spans)
+
+      expect(spans.map { |s| [s.fetch(:service), s[:version]] }.to_h)
+        .to eq("svc" => "1.2.3", "db" => nil, "cache" => "7.0")
+    end
+
+    it "keeps explicit span versions when V1 chunks are downgraded to v0.4" do
+      versions = v04_versions(send_v04(versioned_trace, v1_protocol: true))
+
+      expect(versions.slice("svc", "cache")).to eq("svc" => "1.2.3", "cache" => "7.0")
+    end
+
+    it "leaves spans of other services without a version when V1 chunks are downgraded to v0.4" do
+      versions = v04_versions(send_v04(versioned_trace, v1_protocol: true))
+
       pending "libdatadog's V1 to v0.4 downgrade fills an unset span version from the payload app_version"
-      expect(child_meta.call(downgraded)).not_to have_key("version")
+      expect(versions.fetch("db")).to be_nil
     end
   end
 
