@@ -1,0 +1,7 @@
+{
+  "type": "Fixed",
+  "product": "Profiling",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6891",
+  "message": "Fix a crash (`SIGSEGV`) on Ruby 4.1 that could occur when the profiler takes a sample while a new thread is still starting.",
+  "author": "@navidemad"
+}
