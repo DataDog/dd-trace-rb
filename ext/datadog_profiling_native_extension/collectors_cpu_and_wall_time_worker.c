@@ -535,6 +535,8 @@ static VALUE _native_initialize(int argc, VALUE *argv, DDTRACE_UNUSED VALUE _sel
 static void cpu_and_wall_time_worker_typed_data_mark(void *state_ptr) {
   cpu_and_wall_time_worker_state *state = (cpu_and_wall_time_worker_state *) state_ptr;
 
+  // Pin self across GC compaction so state->self_instance stays valid for hooks and postponed jobs
+  rb_gc_mark(state->self_instance);
   rb_gc_mark(state->thread_context_collector_instance);
   rb_gc_mark(state->idle_sampling_helper_instance);
   rb_gc_mark(state->owner_thread);

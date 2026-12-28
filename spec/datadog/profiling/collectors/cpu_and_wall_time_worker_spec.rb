@@ -1979,6 +1979,44 @@ RSpec.describe Datadog::Profiling::Collectors::CpuAndWallTimeWorker do
     end
   end
 
+  describe "GC compaction safety" do
+    let(:allocation_profiling_enabled) { true }
+
+    before do
+      skip "GC.verify_compaction_references is not supported on this Ruby version" unless GC.respond_to?(:verify_compaction_references)
+    end
+
+    def compact_heap
+      if RubyVersion.is?("< 3.2")
+        GC.verify_compaction_references(double_heap: true, toward: :empty)
+      else
+        GC.verify_compaction_references(expand_heap: true, toward: :empty)
+      end
+    end
+
+    it "keeps self_instance valid when compacted before start and between stop and restart" do
+      worker_holder = [build_another_instance]
+
+      compact_heap
+
+      worker_holder[0].start
+      worker_holder[0].wait_until_running
+      GC.start(full_mark: true, immediate_sweep: true)
+      expect(described_class._native_is_running?(worker_holder[0])).to be true
+
+      worker_holder[0].stop
+
+      compact_heap
+
+      worker_holder[0].start
+      worker_holder[0].wait_until_running
+      GC.start(full_mark: true, immediate_sweep: true)
+      expect(described_class._native_is_running?(worker_holder[0])).to be true
+    ensure
+      worker_holder&.[](0)&.stop
+    end
+  end
+
   def wait_until_running
     cpu_and_wall_time_worker.wait_until_running
   end
