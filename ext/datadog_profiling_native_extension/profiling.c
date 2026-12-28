@@ -43,6 +43,7 @@ static void *testing_is_current_thread_in_main_ractor_and_holding_the_gvl(void *
 static VALUE _native_install_holding_the_gvl_signal_handler(DDTRACE_UNUSED VALUE _self);
 static void holding_the_gvl_signal_handler(DDTRACE_UNUSED int _signal, DDTRACE_UNUSED siginfo_t *_info, DDTRACE_UNUSED void *_ucontext);
 static VALUE _native_trigger_holding_the_gvl_signal_handler_on(DDTRACE_UNUSED VALUE _self, VALUE background_thread);
+static VALUE _native_main_ractor_gvl_owner_valid_when_thread_id_unset(DDTRACE_UNUSED VALUE _self);
 static VALUE _native_enforce_success(DDTRACE_UNUSED VALUE _self, VALUE syserr_errno, VALUE with_gvl);
 static void *trigger_enforce_success(void *trigger_args);
 static VALUE _native_malloc_stats(DDTRACE_UNUSED VALUE _self);
@@ -99,6 +100,12 @@ void DDTRACE_EXPORT Init_datadog_profiling_native_extension(void) {
   );
   rb_define_singleton_method(testing_module, "_native_install_holding_the_gvl_signal_handler", _native_install_holding_the_gvl_signal_handler, 0);
   rb_define_singleton_method(testing_module, "_native_trigger_holding_the_gvl_signal_handler_on", _native_trigger_holding_the_gvl_signal_handler_on, 1);
+  rb_define_singleton_method(
+    testing_module,
+    "_native_main_ractor_gvl_owner_valid_when_thread_id_unset",
+    _native_main_ractor_gvl_owner_valid_when_thread_id_unset,
+    0
+  );
   rb_define_singleton_method(testing_module, "_native_enforce_success", _native_enforce_success, 2);
   rb_define_singleton_method(testing_module, "_native_malloc_stats", _native_malloc_stats, 0);
   rb_define_singleton_method(testing_module, "_native_safe_object_info", _native_safe_object_info, 1);
@@ -301,6 +308,10 @@ static VALUE _native_trigger_holding_the_gvl_signal_handler_on(DDTRACE_UNUSED VA
   rb_hash_aset(result, ID2SYM(rb_intern("ruby_thread_has_gvl_p")), holding_the_gvl_signal_handler_result[1]);
   rb_hash_aset(result, ID2SYM(rb_intern("is_current_thread_in_main_ractor_and_holding_the_gvl")), holding_the_gvl_signal_handler_result[2]);
   return result;
+}
+
+static VALUE _native_main_ractor_gvl_owner_valid_when_thread_id_unset(DDTRACE_UNUSED VALUE _self) {
+  return testing_main_ractor_gvl_owner_valid_when_thread_id_unset() ? Qtrue : Qfalse;
 }
 
 static VALUE _native_enforce_success(DDTRACE_UNUSED VALUE _self, VALUE syserr_errno, VALUE with_gvl) {
