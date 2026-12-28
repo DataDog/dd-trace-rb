@@ -1315,6 +1315,9 @@ static void initialize_native_thread_ids(VALUE thread, per_thread_context *threa
   snprintf(thread_context->thread_id, THREAD_ID_LIMIT_CHARS, "%"PRIu64" (%lu)", native_thread_id_for(thread), (unsigned long) thread_id_for(thread));
   thread_context->thread_id_char_slice = (ddog_CharSlice) {.ptr = thread_context->thread_id, .len = strlen(thread_context->thread_id)};
 
+  // Setting the baseline again would discard the cpu time used since the last sample
+  if (thread_context->thread_cpu_time_id.valid) return;
+
   thread_context->thread_cpu_time_id = thread_cpu_time_id_for(thread);
   thread_context->cpu_time_at_previous_sample_ns = cpu_time_now_ns(thread_context);
 }

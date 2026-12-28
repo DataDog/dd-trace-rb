@@ -2335,6 +2335,36 @@ RSpec.describe Datadog::Profiling::Collectors::ThreadContext do
       end
     end
 
+    context "when a thread is sampled by a thread_begin hook that runs before the profiler's" do
+      # The most recently enabled TracePoint runs first, so creating the collector must come before enabling the hook
+      it "does not discard the cpu time used by the thread since it was sampled" do
+        thread_context_collector
+        cpu_time_at_sample = nil
+        hook = TracePoint.new(:thread_begin) do
+          sample
+          cpu_time_at_sample = per_thread_context.fetch(Thread.current).fetch(:cpu_time_at_previous_sample_ns)
+        end
+
+        started = Queue.new
+        hook.enable
+        thread = Thread.new do
+          started << true
+          sleep
+        end
+        started.pop
+        hook.disable
+
+        expect(per_thread_context.fetch(thread)).to include(
+          thread_cpu_time_id_valid?: true,
+          cpu_time_at_previous_sample_ns: cpu_time_at_sample,
+        )
+      ensure
+        hook&.disable
+        thread&.kill
+        thread&.join
+      end
+    end
+
     context "after sampling" do
       before do
         @wall_time_before_sample_ns = Datadog::Core::Utils::Time.get_time(:nanosecond)
