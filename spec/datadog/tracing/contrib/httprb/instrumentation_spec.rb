@@ -16,6 +16,7 @@ require "datadog/tracing/contrib/span_attribute_schema_examples"
 require "datadog/tracing/contrib/peer_service_configuration_examples"
 require "datadog/tracing/contrib/svc_src_examples"
 require "datadog/tracing/contrib/http_examples"
+require "datadog/tracing/contrib/describes_enabled_examples"
 require "datadog/tracing/contrib/support/http"
 require "spec/support/thread_helpers"
 
@@ -352,6 +353,19 @@ RSpec.describe Datadog::Tracing::Contrib::Httprb::Instrumentation do
 
         expect(span.get_tag("http.url")).to eq("/sample/path")
       end
+    end
+
+    context "when deciding whether to trace a request" do
+      subject(:span_names) do
+        response
+        fetch_spans.map(&:name)
+      end
+
+      let(:traced_span_name) { "httprb.request" }
+      let(:matching_describes) { /localhost/ }
+      let(:other_describes) { /other\.example/ }
+
+      it_behaves_like "enabled setting of describes configurations", :httprb
     end
   end
 end
