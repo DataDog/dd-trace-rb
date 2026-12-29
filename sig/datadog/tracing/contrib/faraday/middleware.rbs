@@ -5,6 +5,8 @@ module Datadog
         class Middleware < ::Faraday::Middleware
           include Contrib::HttpAnnotationHelper
 
+          @middleware_options: Hash[untyped, untyped]
+
           def initialize: (untyped app, ?Hash[untyped, untyped] options) -> void
 
           def call: (untyped env) -> untyped
@@ -12,6 +14,10 @@ module Datadog
           private
 
           attr_reader app: untyped
+
+          attr_reader middleware_options: Hash[untyped, untyped]
+
+          def tracing_enabled?: (String? host) -> bool
 
           def annotate!: (untyped span, untyped env, untyped options) -> untyped
 

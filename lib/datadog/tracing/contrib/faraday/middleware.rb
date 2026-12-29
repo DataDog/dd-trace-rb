@@ -20,10 +20,12 @@ module Datadog
 
           def initialize(app, options = {})
             super(app)
-            @options = options
+            @middleware_options = options
           end
 
           def call(env)
+            return app.call(env) unless Tracing.enabled? && tracing_enabled?(env[:url].host)
+
             # Resolve configuration settings to use for this request.
             # Do this once to reduce expensive regex calls.
             request_options = build_request_options!(env)
@@ -42,7 +44,13 @@ module Datadog
 
           private
 
-          attr_reader :app
+          attr_reader :app, :middleware_options
+
+          # Returns whether the request to `host` is traced. An `enabled` option given to
+          # this middleware instance takes precedence over the integration settings.
+          def tracing_enabled?(host)
+            middleware_options.fetch(:enabled) { Datadog.configuration.tracing.integration_enabled?(:faraday, host) }
+          end
 
           # rubocop:disable Metrics/AbcSize
           def annotate!(span, env, options)
@@ -117,7 +125,7 @@ module Datadog
             datadog_configuration
               .options_hash # integration level settings
               .merge(datadog_configuration(env[:url].host).options_hash) # per-host override
-              .merge(@options) # middleware instance override
+              .merge(middleware_options) # middleware instance override
           end
 
           def datadog_configuration(host = :default)
