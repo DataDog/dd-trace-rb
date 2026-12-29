@@ -336,6 +336,8 @@ end
 
 `options` are keyword arguments for integration-specific configuration.
 
+The Active Record, Ethon, Excon, Faraday, HTTPClient, HTTP.rb, MongoDB, Net/HTTP and Redis integrations apply the `enabled` setting of a `describes` configuration to the matching hosts or connections. A `describes` configuration with `enabled: false` stops tracing them, and one with `enabled: true` traces them even when the integration is otherwise disabled, for example through its environment variable or a later `c.tracing.instrument :integration_name, enabled: false`. A `describes` configuration without `enabled` follows the integration's `enabled` setting.
+
 For a list of available integrations and their supported versions, see [Ruby Integration Compatibility][2].
 
 For a list of configuration options for the available integrations, refer to the following:
@@ -807,7 +809,7 @@ Excon.new(
 )
 ```
 
-Where `options` is a Hash that contains any of the parameters listed in the table above.
+Where `options` is a Hash that contains any of the parameters listed in the table above. An `enabled` option passed to `Middleware.with` decides for that connection.
 
 ### Faraday
 
@@ -837,7 +839,7 @@ end
 connection.get('/foo')
 ```
 
-A `describes` configuration that sets `enabled` decides for the matching hosts: `enabled: false` stops tracing them, and `enabled: true` keeps tracing them after a later `c.tracing.instrument :faraday, enabled: false`. A `describes` configuration without `enabled` follows the `enabled` setting of `c.tracing.instrument :faraday`. An `enabled` option passed to `builder.use(:datadog_tracing, ...)` decides for that connection.
+An `enabled` option passed to `builder.use(:datadog_tracing, ...)` decides for that connection.
 
 `options` are the following keyword arguments:
 
@@ -1346,8 +1348,6 @@ end
 
 content = Net::HTTP.get(URI('http://127.0.0.1/index.html'))
 ```
-
-A `describes` configuration that sets `enabled` decides for the matching hosts: `enabled: false` stops tracing them, and `enabled: true` keeps tracing them after a later `c.tracing.instrument :http, enabled: false`. A `describes` configuration without `enabled` follows the `enabled` setting of `c.tracing.instrument :http`.
 
 `options` are the following keyword arguments:
 
