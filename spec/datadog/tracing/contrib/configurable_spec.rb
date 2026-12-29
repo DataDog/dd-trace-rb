@@ -98,6 +98,67 @@ RSpec.describe Datadog::Tracing::Contrib::Configurable do
         end
       end
 
+      describe "#enabled?" do
+        subject(:enabled?) { configurable_object.enabled?(value) }
+
+        let(:value) { :foo }
+
+        context "when the value is :default" do
+          let(:value) { :default }
+
+          context "and the default configuration is disabled" do
+            before { configurable_object.configure(:default, enabled: false) }
+
+            it { is_expected.to be false }
+          end
+
+          context "and the default configuration is enabled" do
+            it { is_expected.to be true }
+          end
+        end
+
+        context "when no configuration matches the value" do
+          context "and the default configuration is disabled" do
+            before { configurable_object.configure(:default, enabled: false) }
+
+            it { is_expected.to be false }
+          end
+
+          context "and the default configuration is enabled" do
+            it { is_expected.to be true }
+          end
+        end
+
+        context "when the matching configuration sets enabled: true and the default configuration is disabled" do
+          before do
+            configurable_object.configure(:foo, enabled: true)
+            configurable_object.configure(:default, enabled: false)
+          end
+
+          it { is_expected.to be true }
+        end
+
+        context "when the matching configuration sets enabled: false and the default configuration is enabled" do
+          before { configurable_object.configure(:foo, enabled: false) }
+
+          it { is_expected.to be false }
+        end
+
+        context "when the matching configuration leaves enabled unset" do
+          before { configurable_object.configure(:foo, service_name: "bar") }
+
+          context "and the default configuration is disabled" do
+            before { configurable_object.configure(:default, enabled: false) }
+
+            it { is_expected.to be false }
+          end
+
+          context "and the default configuration is enabled" do
+            it { is_expected.to be true }
+          end
+        end
+      end
+
       describe "#configurations" do
         subject(:configurations) { configurable_object.configurations }
 

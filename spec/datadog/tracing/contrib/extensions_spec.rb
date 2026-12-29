@@ -198,6 +198,35 @@ RSpec.describe Datadog::Tracing::Contrib::Extensions do
           end
         end
 
+        describe "#integration_enabled?" do
+          subject(:integration_enabled?) { settings.integration_enabled?(integration_name, matcher) }
+
+          let(:matcher) { double("matcher") }
+
+          context "when the integration doesn't exist" do
+            it do
+              expect { settings.integration_enabled?(:foobar, matcher) }.to raise_error(
+                Datadog::Tracing::Contrib::Extensions::Configuration::Settings::InvalidIntegrationError,
+              )
+            end
+          end
+
+          context "when the integration is disabled and a described configuration for the key sets enabled: true" do
+            before do
+              settings.send(:instrument, integration_name, describes: matcher, enabled: true)
+              settings.send(:instrument, integration_name, enabled: false)
+            end
+
+            it { is_expected.to be true }
+          end
+
+          context "when the integration is disabled and no described configuration matches the key" do
+            before { settings.send(:instrument, integration_name, enabled: false) }
+
+            it { is_expected.to be false }
+          end
+        end
+
         describe "#instrument" do
           subject(:result) { settings.send(:instrument, integration_name, options) }
 
