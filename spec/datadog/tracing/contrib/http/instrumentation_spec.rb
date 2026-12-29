@@ -1,4 +1,5 @@
 require "datadog/tracing/contrib/support/spec_helper"
+require "datadog/tracing/contrib/describes_enabled_examples"
 
 require "datadog"
 require "net/http"
@@ -23,28 +24,15 @@ RSpec.describe Datadog::Tracing::Contrib::HTTP::Instrumentation do
       spans.map(&:name)
     end
 
+    let(:traced_span_name) { "http.request" }
+    let(:matching_describes) { /127\.0\.0\.1/ }
+    let(:other_describes) { /other\.example/ }
+
+    it_behaves_like "enabled setting of describes configurations", :http
+
     context "when tracing is disabled" do
       before do
         Datadog.configure { |c| c.tracing.enabled = false }
-      end
-
-      it("does not trace the request") { is_expected.to be_empty }
-    end
-
-    context "when the http integration is disabled after patching" do
-      before do
-        Datadog.configure { |c| c.tracing.instrument :http, enabled: false }
-      end
-
-      it("does not trace the request") { is_expected.to be_empty }
-    end
-
-    context "when the http integration is disabled after patching and the host has a describes override" do
-      before do
-        Datadog.configure do |c|
-          c.tracing.instrument :http, describes: /127\.0\.0\.1/, service_name: "override-service"
-          c.tracing.instrument :http, enabled: false
-        end
       end
 
       it("does not trace the request") { is_expected.to be_empty }
@@ -64,33 +52,6 @@ RSpec.describe Datadog::Tracing::Contrib::HTTP::Instrumentation do
       end
 
       it("does not trace the request") { is_expected.to be_empty }
-    end
-
-    context "when the host has a describes override with enabled: false" do
-      before do
-        Datadog.configure { |c| c.tracing.instrument :http, describes: /127\.0\.0\.1/, enabled: false }
-      end
-
-      it("does not trace the request") { is_expected.to be_empty }
-    end
-
-    context "when another host has a describes override with enabled: false" do
-      before do
-        Datadog.configure { |c| c.tracing.instrument :http, describes: /other\.example/, enabled: false }
-      end
-
-      it("traces the request") { is_expected.to eq(["http.request"]) }
-    end
-
-    context "when the host has a describes override with enabled: true and the http integration is disabled afterwards" do
-      before do
-        Datadog.configure do |c|
-          c.tracing.instrument :http, describes: /127\.0\.0\.1/, enabled: true
-          c.tracing.instrument :http, enabled: false
-        end
-      end
-
-      it("traces the request") { is_expected.to eq(["http.request"]) }
     end
 
     context "when the http integration is re-enabled after being disabled" do

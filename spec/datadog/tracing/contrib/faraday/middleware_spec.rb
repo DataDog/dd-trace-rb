@@ -5,6 +5,7 @@ require "datadog/tracing/contrib/environment_service_name_examples"
 require "datadog/tracing/contrib/span_attribute_schema_examples"
 require "datadog/tracing/contrib/peer_service_configuration_examples"
 require "datadog/tracing/contrib/svc_src_examples"
+require "datadog/tracing/contrib/describes_enabled_examples"
 require "datadog/tracing/contrib/support/http"
 
 require "faraday"
@@ -416,50 +417,16 @@ RSpec.describe "Faraday middleware" do
       spans.map(&:name)
     end
 
+    let(:traced_span_name) { "faraday.request" }
+    let(:matching_describes) { /example\.com/ }
+    let(:other_describes) { /other\.example/ }
+
+    it_behaves_like "enabled setting of describes configurations", :faraday
+
     context "when tracing is disabled" do
       before { Datadog.configure { |c| c.tracing.enabled = false } }
 
       it("does not trace the request") { is_expected.to be_empty }
-    end
-
-    context "when the faraday integration is disabled after patching" do
-      before { Datadog.configure { |c| c.tracing.instrument :faraday, enabled: false } }
-
-      it("does not trace the request") { is_expected.to be_empty }
-    end
-
-    context "when the host has a describes override without enabled and the faraday integration is disabled afterwards" do
-      before do
-        Datadog.configure do |c|
-          c.tracing.instrument :faraday, describes: /example\.com/, service_name: "host"
-          c.tracing.instrument :faraday, enabled: false
-        end
-      end
-
-      it("does not trace the request") { is_expected.to be_empty }
-    end
-
-    context "when the host has a describes override with enabled: false" do
-      before { Datadog.configure { |c| c.tracing.instrument :faraday, describes: /example\.com/, enabled: false } }
-
-      it("does not trace the request") { is_expected.to be_empty }
-    end
-
-    context "when another host has a describes override with enabled: false" do
-      before { Datadog.configure { |c| c.tracing.instrument :faraday, describes: /other\.example/, enabled: false } }
-
-      it("traces the request") { is_expected.to eq(["faraday.request"]) }
-    end
-
-    context "when the host has a describes override with enabled: true and the faraday integration is disabled afterwards" do
-      before do
-        Datadog.configure do |c|
-          c.tracing.instrument :faraday, describes: /example\.com/, enabled: true
-          c.tracing.instrument :faraday, enabled: false
-        end
-      end
-
-      it("traces the request") { is_expected.to eq(["faraday.request"]) }
     end
 
     context "when the middleware instance is given enabled: false" do
