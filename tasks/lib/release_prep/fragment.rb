@@ -166,10 +166,11 @@ module ReleasePrep
         without_code_spans(text).split.count { |token| token.match?(/[[:alnum:]]/) }
     end
 
-    # Code spans and e.g./i.e. are neutralized first, so paths and version
-    # numbers inside `code` never split a message that is one sentence.
+    # Code spans and dotted abbreviations (e.g., i.e., U.S.) are neutralized
+    # first, so neither paths and version numbers inside `code` nor the
+    # periods of an abbreviation split a message into extra sentences.
     def sentence_count(text)
-      without_code_spans(text).gsub(/\b(?:e\.g|i\.e)\./i, "").scan(/[.!?]+(?=\s|\z)/).size
+      without_code_spans(text).gsub(/\b(?:[[:alpha:]]\.){2,}/, "").scan(/[.!?]+(?=\s|\z)/).size
     end
   end
 end

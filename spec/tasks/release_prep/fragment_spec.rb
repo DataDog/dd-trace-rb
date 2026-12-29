@@ -243,9 +243,10 @@ RSpec.describe ReleasePrep::Fragment do
       expect(described_class.read(path).errors).to eq([])
     end
 
-    it "does not count code spans or e.g. as sentence breaks" do
+    it "does not count code spans or dotted abbreviations such as e.g. and U.S. as sentence breaks" do
       path = write_fragment("1.json",
-        valid_entry("message" => "Add support for `foo` 1.2.3 and `bar` 2.6.5, e.g. `foo-rails`."))
+        valid_entry("message" =>
+          "Fix `raise \"Stop. Retry.\"` crashes in U.S. regions, e.g. `us-east-1`. Upgrade `bar` to 2.6.5."))
 
       expect(described_class.read(path).errors).to eq([])
     end
