@@ -24,13 +24,14 @@ module Datadog
 
             # :yield: +response+
             def request(req, body = nil, &block)
+              return super unless Tracing.enabled?
+
               host, = host_and_port(req)
+              return super unless Datadog.configuration.tracing.integration_enabled?(:http, host)
+              return super if Contrib::HTTP.should_skip_tracing?(req)
+
               request_options = datadog_configuration(host)
               client_config = Datadog.configuration_for(self)
-
-              return super unless Tracing.enabled?
-              return super unless datadog_configuration[:enabled] && request_options[:enabled]
-              return super if Contrib::HTTP.should_skip_tracing?(req)
 
               Tracing.trace(Ext::SPAN_REQUEST) do |span, trace|
                 span.service = service_name(host, request_options, client_config)
