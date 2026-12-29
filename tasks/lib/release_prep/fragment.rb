@@ -37,6 +37,8 @@ module ReleasePrep
     # internal pointer customers have no use for.
     PR_REFERENCES = /#\d+|\b(?:PR|pull request)\b/i.freeze
 
+    CODE_SPAN = /`[^`]*`/.freeze
+
     # A GitHub handle, stored with the leading @ (e.g. "@octocat") so the credit
     # line in `to_s` is the value verbatim: one to thirty-nine characters of
     # alphanumerics or single hyphens, never starting or ending with a hyphen.
@@ -152,13 +154,16 @@ module ReleasePrep
     # fixes (e.g. `appsec.track_user_events`), so checks about prose never see
     # inside them.
     def without_code_spans(text)
-      text.gsub(/`[^`]*`/, "")
+      text.gsub(CODE_SPAN, "")
     end
 
     # Each code span is one identifier, so it counts as one word however
-    # long the setting name or path inside it.
+    # long the setting name or path inside it, and spans joined only by
+    # punctuation (`a`/`b`) count separately. Prose tokens without a letter
+    # or digit, such as a dash or the comma after a span, are not words.
     def word_count(text)
-      text.gsub(/`[^`]*`/, "code").split.size
+      text.scan(CODE_SPAN).size +
+        without_code_spans(text).split.count { |token| token.match?(/[[:alnum:]]/) }
     end
 
     # Code spans and e.g./i.e. are neutralized first, so paths and version

@@ -153,6 +153,24 @@ RSpec.describe ReleasePrep::Fragment do
       expect(described_class.read(path).errors).to eq([])
     end
 
+    it "counts code spans joined only by punctuation as separate words" do
+      path = write_fragment("1.json",
+        valid_entry("message" => ("a".."z").map { |letter| "`#{letter}`" }.join("/") + "."))
+
+      expect(described_class.read(path).errors)
+        .to contain_exactly(/message has 26 words, cap is 25/)
+    end
+
+    it "does not count a dash between words as a word" do
+      path = write_fragment("1.json",
+        valid_entry("message" =>
+          "one two three four five six seven eight nine ten eleven twelve \u2014 thirteen fourteen " \
+          "fifteen sixteen seventeen eighteen nineteen twenty twenty-one twenty-two twenty-three " \
+          "twenty-four twenty-five."))
+
+      expect(described_class.read(path).errors).to eq([])
+    end
+
     it "reports a lowercase product term, naming the canonical casing" do
       path = write_fragment("1.json", valid_entry("message" => "Fix the appsec rules."))
 
