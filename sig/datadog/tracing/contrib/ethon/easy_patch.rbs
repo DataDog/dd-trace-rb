@@ -20,6 +20,8 @@ module Datadog
 
             def datadog_span_started?: () -> untyped
 
+            def datadog_tracing_enabled?: () -> bool
+
             private
 
             attr_reader datadog_configuration: untyped
