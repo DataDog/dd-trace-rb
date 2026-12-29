@@ -28,6 +28,12 @@ module Datadog
               Ext::SPAN_SQL
             end
 
+            # Returns whether the query's connection is traced.
+            def self.trace?(_event, payload)
+              config = Utils.connection_config(payload[:connection], payload[:connection_id])
+              Datadog.configuration.tracing.integration_enabled?(:active_record, config)
+            end
+
             def self.on_start(span, event, _id, payload)
               config = Utils.connection_config(payload[:connection], payload[:connection_id])
               settings = Datadog.configuration.tracing[:active_record, config]
