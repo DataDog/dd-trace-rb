@@ -19,7 +19,16 @@ RSpec.describe Datadog::Profiling::Collectors::Stack do
   let(:raw_reference_stack) { stacks.fetch(:reference).freeze }
   let(:reference_stack) { convert_reference_stack(raw_reference_stack, module_names: false).freeze }
   let(:reference_stack_with_module_names) { convert_reference_stack(raw_reference_stack, module_names: true).freeze }
-  let(:gathered_stack) { stacks.fetch(:gathered).freeze }
+  let(:gathered_stack) do
+    # Ruby 4.1's backtrace API can allocate to recover a block's original scope after GC.
+    # The profiler must avoid allocating, so it reports "<top (freed)>". To compare the stacks,
+    # we restore "<top (required)>" here because the only scopes collected in these examples
+    # are the top levels of required files. Class and module bodies can also be collected,
+    # which is why the LabelScope spec checks the raw sample directly.
+    stacks.fetch(:gathered).each do |frame|
+      frame.label = frame.label.sub("<top (freed)>", "<top (required)>")
+    end.freeze
+  end
   let(:native_filenames_enabled) { false }
   let(:show_classes) { true }
 
@@ -777,7 +786,11 @@ RSpec.describe Datadog::Profiling::Collectors::Stack do
       context "when sampling the idle sampling helper thread" do
         let(:expected_method_name) { "_native_idle_sampling_loop" }
         let(:cpu_and_wall_time_worker) {
-          instance_double(Datadog::Profiling::Collectors::CpuAndWallTimeWorker, _native_profiler_internal_thread_done: nil)
+          instance_double(
+            Datadog::Profiling::Collectors::CpuAndWallTimeWorker,
+            _native_profiler_internal_thread_started: nil,
+            _native_profiler_internal_thread_done: nil,
+          )
         }
         let(:idle_sampling_helper) { Datadog::Profiling::Collectors::IdleSamplingHelper.new }
         let(:do_in_background_thread) do
@@ -951,6 +964,44 @@ RSpec.describe Datadog::Profiling::Collectors::Stack do
     end
   end
 
+  context "when sampling a block that outlives its class body" do
+    let(:can_collect_class_body) do
+      # TODO: Once Ruby 4.1.0 stable is released, remove the RUBY_DESCRIPTION check for preview1 and preview2.
+      RubyVersion.is?(">= 4.1") && !RUBY_DESCRIPTION.match?(/4\.1\.0preview[12]\b/) && !RubyVM.keep_script_lines
+    end
+
+    subject(:sampled_stack) do
+      stub_const("LabelScope", Class.new)
+      # A short-lived thread keeps stale references on the compiler's stack from pinning the class body.
+      callback = Thread.new do
+        eval(<<~RUBY, binding, "<compiled>") # rubocop:disable Style/EvalWithLocation
+          class LabelScope
+            proc { |&sample| sample.call }
+          end
+        RUBY
+      end.value
+      4.times { GC.start(full_mark: true, immediate_sweep: true) }
+
+      callback.call { sample_and_decode(Thread.current) }
+    end
+
+    context "when Ruby can collect the class body ISeq" do
+      before { skip "Ruby retains the class body ISeq" unless can_collect_class_body }
+
+      it "uses the freed root label" do
+        is_expected.to include(have_attributes(path: "<compiled>", label: "<top (freed)> (block)"))
+      end
+    end
+
+    context "when Ruby retains the class body ISeq" do
+      before { skip "Ruby can collect the class body ISeq" if can_collect_class_body }
+
+      it "preserves the class body label" do
+        is_expected.to include(have_attributes(path: "<compiled>", label: "<class:LabelScope> (block)"))
+      end
+    end
+  end
+
   context "when sampling a thread calling a method on a class nested under an anonymous module" do
     let(:show_classes) { true }
     let(:named_under_anonymous) do
@@ -1112,8 +1163,8 @@ RSpec.describe Datadog::Profiling::Collectors::Stack do
   end
 
   context "when sampling a thread with a stack that is deeper than the configured max_frames" do
-    let(:max_frames) { 5 }
-    let(:target_stack_depth) { 100 }
+    let(:max_frames) { 400 }
+    let(:target_stack_depth) { 500 }
     let(:thread_with_deep_stack) { DeepStackSimulator.thread_with_stack_depth(target_stack_depth) }
 
     let(:in_gc) { false }
@@ -1130,16 +1181,16 @@ RSpec.describe Datadog::Profiling::Collectors::Stack do
 
     context "when adjusted for missing frames" do
       let(:reference_stack) { super()[-(max_frames - 1)..-1] }
-      include_examples "matches the Ruby backtrace API in range", (-4..-1)
+      include_examples "matches the Ruby backtrace API in range", (-399..-1)
     end
 
     it "gathers max_frames frames from the root of the thread and replaces the topmost frame with a placeholder" do
-      expect(gathered_stack).to contain_exactly(
-        have_attributes(label: "Truncated Frames", path: "", lineno: 0),
-        have_attributes(label: "DeepStackSimulator#deep_stack_4"),
-        have_attributes(label: "DeepStackSimulator#deep_stack_3"),
-        have_attributes(label: "DeepStackSimulator.thread_with_stack_depth (block)"),
-        have_attributes(label: "DatadogThreadDebugger#initialize (block)"),
+      expect(gathered_stack).to match(
+        [
+          have_attributes(label: "Truncated Frames", path: "", lineno: 0),
+          *399.downto(2).map { |depth| have_attributes(label: "DeepStackSimulator#deep_stack_#{depth}") },
+          have_attributes(label: "DeepStackSimulator.thread_with_stack_depth (block)"),
+        ],
       )
     end
 
@@ -1253,16 +1304,16 @@ RSpec.describe Datadog::Profiling::Collectors::Stack do
   context "when max_frames is too small" do
     it "raises an ArgumentError" do
       expect do
-        sample(Thread.current, Datadog::Profiling::StackRecorder.for_testing, metric_values, labels, max_frames: 4)
-      end.to raise_error(ArgumentError)
+        sample(Thread.current, Datadog::Profiling::StackRecorder.for_testing, metric_values, labels, max_frames: 399)
+      end.to raise_error(ArgumentError, "Invalid max_frames: value must be >= 400")
     end
   end
 
   context "when max_frames is too large" do
     it "raises an ArgumentError" do
       expect do
-        sample(Thread.current, Datadog::Profiling::StackRecorder.for_testing, metric_values, labels, max_frames: 10_001)
-      end.to raise_error(ArgumentError)
+        sample(Thread.current, Datadog::Profiling::StackRecorder.for_testing, metric_values, labels, max_frames: 601)
+      end.to raise_error(ArgumentError, "Invalid max_frames: value must be <= 600")
     end
   end
 
@@ -1416,14 +1467,8 @@ class DeepStackSimulator
   def self.thread_with_stack_depth(depth)
     ready_queue = Queue.new
 
-    # In spec_helper.rb we have a DatadogThreadDebugger which is used to help us debug specs that leak threads.
-    # Since in this helper we want to have precise control over how many frames are on the stack of a given thread,
-    # we need to take into account that the DatadogThreadDebugger adds one more frame to the stack.
-    first_method =
-      (defined?(DatadogThreadDebugger) && Thread.include?(DatadogThreadDebugger)) ? :deep_stack_3 : :deep_stack_2
-
-    thread = Thread.new { DeepStackSimulator.new(target_depth: depth, ready_queue: ready_queue).send(first_method) }
-    thread.name = "Deep stack #{depth}" if thread.respond_to?(:name=)
+    thread = Thread.new { DeepStackSimulator.new(target_depth: depth, ready_queue: ready_queue).deep_stack_2 }
+    thread.name = "Deep stack #{depth}"
     ready_queue.pop
 
     thread

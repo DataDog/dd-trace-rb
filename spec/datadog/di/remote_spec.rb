@@ -1,5 +1,6 @@
 require "datadog/di/spec_helper"
 require "datadog/di"
+require "datadog/di/correlation_sampler"
 require "spec_helper"
 require "logger"
 
@@ -339,7 +340,7 @@ RSpec.describe Datadog::DI::Remote do
       end
 
       let(:guardrails_telemetry) do
-        Datadog::DI::GuardrailsTelemetry.new(settings: settings, logger: logger, telemetry: nil)
+        Datadog::DI::GuardrailsTelemetry.new(telemetry: nil)
       end
 
       let(:instrumenter) do
@@ -348,7 +349,9 @@ RSpec.describe Datadog::DI::Remote do
           capture_expression_evaluator: Datadog::DI::CaptureExpressionEvaluator.new(
             settings: settings, serializer: serializer, logger: logger,
             guardrails_telemetry: guardrails_telemetry, telemetry: nil,
-          ))
+          ),
+          correlation_sampler: Datadog::DI::CorrelationSampler.new,
+          metric_emitter: nil)
       end
 
       let(:probe_notification_builder) do
@@ -365,21 +368,11 @@ RSpec.describe Datadog::DI::Remote do
 
       let(:probe_manager) do
         Datadog::DI::ProbeManager.new(settings, instrumenter, probe_notification_builder, probe_notifier_worker, logger,
-          probe_repository, guardrails_telemetry: Datadog::DI::GuardrailsTelemetry.new(
-            settings: settings, logger: logger, telemetry: nil,
-          ))
+          probe_repository)
       end
 
       let(:agent_settings) do
         instance_double_agent_settings
-      end
-
-      let(:transport) do
-        instance_double(Datadog::DI::Transport)
-      end
-
-      let(:notifier_worker) do
-        Datadog::DI::ProbeNotifierWorker.new(settings, agent_settings, transport)
       end
 
       let(:stringified_probe_spec) do

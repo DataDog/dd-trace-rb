@@ -3,7 +3,7 @@ name: Update Internal Dependencies
 # A published release of a Datadog-owned gem (libdatadog, libddwaf,
 # datadog-ruby_core_source) sends `internal-dep-updated`, which starts this
 # workflow. It bumps the pins via `rake dependency:<gem>:pin[VERSION]` and opens
-# a draft PR. lock-dependency.yml then regenerates the gemfile.lockfiles on
+# a PR ready for review. lock-dependency.yml then regenerates the gemfile.lockfiles on
 # that PR, and this repo's CI on the PR validates the new dependency.
 
 on: # yamllint disable-line rule:truthy
@@ -37,19 +37,10 @@ jobs:
           persist-credentials: false
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@824c0e29fdfc7d689c191c27acc969d2d04b7dd8 # v1.331.0
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
           ruby-version: "4.0.1"
           bundler-cache: true
-
-      # Validate the dispatched version before writing anything. The senders'
-      # publish jobs already await the release (rubygems/release-gem runs
-      # rubygems-await), so the short timeout is a backstop, not a propagation wait.
-      - name: Await ${{ env.GEM }} release on rubygems.org
-        # zizmor: ignore[adhoc-packages] pinned tool install for validating a release, not an app dependency
-        run: |
-          gem install rubygems-await --version 0.5.4 --no-document
-          gem exec rubygems-await "${GEM}:${VERSION}" --timeout 60
 
       - name: Pin ${{ env.GEM }}
         run: bundle exec rake "dependency:${GEM}:pin[$VERSION]"
@@ -65,14 +56,14 @@ jobs:
 
       - name: Create Pull Request
         id: cpr
-        uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
+        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
         with:
           token: ${{ steps.generate-token.outputs.token }}
           branch: auto-generate/update-${{ env.GEM }}
           title: '[🤖] Update ${{ env.GEM }} ${{ env.VERSION }}'
           base: master
           labels: dev/internal
-          draft: true
+          draft: false
           commit-message: "[🤖] Update ${{ env.GEM }} ${{ env.VERSION }}: ${{github.server_url}}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
           delete-branch: true
           sign-commits: true

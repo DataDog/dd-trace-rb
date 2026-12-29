@@ -17,6 +17,8 @@ module Datadog
       :allocation_key,
       :serial_id,
       :extra_logging,
+      :features,
+      :dependency_evaluations,
       :log?,
       :error?,
       keyword_init: true,

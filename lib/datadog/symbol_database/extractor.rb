@@ -110,7 +110,7 @@ module Datadog
         :MODULE_CLASS_VARIABLES, :MODULE_CONSTANTS, :MODULE_AUTOLOAD_P, :MODULE_CONST_GET,
         :MODULE_CONST_DEFINED, :KERNEL_CLASS
 
-      # @param logger [Logger] Logger instance (SymbolDatabase::Logger facade or compatible)
+      # @param logger [SymbolDatabase::Logger] Logger instance
       # @param settings [Configuration::Settings] Tracer settings
       def initialize(logger:, settings:)
         @logger = logger
@@ -1023,7 +1023,7 @@ module Datadog
           end_line: end_line,
           targetable_lines: targetable_lines,
           language_specifics: {
-            visibility: klass ? method_visibility(klass, method_name) : "public", # steep:ignore
+            visibility: klass ? method_visibility(klass, method_name) : "public",
             method_type: "instance",
             arity: method.arity,
           },

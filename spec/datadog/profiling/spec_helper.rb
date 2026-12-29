@@ -58,7 +58,7 @@ module ProfileHelpers
     line_entry = location.line.first
     function = decoded_profile.function.find { |func| func.id == line_entry.function_id }
 
-    Frame.new(strings[function.name], strings[function.filename], line_entry.line).freeze
+    Frame.new(strings[function.name], strings[function.filename], line_entry.line)
   end
 
   def object_id_from(thread_id)

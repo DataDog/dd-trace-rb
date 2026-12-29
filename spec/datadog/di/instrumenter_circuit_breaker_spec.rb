@@ -2,6 +2,7 @@
 
 require "datadog/di/spec_helper"
 require "datadog/di/instrumenter"
+require "datadog/di/correlation_sampler"
 require_relative "hook_method"
 require_relative "hook_line_basic"
 
@@ -33,7 +34,7 @@ RSpec.describe "Datadog::DI::Instrumenter circuit breaker" do
   let(:logger) { logger_allowing_debug }
 
   let(:guardrails_telemetry) do
-    Datadog::DI::GuardrailsTelemetry.new(settings: settings, logger: logger, telemetry: nil)
+    Datadog::DI::GuardrailsTelemetry.new(telemetry: nil)
   end
 
   let(:capture_expression_evaluator) do
@@ -44,7 +45,9 @@ RSpec.describe "Datadog::DI::Instrumenter circuit breaker" do
   let(:instrumenter) do
     Datadog::DI::Instrumenter.new(settings, serializer, logger, code_tracker: nil,
       guardrails_telemetry: guardrails_telemetry,
-      capture_expression_evaluator: capture_expression_evaluator)
+      capture_expression_evaluator: capture_expression_evaluator,
+      correlation_sampler: Datadog::DI::CorrelationSampler.new,
+      metric_emitter: nil)
   end
 
   let(:responder) do
@@ -59,7 +62,7 @@ RSpec.describe "Datadog::DI::Instrumenter circuit breaker" do
         @observed_calls << context
       end
 
-      def probe_condition_evaluation_failed_callback(context, _expr, exc)
+      def probe_expression_evaluation_failed_callback(context, _expr, exc)
         raise "Unexpected condition failure: #{exc}"
       end
 
@@ -369,6 +372,7 @@ RSpec.describe "Datadog::DI::Instrumenter circuit breaker" do
       Datadog::DI::ProbeNotificationBuilder.new(
         settings, serializer, logger,
         capture_expression_evaluator: capture_expression_evaluator,
+        guardrails_telemetry: guardrails_telemetry, telemetry: nil,
       )
     end
 
@@ -401,7 +405,6 @@ RSpec.describe "Datadog::DI::Instrumenter circuit breaker" do
         probe_notifier_worker,
         logger,
         probe_repository,
-        guardrails_telemetry: guardrails_telemetry,
       )
     end
 

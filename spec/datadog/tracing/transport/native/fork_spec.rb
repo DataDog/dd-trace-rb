@@ -463,7 +463,11 @@ RSpec.describe "Native transport fork safety and cancellation" do
     it "restores the parent when a later global before-fork hook raises" do
       error = RuntimeError.new("later before-fork hook failed")
       fork_called = Queue.new
-      Datadog::Core::Utils::AtForkMonkeyPatch.at_fork(:before) { raise error }
+      Datadog::Core::Utils::AtForkMonkeyPatch.at_fork_blocks(
+        before: proc { raise error },
+        parent: proc {},
+        child: proc {},
+      )
 
       allow(exporter).to receive(:_native_before_fork).and_call_original
       allow(exporter).to receive(:_native_after_fork_in_parent).and_call_original

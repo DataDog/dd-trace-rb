@@ -47,7 +47,7 @@ RSpec.describe "DI probe removal via remote config" do
   end
 
   let(:component) do
-    Datadog::DI::Component.build(settings, agent_settings, logger, telemetry: telemetry).tap do |component|
+    Datadog::DI::Component.build(settings, agent_settings, logger, telemetry: telemetry, statsd: nil).tap do |component|
       if component.nil?
         raise "Component failed to create - unsuitable environment? Check log entries"
       end
@@ -119,6 +119,15 @@ RSpec.describe "DI probe removal via remote config" do
 
     ProbeRemovalSpecTargetClass.new.target_method
     component.probe_notifier_worker.flush
+
+    expect(input_transport).to have_received(:send_input).at_least(:once)
+  end
+
+  it "delivers a snapshot queued when the component shuts down" do
+    install_probe
+
+    ProbeRemovalSpecTargetClass.new.target_method
+    component.shutdown!
 
     expect(input_transport).to have_received(:send_input).at_least(:once)
   end

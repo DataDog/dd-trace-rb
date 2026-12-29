@@ -22,7 +22,12 @@ RSpec.describe "DI integration from remote config" do
 
   let(:telemetry) { instance_double(Datadog::Core::Telemetry::Component) }
 
-  let(:logger) { instance_double(Logger) }
+  let(:logger) do
+    instance_double(Logger).tap do |logger|
+      # The DI component's metric emitter logs its construction at debug.
+      allow(logger).to receive(:debug)
+    end
+  end
 
   let(:repository) { Datadog::Core::Remote::Configuration::Repository.new }
 
@@ -42,7 +47,7 @@ RSpec.describe "DI integration from remote config" do
     #
     # Call start! so RC change processing proceeds — DI::Remote.receivers
     # short-circuits when `component.started?` is false.
-    Datadog::DI::Component.build(settings, agent_settings, logger).tap do |component|
+    Datadog::DI::Component.build(settings, agent_settings, logger, telemetry: nil, statsd: nil).tap do |component|
       if component.nil?
         raise "Component failed to create - unsuitable environment? Check log entries"
       end
@@ -204,15 +209,14 @@ RSpec.describe "DI integration from remote config" do
       duration: Integer,
       host: nil,
       logger: {
-        method: "target_method",
+        method_name: "target_method",
         name: nil,
         thread_id: nil,
         thread_name: "Thread.main",
-        version: 2,
       },
       message: nil,
       process_tags: String,
-      runtime_id: String,
+      runtime_id: be_valid_uuid,
       service: "rspec",
       timestamp: Integer,
     }
@@ -409,7 +413,7 @@ RSpec.describe "DI integration from remote config" do
               parentId: nil,
               probeId: "11",
               probeVersion: 0,
-              runtimeId: String,
+              runtimeId: be_valid_uuid,
               status: "ERROR",
               exception: {
                 type: "Datadog::DI::Error::InvalidExpression",
@@ -477,17 +481,16 @@ RSpec.describe "DI integration from remote config" do
           duration: Integer,
           host: nil,
           logger: {
-            method: "target_method",
+            method_name: "target_method",
             name: nil,
             thread_id: nil,
             thread_name: "Thread.main",
-            version: 2,
           },
           # false is the result of first expression evaluation
           # second expression fails evaluation
           message: "hello false[evaluation error]",
           process_tags: String,
-          runtime_id: String,
+          runtime_id: be_valid_uuid,
           service: "rspec",
           timestamp: Integer,
         }
@@ -656,16 +659,15 @@ RSpec.describe "DI integration from remote config" do
           duration: Integer,
           host: nil,
           logger: {
-            method: nil,
+            method_name: nil,
             name: "instrumentation_integration_test_class.rb",
             thread_id: nil,
             thread_name: "Thread.main",
-            version: 2,
           },
           # No message since we stopped execution at condition evaluation.
           message: nil,
           process_tags: String,
-          runtime_id: String,
+          runtime_id: be_valid_uuid,
           service: "rspec",
           timestamp: Integer,
         }
@@ -743,15 +745,14 @@ RSpec.describe "DI integration from remote config" do
             duration: Integer,
             host: nil,
             logger: {
-              method: nil,
+              method_name: nil,
               name: "instrumentation_integration_test_class.rb",
               thread_id: nil,
               thread_name: "Thread.main",
-              version: 2,
             },
             message: nil,
             process_tags: String,
-            runtime_id: String,
+            runtime_id: be_valid_uuid,
             service: "rspec",
             timestamp: Integer,
           }

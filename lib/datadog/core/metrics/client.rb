@@ -3,13 +3,13 @@
 require_relative "../utils/time"
 require_relative "../utils/only_once"
 require_relative "../telemetry/logger"
-require_relative "../configuration/ext"
 
 require_relative "ext"
 require_relative "options"
 require_relative "helpers"
 require_relative "logging"
 require_relative "metric"
+require_relative "dogstatsd"
 
 module Datadog
   module Core
@@ -28,7 +28,7 @@ module Datadog
           @logger = logger
           @statsd =
             if supported?
-              statsd || default_statsd_client
+              statsd
             else
               ignored_statsd_warning if statsd
               nil
@@ -37,12 +37,7 @@ module Datadog
         end
 
         def supported?
-          version = dogstatsd_version
-
-          !version.nil? && version >= Gem::Version.new("3.3.0") &&
-            # dogstatsd-ruby >= 5.0 & < 5.2.0 has known issues with process forks
-            # and do not support the single thread mode we use to avoid this problem.
-            !(version >= Gem::Version.new("5.0") && version < Gem::Version.new("5.3"))
+          Dogstatsd.supported?(dogstatsd_version)
         end
 
         def enabled?
@@ -51,36 +46,6 @@ module Datadog
 
         def enabled=(enabled)
           @enabled = (enabled == true)
-        end
-
-        def default_hostname
-          DATADOG_ENV.fetch(Configuration::Ext::Agent::ENV_DEFAULT_HOST, Ext::DEFAULT_HOST)
-        end
-
-        def default_port
-          DATADOG_ENV.fetch(Configuration::Ext::Metrics::ENV_DEFAULT_PORT, Ext::DEFAULT_PORT).to_i
-        end
-
-        def default_statsd_client
-          require "datadog/statsd"
-
-          # Create a StatsD client that points to the agent.
-          #
-          # We use `single_thread: true`, as dogstatsd-ruby >= 5.0 creates a background thread
-          # by default, but does not handle forks correctly, causing resource leaks.
-          #
-          # Using dogstatsd-ruby >= 5.0 is still valuable, as it supports
-          # transparent batch metric submission, which reduces submission
-          # overhead.
-          #
-          # Versions < 5.0 are always single-threaded, but do not have the kwarg option.
-          options = if dogstatsd_version >= Gem::Version.new("5.2")
-            {single_thread: true}
-          else
-            {}
-          end
-
-          Datadog::Statsd.new(default_hostname, default_port, **options)
         end
 
         def configure(options = {})
@@ -152,19 +117,10 @@ module Datadog
 
           # Calculate time, send it as a distribution.
           start = Utils::Time.get_time
-          yield
-        ensure
           begin
-            if send_stats? && !start.nil?
-              finished = Utils::Time.get_time
-              distribution(stat, (finished - start) * 1000, options)
-            end
-          rescue => e
-            # TODO: Likely to be redundant, since `distribution` handles its own errors.
-            logger.error(
-              "Failed to send time stat. Cause: #{e.class}: #{e.message} Source: #{Array(e.backtrace).first}",
-            )
-            telemetry.report(e, description: "Failed to send time stat")
+            yield
+          ensure
+            distribution(stat, (Utils::Time.get_time - start) * 1000, options) if send_stats?
           end
         end
 
@@ -172,21 +128,12 @@ module Datadog
           metrics.each { |m| send(m.type, *[m.name, m.value, m.options].compact) }
         end
 
-        def close
-          @statsd.close if @statsd&.respond_to?(:close)
-        end
-
         private
 
         def dogstatsd_version
           return @dogstatsd_version if instance_variable_defined?(:@dogstatsd_version)
 
-          @dogstatsd_version = (
-            defined?(Datadog::Statsd::VERSION) &&
-              Datadog::Statsd::VERSION &&
-              Gem::Version.new(Datadog::Statsd::VERSION)
-          ) ||
-            Gem.loaded_specs["dogstatsd-ruby"]&.version
+          @dogstatsd_version = Dogstatsd.installed_version
         end
 
         IGNORED_STATSD_ONLY_ONCE = Utils::OnlyOnce.new

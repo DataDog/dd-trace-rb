@@ -86,6 +86,7 @@ require "datadog"
 # currently integrated into the Ruby tracer due to being under development.
 require "datadog/di"
 require "datadog/di/logger"
+require "datadog/di/correlation_sampler"
 require "datadog/di/proc_responder"
 require "datadog/core/configuration/agent_settings_resolver"
 require "datadog/core/telemetry/component"
@@ -115,7 +116,7 @@ class DIInstrumentBenchmark
 
   # The process-wide global rate limiters are orthogonal admission control
   # and must not pollute per-call wrapper-cost measurement. BenchInstrumenter
-  # overrides the public probe_global_rate_limiter seam to return a limiter
+  # overrides the public global_log_rate_limiter seam to return a limiter
   # whose admission the benchmark toggles, so a single instrumenter isolates
   # the firing branch (admit) and the global-reject branch (reject).
   # Production wiring is unchanged; these are benchmark-only.
@@ -137,7 +138,7 @@ class DIInstrumentBenchmark
   end
 
   class BenchInstrumenter < Datadog::DI::Instrumenter
-    def probe_global_rate_limiter(*)
+    def global_log_rate_limiter
       ToggleLimiter
     end
   end
@@ -171,9 +172,7 @@ class DIInstrumentBenchmark
     # so the instrumenter's logger.trace calls on the global-rate-limit
     # skip path resolve; stdlib Logger has no trace method.
     di_logger = Datadog::DI::Logger.new(settings, logger)
-    guardrails_telemetry = Datadog::DI::GuardrailsTelemetry.new(
-      settings: settings, logger: di_logger, telemetry: telemetry,
-    )
+    guardrails_telemetry = Datadog::DI::GuardrailsTelemetry.new(telemetry: telemetry)
     serializer = Datadog::DI::Serializer.new(settings, redactor, logger: di_logger, guardrails_telemetry: guardrails_telemetry)
     @instrumenter = BenchInstrumenter.new(settings, serializer, di_logger,
       code_tracker: Datadog::DI.code_tracker, telemetry: telemetry,
@@ -181,7 +180,9 @@ class DIInstrumentBenchmark
       capture_expression_evaluator: Datadog::DI::CaptureExpressionEvaluator.new(
         settings: settings, serializer: serializer, logger: di_logger,
         guardrails_telemetry: guardrails_telemetry, telemetry: telemetry,
-      ))
+      ),
+      correlation_sampler: Datadog::DI::CorrelationSampler.new,
+      metric_emitter: nil)
   end
 
   # Run one Benchmark.ips measurement for the given report label. The target
