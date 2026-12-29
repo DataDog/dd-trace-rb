@@ -110,9 +110,13 @@ module Datadog
             # fall back to default quantization rather than raising InvalidOptionError.
             quantize_options = (configuration.option_defined?(:quantize) && configuration[:quantize]) || {}
 
-            # A Rack 3 multi-value header is an Array; HTTP.url needs a String.
-            header_value = header_value.join(",") if header_value.is_a?(Array)
-            Contrib::Utils::Quantization::HTTP.url(header_value, quantize_options)
+            # A Rack 3 multi-value header is an Array. Each URL is quantized on
+            # its own because the URL parser reads joined URLs as a single URL.
+            if header_value.is_a?(Array)
+              header_value.map { |url| Contrib::Utils::Quantization::HTTP.url(url, quantize_options) }.join(",")
+            else
+              Contrib::Utils::Quantization::HTTP.url(header_value, quantize_options)
+            end
           end
 
           # Datadog-originated requests use these headers for request attribution.

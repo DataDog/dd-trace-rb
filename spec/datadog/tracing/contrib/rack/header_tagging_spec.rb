@@ -324,6 +324,18 @@ RSpec.describe Datadog::Tracing::Contrib::Rack::HeaderTagging do
           }.to("myapp:callback?token")
         end
       end
+
+      context "when the header has multiple values" do
+        let(:headers) do
+          {"Location" => ["http://example.com/first?one=1", "http://example.com/second?two=2"]}
+        end
+
+        it "quantizes the URL query string of each value and joins the values" do
+          expect { tag_response_headers }.to change {
+            span_op.get_tag("http.response.headers.location")
+          }.to("http://example.com/first?one,http://example.com/second?two")
+        end
+      end
     end
 
     context "when a URL-bearing response header is tagged via global header tags" do
@@ -334,17 +346,14 @@ RSpec.describe Datadog::Tracing::Contrib::Rack::HeaderTagging do
 
       after { Datadog.configuration.tracing.header_tags = [] }
 
-      # Rack 3 represents multi-value response headers as an Array; the global
-      # DD_TRACE_HEADER_TAGS path does not join them, so this exercises the
-      # Array-to-String coercion before quantization.
       let(:headers) do
-        {"Location" => ["http://example.com/callback?token=abc123"]}
+        {"Location" => ["http://example.com/first?one=1", "http://example.com/second?two=2"]}
       end
 
-      it "joins multi-value headers and quantizes the URL query string" do
+      it "quantizes the URL query string of each value of a multi-value header and joins the values" do
         expect { tag_response_headers }.to change {
           span_op.get_tag("http.response.headers.location")
-        }.to("http://example.com/callback?token")
+        }.to("http://example.com/first?one,http://example.com/second?two")
       end
     end
   end
