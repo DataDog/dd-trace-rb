@@ -100,7 +100,7 @@ Name one symptom, one trigger, and one scope. Put other effects and
 example platforms in the PR description.
 
 If the message is too long, cut the explanation first. Keep the effect, who
-is affected, and how to enable or opt out.
+is affected, and any setting the user needs to enable the change or opt out.
 
 - Structure depends on the type:
   - `Fixed`: one symptom users recognize, such as the log line, error, or
@@ -128,16 +128,24 @@ is affected, and how to enable or opt out.
     Show class and module names in profiler stack frames (`Foo::Bar#baz` instead of `baz`); enable it with `DD_PROFILING_EXPERIMENTAL_SHOW_CLASSES_ENABLED=true`.
     ```
 
-  - `Changed`: the new behavior, then how to restore the old behavior
-    when that is possible. Say why it matters only if the message still
-    fits the word limit.
+  - `Changed`: the new behavior. Say how to restore the old behavior only
+    when some users may need it back, for example when they lose output
+    they rely on. If the new behavior is expected to work for everyone,
+    leave out the opt-out: readers would apply it just in case. Say why
+    the change matters only if the message still fits the word limit.
 
     ```markdown
     <!-- Bad: no way to get the old behavior back -->
     Move the gem's diagnostic logs from stdout to stderr, so stdout stays clean for application output.
 
-    <!-- Good: new behavior + how to revert -->
+    <!-- Good: new behavior + how to revert, for users whose log collection reads stdout -->
     Move the gem's diagnostic logs from stdout to stderr; restore the old default with `c.logger.instance = Datadog::Core::Logger.new($stdout)` in `Datadog.configure`.
+
+    <!-- Bad: an opt-out for a new default that is expected to work for everyone -->
+    Show class and module names in profiler stack frames by default (`Foo::Bar#baz` instead of `baz`); set `DD_PROFILING_EXPERIMENTAL_SHOW_CLASSES_ENABLED=false` to restore the old names.
+
+    <!-- Good: new behavior only -->
+    Show class and module names in profiler stack frames by default (`Foo::Bar#baz` instead of `baz`).
     ```
 
 - Describe the change in user terms. No code-review jargon ("refactored",
