@@ -1,0 +1,17 @@
+module Datadog
+  module Tracing
+    module Contrib
+      module Utils
+        module ViewPath
+          def self.normalize: (String path, base_path: String) -> String?
+
+          def self.remove_application_root: (String path) -> String
+
+          def self.application_root: () -> Pathname?
+
+          def self.directory_index: (String path, String base_path) -> Integer?
+        end
+      end
+    end
+  end
+end
