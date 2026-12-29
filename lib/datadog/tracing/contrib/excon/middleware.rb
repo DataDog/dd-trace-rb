@@ -20,12 +20,13 @@ module Datadog
 
           def initialize(stack, options = {})
             super(stack)
+            @middleware_options = options
             @default_options = datadog_configuration.options_hash.merge(options)
           end
 
           def request_call(datum)
             begin
-              unless datum.key?(:datadog_span)
+              if !datum.key?(:datadog_span) && tracing_enabled?(datum[:host])
                 @options = build_request_options!(datum)
                 span = Tracing.trace(Ext::SPAN_REQUEST)
                 trace = Tracing.active_trace
@@ -96,6 +97,14 @@ module Datadog
           end
 
           private
+
+          attr_reader :middleware_options
+
+          # Returns whether the request to `host` is traced. An `enabled` option given to
+          # this middleware takes precedence over the integration settings.
+          def tracing_enabled?(host)
+            middleware_options.fetch(:enabled) { Datadog.configuration.tracing.integration_enabled?(:excon, host) }
+          end
 
           def analytics_enabled?
             Contrib::Analytics.enabled?(@options[:analytics_enabled])

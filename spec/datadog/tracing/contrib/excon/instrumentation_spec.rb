@@ -6,6 +6,7 @@ require "datadog/tracing/contrib/span_attribute_schema_examples"
 require "datadog/tracing/contrib/peer_service_configuration_examples"
 require "datadog/tracing/contrib/svc_src_examples"
 require "datadog/tracing/contrib/support/http"
+require "datadog/tracing/contrib/describes_enabled_examples"
 
 require "excon"
 require "datadog"
@@ -318,6 +319,37 @@ RSpec.describe Datadog::Tracing::Contrib::Excon::Middleware do
       expect(response).to be_a_kind_of(::Excon::Response)
       expect(response.body).to eq("OK")
       expect(response.status).to eq(200)
+    end
+  end
+
+  context "when deciding whether to trace a request" do
+    subject(:span_names) do
+      connection.get(path: "/success")
+      spans.map(&:name)
+    end
+
+    let(:traced_span_name) { "excon.request" }
+    let(:matching_describes) { /example\.com/ }
+    let(:other_describes) { /other\.example/ }
+
+    it_behaves_like "enabled setting of describes configurations", :excon
+
+    context "when the middleware is given enabled: false" do
+      include_context "connection with custom middleware"
+
+      let(:middleware_options) { {enabled: false} }
+
+      it("does not trace the request") { is_expected.to be_empty }
+    end
+
+    context "when the middleware is given enabled: true and the excon integration is disabled after patching" do
+      include_context "connection with custom middleware"
+
+      let(:middleware_options) { {enabled: true} }
+
+      before { Datadog.configure { |c| c.tracing.instrument :excon, enabled: false } }
+
+      it("traces the request") { is_expected.to eq(["excon.request"]) }
     end
   end
 
