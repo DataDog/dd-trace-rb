@@ -5,7 +5,7 @@ module Datadog
         module HeaderTagging
           DATADOG_REQUEST_ATTRIBUTION_HEADERS: Array[String]
 
-          HEADERS_WITH_URLS: ::Array[::String]
+          HEADERS_WITH_URLS: Array[String]
 
           def self.tag_request_headers: (SpanOperation span, ::Rack::env | Header::RequestHeaderCollection env, Configuration::Settings configuration) -> void
 
