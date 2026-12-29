@@ -13,13 +13,19 @@ module Datadog
         module TraceMiddleware
           # Instruments {RedisClient::ConnectionMixin#call}.
           def call(command, redis_config)
-            config = resolve(redis_config)
+            server_url = redis_config.server_url
+            return super unless Datadog.configuration.tracing.integration_enabled?(:redis, server_url)
+
+            config = resolve(redis_config, server_url)
             TraceMiddleware.call(redis_config, command, config[:service_name], config[:command_args]) { super }
           end
 
           # Instruments {RedisClient::ConnectionMixin#call_pipelined}.
           def call_pipelined(commands, redis_config)
-            config = resolve(redis_config)
+            server_url = redis_config.server_url
+            return super unless Datadog.configuration.tracing.integration_enabled?(:redis, server_url)
+
+            config = resolve(redis_config, server_url)
             TraceMiddleware.call_pipelined(redis_config, commands, config[:service_name], config[:command_args]) { super }
           end
 
@@ -81,10 +87,10 @@ module Datadog
 
           private
 
-          def resolve(redis_config)
+          def resolve(redis_config, server_url)
             custom = redis_config.custom[:datadog] || {}
 
-            Datadog.configuration.tracing[:redis, redis_config.server_url].to_h.merge(custom)
+            Datadog.configuration.tracing[:redis, server_url].to_h.merge(custom)
           end
         end
       end

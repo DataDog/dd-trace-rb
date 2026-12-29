@@ -13,7 +13,7 @@ module Datadog
 
           def get_pipeline_commands: (untyped commands, untyped boolean) -> untyped
 
-          def resolve: (untyped redis_config) -> untyped
+          def resolve: (untyped redis_config, String server_url) -> untyped
         end
       end
     end
