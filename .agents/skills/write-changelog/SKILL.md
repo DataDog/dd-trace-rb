@@ -91,10 +91,10 @@ Read the diff and answer these questions:
 rules below. Passing them does not mean the message is good. Follow all the
 rules.
 
-Keep the message to one sentence of about 15 words, and at most 25 words.
-Only a long setting name or version list may go past 25 words. Write a
-full draft first. Then cut every clause that does not change what an
-affected user does.
+Keep the message to one sentence of about 15 words. `unreleased:lint`
+rejects a message over 25 words. Each code span counts as one word,
+however long the setting name inside it. Write a full draft first. Then
+cut every clause that does not change what an affected user does.
 
 Name one symptom, one trigger, and one scope. Put other effects and
 example platforms in the PR description.
@@ -206,10 +206,10 @@ is affected, and how to enable or opt out.
 
   ```markdown
   <!-- Bad: "significantly" with no number behind it -->
-  Reduce profiler overhead significantly for applications with many idle or blocked threads by skipping samples that would carry no new information; skipped threads are still reported each period.
+  Reduce profiler overhead significantly for applications with many idle or blocked threads by skipping samples that would carry no new information.
 
   <!-- Good -->
-  Reduce profiler overhead for applications with many idle or blocked threads by skipping samples that would carry no new information; skipped threads are still reported each period.
+  Reduce profiler overhead for applications with many idle or blocked threads by skipping samples that would carry no new information.
   ```
 
 ## Before finishing
