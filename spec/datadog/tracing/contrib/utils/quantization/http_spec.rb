@@ -297,6 +297,16 @@ RSpec.describe Datadog::Tracing::Contrib::Utils::Quantization::HTTP do
     subject(:result) { described_class.query(query, options) }
 
     context "given a query" do
+      context "and nil options" do
+        let(:options) { nil }
+
+        context "with an invalid byte sequence" do
+          let(:query) { "foo\255=foo" }
+
+          it { is_expected.to eq("?") }
+        end
+      end
+
       context "and no options" do
         let(:options) { {} }
 

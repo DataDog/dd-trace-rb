@@ -191,7 +191,8 @@ module Datadog
             def self.query(query, options = {})
               query!(query, options)
             rescue
-              return "" if options && options[:obfuscate]
+              return PLACEHOLDER unless options
+              return "" if options[:obfuscate]
 
               options[:placeholder] || PLACEHOLDER
             end
