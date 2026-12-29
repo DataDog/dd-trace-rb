@@ -5,8 +5,10 @@ module Datadog
         class HeaderTags
           EMPTY: Array[untyped]
 
+          type header_value = String | Array[String]
+
           interface _CaseInsensitiveHash
-            def []: (String) -> String?
+            def []: (String) -> header_value?
           end
 
           @header_tags: Array[String]
@@ -14,11 +16,16 @@ module Datadog
           @response_headers: Hash[String, String]
 
           def initialize: (Array[String] header_tags) -> void
-          attr_reader request_headers: ::Hash[::String, ::String]
-          attr_reader response_headers: ::Hash[::String, ::String]
-          def request_tags: (_CaseInsensitiveHash headers) -> Array[Array[String]]
-          def response_tags: (_CaseInsensitiveHash headers) -> Array[Array[String]]
+
+          def request_tags: (_CaseInsensitiveHash headers) ?{ (String header_name, header_value header_value) -> header_value } -> Array[[String, header_value]]
+
+          def response_tags: (_CaseInsensitiveHash headers) ?{ (String header_name, header_value header_value) -> header_value } -> Array[[String, header_value]]
+
           def to_s: () -> String
+
+          private
+
+          def collect_tags: (Hash[String, String] span_tags_by_header, _CaseInsensitiveHash headers) ?{ (String header_name, header_value header_value) -> header_value } -> Array[[String, header_value]]
         end
       end
     end

@@ -153,6 +153,51 @@ RSpec.describe Datadog::Tracing::Contrib::Rack::HeaderTagging do
           expect(span_op.get_tag("http.request.headers.referer")).to eq("http://example.com/search?q")
         end
       end
+
+      context "when the global header tags change while the request headers are tagged" do
+        before do
+          Datadog.configuration.tracing.header_tags = ["Referer:referer_url"]
+          renamed_header_tags = Datadog::Tracing::Configuration::HTTP::HeaderTags.new(["Referer:renamed_referer_url"])
+          allow(Datadog.configuration.tracing).to receive(:header_tags)
+            .and_return(Datadog.configuration.tracing.header_tags, renamed_header_tags)
+
+          described_class.tag_request_headers(span_op, env, configuration)
+        end
+
+        it "quantizes the URL query string under the tag name of the header tags used for extraction" do
+          expect(span_op.get_tag("referer_url")).to eq("http://example.com/search?q")
+        end
+      end
+    end
+
+    context "when global header tags map a header without a URL to the tag name of a URL-bearing header" do
+      let(:env) { {"HTTP_USER_AGENT" => "Example Browser/1.0"} }
+
+      before do
+        Datadog.configuration.tracing.header_tags = ["User-Agent:http.request.headers.referer"]
+        described_class.tag_request_headers(span_op, env, configuration)
+      end
+
+      it "tags the header value unchanged" do
+        expect(span_op.get_tag("http.request.headers.referer")).to eq("Example Browser/1.0")
+      end
+    end
+
+    context "when integration header tags capture a header whose tag name global header tags assign to a URL-bearing header" do
+      let(:env) { {"HTTP_X_REQUEST_ID" => "id 123"} }
+
+      before do
+        Datadog.configure do |c|
+          c.tracing.header_tags = ["Referer:http.request.headers.x-request-id"]
+          c.tracing.instrument :rack, headers: {request: ["X-Request-ID"]}
+        end
+
+        described_class.tag_request_headers(span_op, env, configuration)
+      end
+
+      it "tags the header value unchanged" do
+        expect(span_op.get_tag("http.request.headers.x-request-id")).to eq("id 123")
+      end
     end
   end
 

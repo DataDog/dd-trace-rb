@@ -84,6 +84,20 @@ RSpec.describe Datadog::Tracing::Configuration::HTTP::HeaderTags do
         expect(http_header_tags.to_s).to eq("my-header:My,Header-1_2.3/4@5")
       end
     end
+
+    context "with a block" do
+      subject(:tags) do
+        http_header_tags.public_send(:"#{direction}_tags", case_insensitive_hash) do |header_name, header_value|
+          "#{header_name}=#{header_value}"
+        end
+      end
+
+      let(:header_tags) { ["my-header:my-tag", "missing-header"] }
+
+      it "tags the block's return value for the configured header name and the value of each present header" do
+        is_expected.to contain_exactly(["my-tag", "my-header=MY-VALUE"])
+      end
+    end
   end
 
   context "with request headers" do
