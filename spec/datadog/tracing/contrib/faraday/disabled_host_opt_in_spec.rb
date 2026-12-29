@@ -58,8 +58,8 @@ RSpec.describe "Faraday host-scoped opt-in while disabled by default" do
     out.lines.find { |l| l.start_with?("RESULT") }.to_s.strip
   end
 
-  it "does not patch Faraday or trace any host for a host-scoped enabled: true" do
-    expect(run_scenario("host_opt_in")).to eq("RESULT patched=false default_enabled=false spans=[]")
+  it "patches Faraday and traces only the matching host for a host-scoped enabled: true" do
+    expect(run_scenario("host_opt_in")).to eq('RESULT patched=true default_enabled=false spans=["api.example.com"]')
   end
 
   it "still re-enables and traces Faraday for a plain enabled: true" do
