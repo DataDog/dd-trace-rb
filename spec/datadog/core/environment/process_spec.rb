@@ -94,42 +94,55 @@ RSpec.describe Datadog::Core::Environment::Process do
         skip "Rails 8 is only supported on CRuby" unless PlatformHelpers.mri?
       end
 
-      it "detects Rails process information correctly", ruby: ">= 3.2" do
-        project_root_directory = Dir.pwd
-
+      around do |example|
         Dir.mktmpdir do |tmp_dir|
-          Dir.chdir(tmp_dir) do
-            Bundler.with_unbundled_env do
-              _, _, _ = Open3.capture3("rails new test@_app --minimal --skip-active-record --skip-test --skip-keeps --skip-git --skip-docker")
-              expect(File.exist?("test@_app/Gemfile")).to be true
-            end
-
-            File.open("test@_app/Gemfile", "a") do |file|
-              file.puts "gem 'datadog', path: '#{project_root_directory}', require: false"
-            end
-            File.write("test@_app/config/initializers/process_initializer.rb", <<-RUBY)
-                        require 'datadog'
-                        Datadog.configure { }
-                        ActiveSupport.on_load(:after_initialize) do
-                            STDERR.puts "_dd.tags.process:\#{Datadog::Core::Environment::Process.serialized}"
-                            STDERR.flush
-                            Thread.new { Process.kill('TERM', Process.pid) }
-                        end
-            RUBY
-
-            Bundler.with_unbundled_env do
-              Dir.chdir("test@_app") do
-                _, _, _ = Open3.capture3("bundle install")
-                _, err, _ = Open3.capture3("bundle exec rails s")
-                expect(err).to include("entrypoint.workdir:test_app")
-                expect(err).to include("entrypoint.type:script")
-                expect(err).to include("entrypoint.name:rails")
-                expect(err).to include("entrypoint.basedir:bin")
-                expect(err).to include("rails.application:test_app")
-              end
-            end
-          end
+          Dir.chdir(tmp_dir) { example.run }
         end
+      end
+
+      # The generated application boots with the gemfile and lockfile of the
+      # test run, which the subprocesses inherit through BUNDLE_GEMFILE, so
+      # its gem versions are the locked versions of the test run. That
+      # gemfile contains no asset pipeline gem.
+      before do
+        _, rails_new_stderr, rails_new_status = Open3.capture3(
+          "rails", "new", "test@_app",
+          "--minimal",
+          "--skip-active-record",
+          "--skip-asset-pipeline",
+          "--skip-bundle",
+          "--skip-docker",
+          "--skip-git",
+          "--skip-keeps",
+          "--skip-test",
+        )
+        expect(rails_new_status).to be_success,
+          "rails new failed (#{rails_new_status}): #{output_excerpt(rails_new_stderr)}"
+
+        File.write("test@_app/config/initializers/process_initializer.rb", <<-RUBY)
+                    require 'datadog'
+                    Datadog.configure { }
+                    ActiveSupport.on_load(:after_initialize) do
+                        STDERR.puts "_dd.tags.process:\#{Datadog::Core::Environment::Process.serialized}"
+                        STDERR.flush
+                        Thread.new { Process.kill('TERM', Process.pid) }
+                    end
+        RUBY
+      end
+
+      def output_excerpt(output)
+        return output if output.bytesize <= 2000
+
+        "#{output.byteslice(0, 1000)}...#{output.byteslice(-1000, 1000)}"
+      end
+
+      it "detects Rails process information correctly", ruby: ">= 3.2" do
+        _, err, _ = Open3.capture3("bundle", "exec", "rails", "s", chdir: "test@_app")
+        expect(err).to include("entrypoint.workdir:test_app")
+        expect(err).to include("entrypoint.type:script")
+        expect(err).to include("entrypoint.name:rails")
+        expect(err).to include("entrypoint.basedir:bin")
+        expect(err).to include("rails.application:test_app")
       end
     end
   end
