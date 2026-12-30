@@ -18,7 +18,8 @@ module Datadog
           # fan-in from multiple sources is represented as distinct edges.
           module Consumer
             PENDING_BATCH_KEY = :datadog_racecar_data_streams_pending_batch
-            private_constant :PENDING_BATCH_KEY
+            BATCH_PATHWAY_CONTEXTS_KEY = :datadog_racecar_data_streams_batch_pathway_contexts
+            private_constant :PENDING_BATCH_KEY, :BATCH_PATHWAY_CONTEXTS_KEY
 
             # Extracts the DSM pathway context from a single message and records
             # a consume checkpoint.
@@ -117,14 +118,41 @@ module Datadog
               required_count == 1 || parameters.any? { |type, _| type == :opt || type == :rest }
             end
 
-            # Sets the consume checkpoint of every message in a batch. Racecar 2.x passes
-            # an Array of messages; earlier versions pass a ruby-kafka batch.
-            def self.set_batch_checkpoints(batch)
+            # Sets the consume checkpoint of every message in a batch, then runs the
+            # block with the pathway context of each message's checkpoint recorded for
+            # `set_message_checkpoint`. Racecar 2.x passes an Array of messages; earlier
+            # versions pass a ruby-kafka batch.
+            def self.checkpointing_batch(batch)
               messages = case batch
               when Array then batch
               else batch.messages
               end
-              messages.each { |message| set_consume_checkpoint(message) }
+              pathway_contexts = {}.compare_by_identity
+              messages.each do |message|
+                set_consume_checkpoint(message)
+                pathway_contexts[message] = Datadog::DataStreams.pathway_context
+              end
+
+              previous_pathway_contexts = Thread.current[BATCH_PATHWAY_CONTEXTS_KEY]
+              Thread.current[BATCH_PATHWAY_CONTEXTS_KEY] = pathway_contexts
+              begin
+                yield
+              ensure
+                Thread.current[BATCH_PATHWAY_CONTEXTS_KEY] = previous_pathway_contexts
+              end
+            end
+
+            # Sets the consume checkpoint of a message processed on its own. For a
+            # message of the batch being processed, as when a batch callback calls the
+            # single-message callback, it restores the pathway context of that
+            # message's batch checkpoint instead, so the message is counted once.
+            def self.set_message_checkpoint(message)
+              batch_pathway_context = Thread.current[BATCH_PATHWAY_CONTEXTS_KEY]&.[](message)
+              if batch_pathway_context
+                Datadog::DataStreams.pathway_context = batch_pathway_context
+              else
+                set_consume_checkpoint(message)
+              end
             end
 
             def self.prepended(base)
@@ -158,7 +186,7 @@ module Datadog
             # one message at a time.
             module MessageProcessor
               def process(message)
-                Consumer.set_consume_checkpoint(message)
+                Consumer.set_message_checkpoint(message)
 
                 super
               end
@@ -168,7 +196,7 @@ module Datadog
             # arguments after the message, which Racecar 1.x and early 2.x accept.
             module MessageProcessorWithOptionalArguments
               def process(message, *)
-                Consumer.set_consume_checkpoint(message)
+                Consumer.set_message_checkpoint(message)
 
                 super
               end
@@ -178,9 +206,7 @@ module Datadog
             # batches.
             module BatchProcessor
               def process_batch(batch)
-                Consumer.set_batch_checkpoints(batch)
-
-                super
+                Consumer.checkpointing_batch(batch) { super }
               end
             end
 
@@ -188,9 +214,7 @@ module Datadog
             # the batch, which Racecar 1.x and early 2.x accept.
             module BatchProcessorWithOptionalArguments
               def process_batch(batch, *)
-                Consumer.set_batch_checkpoints(batch)
-
-                super
+                Consumer.checkpointing_batch(batch) { super }
               end
             end
 

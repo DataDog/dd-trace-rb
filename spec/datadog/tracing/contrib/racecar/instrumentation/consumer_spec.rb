@@ -338,6 +338,55 @@ RSpec.describe Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer do
       expect(extracted).to eq(["ctx-a", "ctx-b"])
     end
 
+    context "with an application consumer whose process_batch calls process for each message" do
+      let(:processor_class) do
+        Class.new do
+          attr_reader :pathway_starts
+
+          def initialize
+            @pathway_starts = []
+          end
+
+          def process_batch(messages)
+            messages.each { |message| process(message) }
+          end
+
+          def process(_message)
+            @pathway_starts << Datadog::DataStreams.pathway_context.pathway_start
+          end
+        end
+      end
+
+      let(:first_pathway_start) { Time.at(1_700_000_000) }
+      let(:last_pathway_start) { Time.at(1_700_000_100) }
+
+      let(:messages) do
+        [first_pathway_start, last_pathway_start].map.with_index do |pathway_start, index|
+          encoded_context = Datadog::DataStreams::PathwayContext.new(
+            hash_value: 12345,
+            pathway_start: pathway_start,
+            current_edge_start: pathway_start,
+          ).encode_b64
+          build_message(topic: "source", offset: index, headers: {propagation_key => encoded_context})
+        end
+      end
+
+      it "sets one consume checkpoint per message" do
+        allow(Datadog::DataStreams).to receive(:set_consume_checkpoint).and_call_original
+
+        consume_batch
+
+        expect(Datadog::DataStreams).to have_received(:set_consume_checkpoint).twice
+      end
+
+      it "processes each message with the pathway context of its own checkpoint" do
+        consume_batch
+
+        expect(processor.pathway_starts[0]).to be_within(0.001).of(first_pathway_start)
+        expect(processor.pathway_starts[1]).to be_within(0.001).of(last_pathway_start)
+      end
+    end
+
     it "sets the consume checkpoints inside the batch processing span" do
       consume_batch
 

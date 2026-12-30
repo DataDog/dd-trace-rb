@@ -20,6 +20,8 @@ module Datadog
 
             PENDING_BATCH_KEY: Symbol
 
+            BATCH_PATHWAY_CONTEXTS_KEY: Symbol
+
             def self.set_consume_checkpoint: (_ConsumedMessage message) -> void
 
             def self.track_stored_offset: (_ConsumedMessage message) -> void
@@ -32,7 +34,9 @@ module Datadog
 
             def self.accepts_single_argument?: (Method method) -> bool
 
-            def self.set_batch_checkpoints: (_ConsumedBatch | Array[_ConsumedMessage] batch) -> void
+            def self.checkpointing_batch: [T] (_ConsumedBatch | Array[_ConsumedMessage] batch) { () -> T } -> T
+
+            def self.set_message_checkpoint: (_ConsumedMessage message) -> void
 
             def self.header_value: (Rdkafka::Consumer::Message::headers? headers, String key) -> String?
 
