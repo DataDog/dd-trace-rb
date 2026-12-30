@@ -235,6 +235,48 @@ RSpec.describe Datadog::Tracing::Contrib::StoreModel::Instrumentation do
     end
   end
 
+  context "with a block-scoped local trace and no local span started yet" do
+    it "does not trace" do
+      Datadog::Tracing.continue_trace!(nil) { customer_class.to_type.cast_value(payload) }
+
+      expect(spans).to be_empty
+    end
+  end
+
+  context "with a block-scoped local trace between local spans" do
+    def cast_between_local_spans
+      Datadog::Tracing.continue_trace!(nil) do
+        Datadog::Tracing.trace("before") {}
+        customer_class.to_type.cast_value(payload)
+        Datadog::Tracing.trace("after") {}
+      end
+    end
+
+    it "traces in the local trace" do
+      cast_between_local_spans
+
+      expect(store_model_spans).to have(1).item
+      expect(spans.map(&:trace_id).uniq).to have(1).item
+    end
+
+    context "when partial flush has flushed the earlier local span" do
+      before do
+        Datadog.configure do |c|
+          c.tracing.partial_flush.enabled = true
+          c.tracing.partial_flush.min_spans_threshold = 1
+        end
+      end
+
+      it "traces in the local trace" do
+        cast_between_local_spans
+
+        expect(traces).to have_at_least(2).items
+        expect(store_model_spans).to have(1).item
+        expect(spans.map(&:trace_id).uniq).to have(1).item
+      end
+    end
+  end
+
   context "when the integration is disabled" do
     let(:configuration_options) { {enabled: false} }
 

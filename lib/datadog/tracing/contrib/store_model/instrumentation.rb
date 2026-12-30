@@ -75,11 +75,14 @@ module Datadog
 
           # Store model types call each other recursively (nested models, polymorphic and
           # collection types delegate to element types), so only the outermost call is traced.
-          # Calls outside of an active trace are not traced, to avoid orphan single-span traces.
-          # A trace continued from upstream has no active span until the first local one opens.
+          # Calls are traced only in a trace that has an upstream parent or a started local span,
+          # to avoid orphan single-span traces.
           def self.trace(type, span_name, operation, payload)
-            active_span = Tracing.active_span
-            return yield(nil) if active_span.nil? && Tracing.active_trace&.parent_span_id.nil?
+            active_trace = Tracing.active_trace
+            return yield(nil) if active_trace.nil?
+            return yield(nil) unless active_trace.started? || active_trace.parent_span_id
+
+            active_span = active_trace.active_span
             return yield(nil) if active_span && SPAN_NAMES.include?(active_span.name)
             return yield(nil) unless Datadog.configuration.tracing[:store_model][:enabled]
 
