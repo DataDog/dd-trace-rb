@@ -52,18 +52,53 @@ CustomCops/EnvStringValidationCop:
   Exclude:
     - "lib/datadog/core/configuration/supported_configurations.rb"
 
-# Prevent direct Time.now usage in library code; Datadog::Core::Utils::Time.now
+# Prevent direct Time.now usage in library code and specs; Datadog::Core::Utils::Time.now
 # captures the original (non-monkey-patched) implementation once at load time,
 # so all callers observe a consistent, dependable current time.
+# In spec/, the files listed under Exclude predate this cop being applied there and are
+# grandfathered; remove a file from the list once it is cleaned up. New spec files are checked.
 CustomCops/TimeNowUsageCop:
   Enabled: true
   Description: 'Prevents direct usage of Time.now; use Datadog::Core::Utils::Time.now instead'
   SafeAutoCorrect: false
   Include:
     - "lib/**/*"
+    - "spec/**/*"
   Exclude:
     # This file defines Utils::Time.now itself, by aliasing the original ::Time.now.
     - "lib/datadog/core/utils/time.rb"
+    # This spec compares Utils::Time.now against the real ::Time.now.
+    - "spec/datadog/core/utils/time_spec.rb"
+    - "spec/datadog/appsec/integration/contrib/devise/signin_single_user_tracking_spec.rb"
+    - "spec/datadog/core/telemetry/request_spec.rb"
+    - "spec/datadog/data_streams/pathway_context_spec.rb"
+    - "spec/datadog/data_streams/processor_spec.rb"
+    - "spec/datadog/data_streams/transport/integration_spec.rb"
+    - "spec/datadog/di/transport/input_spec.rb"
+    - "spec/datadog/opentelemetry/logs_spec.rb"
+    - "spec/datadog/opentelemetry/sdk/id_generator_spec.rb"
+    - "spec/datadog/opentelemetry_spec.rb"
+    - "spec/datadog/profiling/collectors/cpu_and_wall_time_worker_spec.rb"
+    - "spec/datadog/profiling/collectors/discrete_dynamic_sampler_spec.rb"
+    - "spec/datadog/profiling/collectors/info_spec.rb"
+    - "spec/datadog/profiling/collectors/thread_context_spec.rb"
+    - "spec/datadog/profiling/exporter_spec.rb"
+    - "spec/datadog/profiling/stack_recorder_spec.rb"
+    - "spec/datadog/symbol_database/integration_spec.rb"
+    - "spec/datadog/symbol_database/remote_config_integration_spec.rb"
+    - "spec/datadog/tracing/contrib/aws/instrumentation_spec.rb"
+    - "spec/datadog/tracing/contrib/kafka/data_streams_spec.rb"
+    - "spec/datadog/tracing/contrib/karafka/data_streams_spec.rb"
+    - "spec/datadog/tracing/contrib/karafka/patcher_spec.rb"
+    - "spec/datadog/tracing/contrib/rack/configuration_spec.rb"
+    - "spec/datadog/tracing/contrib/rack/distributed_spec.rb"
+    - "spec/datadog/tracing/contrib/rack/integration_test_spec.rb"
+    - "spec/datadog/tracing/span_event_spec.rb"
+    - "spec/datadog/tracing/span_operation_spec.rb"
+    - "spec/datadog/tracing/span_spec.rb"
+    - "spec/datadog/tracing/trace_operation_spec.rb"
+    - "spec/datadog/tracing/transport/native/tracer_span_spec.rb"
+    - "spec/datadog/tracing/workers_integration_spec.rb"
 
 # module_function and extend self also define instance methods, unneeded in
 # modules that are never mixed in. Use def self.foo instead.
