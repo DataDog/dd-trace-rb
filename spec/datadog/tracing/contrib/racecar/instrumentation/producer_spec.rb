@@ -86,6 +86,19 @@ RSpec.describe Datadog::Tracing::Contrib::Racecar::Instrumentation::Producer do
       expect(headers[propagation_key]).to be_a(String)
     end
 
+    context "inside a span tagged by a consume checkpoint" do
+      it "keeps the span's consume pathway tag" do
+        Datadog::Tracing.trace("racecar.message") do |span|
+          Datadog::DataStreams.set_consume_checkpoint(type: "kafka", source: "in_topic")
+          consume_pathway_tag = span.get_tag("pathway.hash")
+
+          consumer_class.new.produce_test
+
+          expect(span.get_tag("pathway.hash")).to eq(consume_pathway_tag)
+        end
+      end
+    end
+
     context "with caller-provided headers that cannot be copied" do
       let(:caller_headers) do
         Class.new(Hash) do

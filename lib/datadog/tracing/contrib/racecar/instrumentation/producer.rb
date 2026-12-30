@@ -20,16 +20,32 @@ module Datadog
               begin
                 # Callers may pass frozen headers, such as those of a consumed rdkafka message.
                 injected_headers = headers.dup if headers
-                Datadog::DataStreams.set_produce_checkpoint(
-                  type: Ext::TAG_MESSAGING_SYSTEM,
-                  destination: topic,
-                  auto_instrumentation: true,
-                ) { |key, value| injected_headers[key] = value }
+                preserving_span_pathway_tag do
+                  Datadog::DataStreams.set_produce_checkpoint(
+                    type: Ext::TAG_MESSAGING_SYSTEM,
+                    destination: topic,
+                    auto_instrumentation: true,
+                  ) { |key, value| injected_headers[key] = value }
+                end
               rescue => e
                 Datadog.logger.debug { "Error setting DSM produce checkpoint: #{e.class}: #{e.message}" }
               end
 
               injected_headers
+            end
+
+            # Runs the block, then restores the pathway tag of the active span. Racecar
+            # has no produce span: a produce runs inside Racecar's processing span, whose
+            # tag links it to the consume checkpoint and which the produce checkpoint
+            # would otherwise overwrite.
+            def self.preserving_span_pathway_tag
+              span = Datadog::Tracing.active_span
+              pathway_tag = span&.get_tag(Datadog::DataStreams::Processor::PATHWAY_HASH_TAG)
+              begin
+                yield
+              ensure
+                span.set_tag(Datadog::DataStreams::Processor::PATHWAY_HASH_TAG, pathway_tag) if span && pathway_tag
+              end
             end
 
             # Instrumentation for `Racecar::Consumer#produce`.
