@@ -230,6 +230,17 @@ RSpec.describe Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer do
       end
     end
 
+    context "with a frozen application consumer" do
+      let(:processor) { processor_class.new.freeze }
+      let(:message) { build_message(headers: {}) }
+
+      it "still processes the message" do
+        consume
+
+        expect(processor.processed).to eq([message])
+      end
+    end
+
     context "with an application consumer whose process method takes two arguments" do
       let(:processor_class) do
         Class.new do

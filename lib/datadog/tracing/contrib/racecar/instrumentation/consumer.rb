@@ -89,6 +89,9 @@ module Datadog
               if instrumentable_processing_method?(racecar_consumer, :process_batch, BatchProcessor)
                 racecar_consumer.extend(BatchProcessor)
               end
+            rescue => e
+              # The application supplies the consumer instance, which may be frozen.
+              Datadog.logger.debug { "Error instrumenting Racecar consumer for DSM: #{e.class}: #{e.message}" }
             end
 
             def self.instrumentable_processing_method?(racecar_consumer, method_name, instrumentation)
