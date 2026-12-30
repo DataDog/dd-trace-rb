@@ -33,6 +33,9 @@ module Datadog
               end
 
               message.merge(headers: headers)
+            rescue => e
+              Datadog.logger.debug { "Error propagating context in WaterDrop message headers: #{e.class}: #{e.message}" }
+              message
             end
 
             private

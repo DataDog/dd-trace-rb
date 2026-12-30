@@ -115,6 +115,34 @@ RSpec.describe "WaterDrop middleware" do
         )
       end
 
+      context "with headers that cannot be copied" do
+        let(:headers) do
+          Class.new(Hash) do
+            def dup
+              raise TypeError, "can't dup"
+            end
+          end.new
+        end
+
+        it "returns the caller's message" do
+          message = {topic: "some_topic", payload: "hello", headers: headers}
+
+          expect(middleware.call(message)).to be(message)
+        end
+      end
+
+      context "when setting the checkpoint raises" do
+        before do
+          allow(Datadog::DataStreams).to receive(:set_produce_checkpoint).and_raise("checkpoint failed")
+        end
+
+        it "returns the caller's message" do
+          message = {topic: "some_topic", payload: "hello"}
+
+          expect(middleware.call(message)).to be(message)
+        end
+      end
+
       context "with a frozen message and frozen headers" do
         it "injects headers into a copy of the headers" do
           message = {topic: "some_topic", payload: "hello", headers: {"existing" => "header"}.freeze}.freeze
