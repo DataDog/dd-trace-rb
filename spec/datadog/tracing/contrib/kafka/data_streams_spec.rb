@@ -285,6 +285,39 @@ RSpec.describe "Kafka Data Streams instrumentation" do
     end
   end
 
+  describe "producer whose checkpoints another integration sets" do
+    before do
+      skip_if_libdatadog_not_supported
+    end
+
+    let(:producer) do
+      producer_class = Class.new do
+        def initialize
+          @pending_message_queue = [OpenStruct.new(topic: "test_topic", value: "test", headers: {})]
+        end
+
+        def deliver_messages
+          :delivered
+        end
+
+        def send_messages(messages)
+          messages
+        end
+
+        prepend Datadog::Tracing::Contrib::Kafka::Instrumentation::Producer
+      end
+      producer_class.new.extend(Datadog::Tracing::Contrib::Kafka::Instrumentation::Producer::ExternallyCheckpointed)
+    end
+
+    it "delivers and sends messages without setting checkpoints" do
+      allow(Datadog::DataStreams).to receive(:set_produce_checkpoint)
+
+      expect(producer.deliver_messages).to eq(:delivered)
+      expect(producer.send_messages([{topic: "test_topic", headers: {}}])).to eq([{topic: "test_topic", headers: {}}])
+      expect(Datadog::DataStreams).not_to have_received(:set_produce_checkpoint)
+    end
+  end
+
   describe "consumer whose checkpoints another integration sets" do
     before do
       skip_if_libdatadog_not_supported

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../ext"
+require_relative "../../kafka/instrumentation/producer"
 
 module Datadog
   module Tracing
@@ -48,6 +49,29 @@ module Datadog
 
                   super
                 end
+              end
+            end
+
+            # Instrumentation for `Racecar::Consumer#configure` in Racecar 0.4 to 1.x,
+            # which receives the ruby-kafka producer that the consumer produces through.
+            module LegacyConfiguration
+              def configure(producer:, **kwargs)
+                producer.extend(LegacyKafkaProducer) if producer && !producer.is_a?(LegacyKafkaProducer)
+
+                super
+              end
+            end
+
+            # Instrumentation for the ruby-kafka producer of a Racecar 0.4 to 1.x
+            # consumer. It sets the produce checkpoints of that producer, so the Kafka
+            # integration leaves the producer alone.
+            module LegacyKafkaProducer
+              include Contrib::Kafka::Instrumentation::Producer::ExternallyCheckpointed
+
+              def produce(value, topic:, headers: {}, **options)
+                headers = Producer.inject_pathway_context(topic, headers)
+
+                super
               end
             end
 

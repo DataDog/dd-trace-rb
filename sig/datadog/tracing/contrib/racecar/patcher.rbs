@@ -15,7 +15,9 @@ module Datadog
 
           def self.legacy_messages_have_headers?: () -> bool
 
-          def self.consumer_produce_accepts_headers?: () -> bool
+          def self.consumer_produce_declares_headers?: () -> bool
+
+          def self.consumer_produce_forwards_headers_to_ruby_kafka?: () -> bool
         end
       end
     end

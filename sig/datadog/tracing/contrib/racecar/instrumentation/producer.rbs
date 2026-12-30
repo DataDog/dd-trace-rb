@@ -16,6 +16,16 @@ module Datadog
               end
             end
 
+            module LegacyConfiguration
+              def configure: (producer: untyped, **untyped kwargs) -> void
+            end
+
+            module LegacyKafkaProducer
+              include Contrib::Kafka::Instrumentation::Producer::ExternallyCheckpointed
+
+              def produce: (any value, topic: String, ?headers: headers?, **any options) -> nil
+            end
+
             module Standalone
               def self.prepended: (Module base) -> void
 

@@ -15,6 +15,7 @@ require "racecar/cli"
 require "active_support"
 require "datadog"
 require "datadog/tracing/contrib/racecar/instrumentation/producer"
+require "datadog/tracing/contrib/kafka/instrumentation/producer"
 
 RSpec.describe Datadog::Tracing::Contrib::Racecar::Instrumentation::Producer do
   let(:propagation_key) { Datadog::DataStreams::Processor::PROPAGATION_KEY }
@@ -163,6 +164,101 @@ RSpec.describe Datadog::Tracing::Contrib::Racecar::Instrumentation::Producer do
       headers = producer.captured[:headers]
       expect(headers).to be_a(Hash)
       expect(headers[propagation_key]).to be_a(String)
+    end
+  end
+
+  describe "producing from a Racecar 1.x consumer" do
+    before do
+      skip_if_libdatadog_not_supported
+      allow(Datadog::DataStreams).to receive(:set_produce_checkpoint).and_call_original
+    end
+
+    # Stands in for the ruby-kafka producer, which queues produced messages until delivery.
+    let(:kafka_producer_class) do
+      Class.new do
+        attr_reader :delivered
+
+        def initialize
+          @pending_message_queue = []
+          @delivered = []
+        end
+
+        def produce(value, topic:, headers: {})
+          @pending_message_queue << Struct.new(:value, :topic, :headers).new(value, topic, headers)
+          nil
+        end
+
+        def deliver_messages
+          @delivered.concat(@pending_message_queue)
+          @pending_message_queue.clear
+        end
+      end
+    end
+
+    # Stands in for a Racecar 1.x consumer, which produces through the configured ruby-kafka producer.
+    let(:legacy_consumer_class) do
+      Class.new do
+        def configure(producer:)
+          @producer = producer
+        end
+
+        def produce_test(headers: {})
+          produce("payload", topic: "out_topic", headers: headers)
+        end
+
+        protected
+
+        def produce(value, **options)
+          @producer.produce(value, **options)
+        end
+
+        prepend Datadog::Tracing::Contrib::Racecar::Instrumentation::Producer::LegacyConfiguration
+      end
+    end
+
+    let(:kafka_producer) { kafka_producer_class.new }
+
+    def produce_and_deliver(headers: {})
+      consumer = legacy_consumer_class.new
+      consumer.configure(producer: kafka_producer)
+      consumer.produce_test(headers: headers)
+      kafka_producer.deliver_messages
+      kafka_producer.delivered.last.headers
+    end
+
+    it "injects pathway context into a copy of the message headers" do
+      headers = produce_and_deliver(headers: {"custom" => "value"}.freeze)
+
+      expect(headers).to include("custom" => "value")
+      expect(headers[propagation_key]).to be_a(String)
+    end
+
+    it "sets one produce checkpoint per message" do
+      produce_and_deliver
+
+      expect(Datadog::DataStreams).to have_received(:set_produce_checkpoint).once
+    end
+
+    context "when the Kafka integration instruments the producer's class" do
+      before { kafka_producer_class.prepend(Datadog::Tracing::Contrib::Kafka::Instrumentation::Producer) }
+
+      it "sets one produce checkpoint per message" do
+        produce_and_deliver
+
+        expect(Datadog::DataStreams).to have_received(:set_produce_checkpoint).once
+      end
+    end
+
+    context "when the Kafka integration instruments the producer's class after Racecar configured it" do
+      it "sets one produce checkpoint per message" do
+        consumer = legacy_consumer_class.new
+        consumer.configure(producer: kafka_producer)
+        kafka_producer_class.prepend(Datadog::Tracing::Contrib::Kafka::Instrumentation::Producer)
+        consumer.produce_test
+        kafka_producer.deliver_messages
+
+        expect(Datadog::DataStreams).to have_received(:set_produce_checkpoint).once
+      end
     end
   end
 end

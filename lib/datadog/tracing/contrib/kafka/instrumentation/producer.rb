@@ -11,8 +11,15 @@ module Datadog
               base.prepend(InstanceMethods)
             end
 
+            # Marks a ruby-kafka producer whose DSM produce checkpoints another
+            # integration sets; the instance methods below leave such a producer alone.
+            module ExternallyCheckpointed
+            end
+
             module InstanceMethods
               def deliver_messages
+                return super if is_a?(ExternallyCheckpointed)
+
                 if Datadog::DataStreams.enabled?
                   begin
                     pending_messages = instance_variable_get(:@pending_message_queue)
@@ -38,6 +45,8 @@ module Datadog
               end
 
               def send_messages(messages)
+                return super if is_a?(ExternallyCheckpointed)
+
                 if Datadog::DataStreams.enabled?
                   begin
                     messages.each do |message|

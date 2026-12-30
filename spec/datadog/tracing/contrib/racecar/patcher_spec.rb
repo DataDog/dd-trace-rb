@@ -364,6 +364,9 @@ RSpec.describe "Racecar patcher" do
         stub_const(
           "Racecar::Consumer",
           Class.new do
+            def configure(producer:)
+            end
+
             protected
 
             def produce(value, **options)
@@ -381,9 +384,9 @@ RSpec.describe "Racecar patcher" do
           end
         end
 
-        it "instruments Racecar::Consumer#produce" do
+        it "instruments the ruby-kafka producer configured into Racecar::Consumer" do
           expect(::Racecar::Consumer).to receive(:prepend)
-            .with(Datadog::Tracing::Contrib::Racecar::Instrumentation::Producer::Consumer)
+            .with(Datadog::Tracing::Contrib::Racecar::Instrumentation::Producer::LegacyConfiguration)
 
           patch_producer
         end

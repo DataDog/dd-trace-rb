@@ -47,7 +47,11 @@ module Datadog
           def self.patch_producer
             require_relative "instrumentation/producer"
 
-            ::Racecar::Consumer.prepend(Instrumentation::Producer::Consumer) if consumer_produce_accepts_headers?
+            if consumer_produce_declares_headers?
+              ::Racecar::Consumer.prepend(Instrumentation::Producer::Consumer)
+            elsif consumer_produce_forwards_headers_to_ruby_kafka?
+              ::Racecar::Consumer.prepend(Instrumentation::Producer::LegacyConfiguration)
+            end
             ::Racecar::Producer.prepend(Instrumentation::Producer::Standalone) if defined?(::Racecar::Producer)
           end
 
@@ -56,14 +60,20 @@ module Datadog
             !!(defined?(::Kafka::FetchedMessage) && ::Kafka::FetchedMessage.method_defined?(:headers))
           end
 
-          # Racecar 0.x and 1.x forward produce options to ruby-kafka, which accepts
-          # headers from 0.7.
-          def self.consumer_produce_accepts_headers?
+          # Racecar 2.x declares headers on `Racecar::Consumer#produce`.
+          def self.consumer_produce_declares_headers?
             return false unless defined?(::Racecar::Consumer) && ::Racecar::Consumer.method_defined?(:produce)
 
-            parameters = ::Racecar::Consumer.instance_method(:produce).parameters
-            return true if parameters.include?([:key, :headers])
-            return false unless parameters.any? { |type, _| type == :keyrest }
+            ::Racecar::Consumer.instance_method(:produce).parameters.include?([:key, :headers])
+          end
+
+          # Racecar 0.4 to 1.x receive a ruby-kafka producer in `Racecar::Consumer#configure`
+          # and forward produce options to it; ruby-kafka accepts headers from 0.7.
+          def self.consumer_produce_forwards_headers_to_ruby_kafka?
+            return false unless defined?(::Racecar::Consumer) &&
+              ::Racecar::Consumer.method_defined?(:produce) &&
+              ::Racecar::Consumer.method_defined?(:configure)
+            return false unless ::Racecar::Consumer.instance_method(:produce).parameters.any? { |type, _| type == :keyrest }
 
             !!(defined?(::Kafka::Producer) && ::Kafka::Producer.instance_method(:produce).parameters.include?([:key, :headers]))
           end
