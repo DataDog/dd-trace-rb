@@ -11,11 +11,11 @@ module Datadog
           # Instrumentation that sets Data Streams Monitoring consume checkpoints
           # and consumer lag offsets for messages consumed by Racecar.
           #
-          # In Racecar 2.x this wraps `Racecar::Runner#process` and `#process_batch`,
-          # where the individual rdkafka messages (with their headers) are available. A
-          # per-message checkpoint preserves N:M pathway topology: each message
-          # in a batch keeps its own upstream context, so fan-in from multiple
-          # sources is represented as distinct edges.
+          # Checkpoints are set in the application's Racecar consumer, which Racecar
+          # calls inside its message and batch processing spans, so those spans carry
+          # the consume pathway. A per-message checkpoint preserves N:M pathway
+          # topology: each message in a batch keeps its own upstream context, so
+          # fan-in from multiple sources is represented as distinct edges.
           module Consumer
             PENDING_BATCH_KEY = :datadog_racecar_data_streams_pending_batch
             private_constant :PENDING_BATCH_KEY
@@ -79,6 +79,24 @@ module Datadog
               value.is_a?(Array) ? value.last : value
             end
 
+            # Extends an application's Racecar consumer with checkpoints for the
+            # processing methods it defines. A method with an arity other than one is
+            # left for Racecar to reject.
+            def self.instrument_processor(racecar_consumer)
+              if instrumentable_processing_method?(racecar_consumer, :process, MessageProcessor)
+                racecar_consumer.extend(MessageProcessor)
+              end
+              if instrumentable_processing_method?(racecar_consumer, :process_batch, BatchProcessor)
+                racecar_consumer.extend(BatchProcessor)
+              end
+            end
+
+            def self.instrumentable_processing_method?(racecar_consumer, method_name, instrumentation)
+              racecar_consumer.respond_to?(method_name) &&
+                !racecar_consumer.is_a?(instrumentation) &&
+                racecar_consumer.method(method_name).arity == 1
+            end
+
             def self.prepended(base)
               base.prepend(InstanceMethods)
             end
@@ -86,19 +104,48 @@ module Datadog
             # Instance methods for consumer instrumentation
             module InstanceMethods
               def process(message)
-                Datadog::DataStreams.preserving_pathway_context do
-                  Consumer.set_consume_checkpoint(message)
-
-                  super
-                end
+                Datadog::DataStreams.preserving_pathway_context { super }
               end
 
               def process_batch(messages)
                 Datadog::DataStreams.preserving_pathway_context do
-                  messages.each { |message| Consumer.set_consume_checkpoint(message) }
-
                   Consumer.tracking_batch_offsets(messages) { super }
                 end
+              end
+            end
+
+            # Instrumentation for `Racecar::Runner#processor`, the application's
+            # Racecar consumer.
+            module RunnerProcessor
+              def processor
+                racecar_consumer = super
+                Consumer.instrument_processor(racecar_consumer) if racecar_consumer
+                racecar_consumer
+              end
+            end
+
+            # Instrumentation for an application's Racecar consumer that processes
+            # one message at a time.
+            module MessageProcessor
+              def process(message)
+                Consumer.set_consume_checkpoint(message)
+
+                super
+              end
+            end
+
+            # Instrumentation for an application's Racecar consumer that processes
+            # batches.
+            module BatchProcessor
+              def process_batch(batch)
+                # Racecar 2.x passes an Array of messages; earlier versions pass a ruby-kafka batch.
+                messages = case batch
+                when Array then batch
+                else batch.messages
+                end
+                messages.each { |message| Consumer.set_consume_checkpoint(message) }
+
+                super
               end
             end
 
@@ -139,29 +186,21 @@ module Datadog
               end
             end
 
-            # Instrumentation for the ruby-kafka consumer of a Racecar 1.x runner. It
-            # sets the consume checkpoints of that consumer, also when the Kafka
-            # integration instruments `Kafka::Consumer`.
+            # Instrumentation for the ruby-kafka consumer of a Racecar 1.x runner. The
+            # application's Racecar consumer sets the consume checkpoints of its
+            # messages, so the Kafka integration leaves this consumer alone.
             module LegacyKafkaConsumer
               include Contrib::Kafka::Instrumentation::Consumer::ExternallyCheckpointed
 
               def each_message(**kwargs)
                 super do |message|
-                  Datadog::DataStreams.preserving_pathway_context do
-                    Consumer.set_consume_checkpoint(message)
-
-                    yield message
-                  end
+                  Datadog::DataStreams.preserving_pathway_context { yield message }
                 end
               end
 
               def each_batch(**kwargs)
                 super do |batch|
-                  Datadog::DataStreams.preserving_pathway_context do
-                    batch.messages.each { |message| Consumer.set_consume_checkpoint(message) }
-
-                    yield batch
-                  end
+                  Datadog::DataStreams.preserving_pathway_context { yield batch }
                 end
               end
             end

@@ -30,16 +30,17 @@ module Datadog
 
             if ::Racecar::Runner.private_method_defined?(:process)
               # Racecar 2.x (rdkafka): the runner dispatches each message through
-              # `Runner#process`/`#process_batch`, where the rdkafka messages and
-              # their headers are available for per-message DSM checkpoints.
+              # `Runner#process`/`#process_batch`.
               require_relative "instrumentation/consumer"
               ::Racecar::Runner.prepend(Instrumentation::Consumer)
+              ::Racecar::Runner.prepend(Instrumentation::Consumer::RunnerProcessor)
               ::Racecar::ConsumerSet.prepend(Instrumentation::Consumer::ConsumerSet) if defined?(::Racecar::ConsumerSet)
             elsif ::Racecar::Runner.method_defined?(:consumer) && legacy_messages_have_headers?
               # Racecar 1.x (ruby-kafka): the runner consumes directly through the
               # `Kafka::Consumer` that it exposes.
               require_relative "instrumentation/consumer"
               ::Racecar::Runner.prepend(Instrumentation::Consumer::LegacyRunner)
+              ::Racecar::Runner.prepend(Instrumentation::Consumer::RunnerProcessor)
             end
           end
 

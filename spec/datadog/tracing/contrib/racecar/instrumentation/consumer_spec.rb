@@ -48,9 +48,8 @@ RSpec.describe Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer do
 
   let(:data_streams_enabled) { true }
 
-  # Drives the prepended Racecar::Runner#process / #process_batch without a live
-  # Kafka connection by stubbing the base methods the instrumentation calls super on.
-  let(:runner_class) do
+  # Stands in for an application's Racecar consumer.
+  let(:processor_class) do
     Class.new do
       attr_reader :processed, :pathway_contexts_during_processing
 
@@ -68,12 +67,34 @@ RSpec.describe Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer do
         @pathway_contexts_during_processing << Datadog::DataStreams.pathway_context
         @processed.concat(messages)
       end
-
-      prepend Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer
     end
   end
 
-  let(:runner) { runner_class.new }
+  # Stands in for a Racecar 2.x runner, which calls the application's consumer
+  # inside its message and batch processing spans.
+  let(:runner_class) do
+    Class.new do
+      attr_reader :processor
+
+      def initialize(processor)
+        @processor = processor
+      end
+
+      def process(message)
+        Datadog::Tracing.trace("racecar.message") { processor.process(message) }
+      end
+
+      def process_batch(messages)
+        Datadog::Tracing.trace("racecar.batch") { processor.process_batch(messages) }
+      end
+
+      prepend Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer
+      prepend Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer::RunnerProcessor
+    end
+  end
+
+  let(:processor) { processor_class.new }
+  let(:runner) { runner_class.new(processor) }
 
   let(:context_before_processing) do
     Datadog::DataStreams::PathwayContext.new(
@@ -118,7 +139,7 @@ RSpec.describe Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer do
       it "still processes the message" do
         consume
 
-        expect(runner.processed).to eq([message])
+        expect(processor.processed).to eq([message])
       end
     end
 
@@ -172,8 +193,8 @@ RSpec.describe Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer do
       it "processes the message with the consumed pathway context" do
         consume
 
-        expect(runner.pathway_contexts_during_processing.first).not_to be_nil
-        expect(runner.pathway_contexts_during_processing.first).not_to be(context_before_processing)
+        expect(processor.pathway_contexts_during_processing.first).not_to be_nil
+        expect(processor.pathway_contexts_during_processing.first).not_to be(context_before_processing)
       end
 
       it "restores that pathway context after processing" do
@@ -183,13 +204,11 @@ RSpec.describe Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer do
       end
 
       context "when processing raises" do
-        let(:runner_class) do
+        let(:processor_class) do
           Class.new do
             def process(_message)
               raise "processing failed"
             end
-
-            prepend Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer
           end
         end
 
@@ -198,6 +217,30 @@ RSpec.describe Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer do
 
           expect(Datadog::DataStreams.pathway_context).to be(context_before_processing)
         end
+      end
+    end
+
+    context "with the real DSM processor" do
+      let(:message) { build_message(headers: {}) }
+
+      it "sets the consume checkpoint inside the message processing span" do
+        consume
+
+        expect(spans.find { |span| span.name == "racecar.message" }.get_tag("pathway.hash")).not_to be_nil
+      end
+    end
+
+    context "with an application consumer whose process method takes two arguments" do
+      let(:processor_class) do
+        Class.new do
+          def process(_message, _extra)
+          end
+        end
+      end
+
+      it "leaves the method for Racecar to reject" do
+        expect(runner.processor)
+          .not_to be_a(Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer::MessageProcessor)
       end
     end
 
@@ -210,7 +253,7 @@ RSpec.describe Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer do
 
       it "does not disrupt message processing" do
         expect { consume }.not_to raise_error
-        expect(runner.processed).to eq([message])
+        expect(processor.processed).to eq([message])
       end
     end
 
@@ -222,7 +265,7 @@ RSpec.describe Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer do
         expect(Datadog::DataStreams).not_to receive(:set_consume_checkpoint)
 
         expect { consume }.not_to raise_error
-        expect(runner.processed).to eq([message])
+        expect(processor.processed).to eq([message])
       end
     end
   end
@@ -263,6 +306,12 @@ RSpec.describe Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer do
       expect(extracted).to eq(["ctx-a", "ctx-b"])
     end
 
+    it "sets the consume checkpoints inside the batch processing span" do
+      consume_batch
+
+      expect(spans.find { |span| span.name == "racecar.batch" }.get_tag("pathway.hash")).not_to be_nil
+    end
+
     context "with a pathway context active before processing" do
       before { Datadog::DataStreams.pathway_context = context_before_processing }
 
@@ -277,6 +326,9 @@ RSpec.describe Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer do
       let(:runner_class) do
         Class.new do
           attr_writer :offset_store
+
+          def initialize(_processor)
+          end
 
           def process_batch(messages)
             @offset_store.call(messages.last)
@@ -301,7 +353,7 @@ RSpec.describe Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer do
     it "still processes the batch" do
       consume_batch
 
-      expect(runner.processed).to eq(messages)
+      expect(processor.processed).to eq(messages)
     end
   end
 
@@ -443,15 +495,46 @@ RSpec.describe Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer do
       end
     end
 
+    # Stands in for an application's Racecar 1.x consumer, which receives ruby-kafka batches.
+    let(:legacy_processor_class) do
+      Class.new do
+        attr_reader :processed
+
+        def initialize
+          @processed = []
+        end
+
+        def process(message)
+          @processed << message
+        end
+
+        def process_batch(batch)
+          @processed.concat(batch.messages)
+        end
+      end
+    end
+
+    # Stands in for a Racecar 1.x runner, which consumes through the ruby-kafka
+    # consumer it exposes and calls the application's consumer for each message or batch.
     let(:legacy_runner_class) do
       Class.new do
-        attr_reader :consumer
+        attr_reader :consumer, :processor
 
-        def initialize(consumer)
+        def initialize(consumer, processor)
           @consumer = consumer
+          @processor = processor
+        end
+
+        def consume_messages
+          consumer.each_message(max_wait_time: 1) { |message| processor.process(message) }
+        end
+
+        def consume_batches
+          consumer.each_batch(max_wait_time: 1) { |batch| processor.process_batch(batch) }
         end
 
         prepend Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer::LegacyRunner
+        prepend Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer::RunnerProcessor
       end
     end
 
@@ -462,49 +545,45 @@ RSpec.describe Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer do
       ]
     end
 
-    let(:kafka_consumer) { legacy_runner_class.new(kafka_consumer_class.new(messages)).consumer }
+    let(:legacy_processor) { legacy_processor_class.new }
+    let(:legacy_runner) { legacy_runner_class.new(kafka_consumer_class.new(messages), legacy_processor) }
+
+    def extract_pathway_contexts
+      extracted = []
+      allow(Datadog::DataStreams).to receive(:set_consume_checkpoint) do |**_kwargs, &block|
+        extracted << block&.call(propagation_key)
+      end
+      yield
+      extracted
+    end
 
     it "instruments the consumer that the runner exposes" do
-      expect(kafka_consumer).to be_a(Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer::LegacyKafkaConsumer)
+      expect(legacy_runner.consumer)
+        .to be_a(Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer::LegacyKafkaConsumer)
     end
 
     it "leaves other consumers of the same class uninstrumented" do
-      kafka_consumer
+      legacy_runner.consumer
 
       expect(kafka_consumer_class.new([]))
         .not_to be_a(Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer::LegacyKafkaConsumer)
     end
 
-    it "sets a consume checkpoint for each message and yields it" do
-      expect(Datadog::DataStreams).to receive(:set_consume_checkpoint)
-        .with(type: "kafka", source: "source_a", auto_instrumentation: true).ordered
-      expect(Datadog::DataStreams).to receive(:set_consume_checkpoint)
-        .with(type: "kafka", source: "source_b", auto_instrumentation: true).ordered
-
-      yielded = []
-      kafka_consumer.each_message(max_wait_time: 1) { |message| yielded << message }
-
-      expect(yielded).to eq(messages)
+    it "sets a consume checkpoint for each message and processes it" do
+      expect(extract_pathway_contexts { legacy_runner.consume_messages }).to eq(["ctx-a", "ctx-b"])
+      expect(legacy_processor.processed).to eq(messages)
     end
 
-    it "sets a consume checkpoint for each message of a batch" do
-      extracted = []
-      allow(Datadog::DataStreams).to receive(:set_consume_checkpoint) do |**_kwargs, &block|
-        extracted << block.call(propagation_key)
-      end
-
-      yielded = []
-      kafka_consumer.each_batch(max_wait_time: 1) { |batch| yielded.concat(batch.messages) }
-
-      expect(extracted).to eq(["ctx-a", "ctx-b"])
-      expect(yielded).to eq(messages)
+    it "sets a consume checkpoint for each message of a batch and processes the batch" do
+      expect(extract_pathway_contexts { legacy_runner.consume_batches }).to eq(["ctx-a", "ctx-b"])
+      expect(legacy_processor.processed).to eq(messages)
     end
 
     context "with a pathway context active before processing" do
       before { Datadog::DataStreams.pathway_context = context_before_processing }
 
       it "restores that pathway context after processing" do
-        kafka_consumer.each_message(max_wait_time: 1) { |_message| }
+        legacy_runner.consume_messages
 
         expect(Datadog::DataStreams.pathway_context).to be(context_before_processing)
       end
@@ -518,34 +597,20 @@ RSpec.describe Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer do
       end
 
       it "sets one consume checkpoint per message" do
-        allow(Datadog::DataStreams).to receive(:set_consume_checkpoint)
-
-        kafka_consumer.each_message(max_wait_time: 1) { |_message| }
-
-        expect(Datadog::DataStreams).to have_received(:set_consume_checkpoint).twice
+        expect(extract_pathway_contexts { legacy_runner.consume_messages }).to eq(["ctx-a", "ctx-b"])
       end
 
-      it "sets a consume checkpoint for each message of a batch" do
-        extracted = []
-        allow(Datadog::DataStreams).to receive(:set_consume_checkpoint) do |**_kwargs, &block|
-          extracted << block&.call(propagation_key)
-        end
-
-        kafka_consumer.each_batch(max_wait_time: 1) { |_batch| }
-
-        expect(extracted).to eq(["ctx-a", "ctx-b"])
+      it "sets one consume checkpoint per message of a batch" do
+        expect(extract_pathway_contexts { legacy_runner.consume_batches }).to eq(["ctx-a", "ctx-b"])
       end
     end
 
     context "when the Kafka integration instruments the consumer's class after the runner exposed it" do
       it "sets one consume checkpoint per message" do
-        allow(Datadog::DataStreams).to receive(:set_consume_checkpoint)
-        instrumented_consumer = kafka_consumer
+        legacy_runner.consumer
         kafka_consumer_class.prepend(Datadog::Tracing::Contrib::Kafka::Instrumentation::Consumer)
 
-        instrumented_consumer.each_message(max_wait_time: 1) { |_message| }
-
-        expect(Datadog::DataStreams).to have_received(:set_consume_checkpoint).twice
+        expect(extract_pathway_contexts { legacy_runner.consume_messages }).to eq(["ctx-a", "ctx-b"])
       end
     end
   end

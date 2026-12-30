@@ -289,6 +289,11 @@ RSpec.describe "Racecar patcher" do
           .to include(Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer::InstanceMethods)
       end
 
+      it "instruments the runner's application consumer" do
+        expect(::Racecar::Runner.ancestors)
+          .to include(Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer::RunnerProcessor)
+      end
+
       it "instruments the consumer set" do
         expect(::Racecar::ConsumerSet.ancestors)
           .to include(Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer::ConsumerSet)
@@ -314,9 +319,11 @@ RSpec.describe "Racecar patcher" do
           )
         end
 
-        it "instruments the runner with the legacy runner instrumentation" do
+        it "instruments the runner with the legacy runner and processor instrumentation" do
           expect(::Racecar::Runner).to receive(:prepend)
             .with(Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer::LegacyRunner)
+          expect(::Racecar::Runner).to receive(:prepend)
+            .with(Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer::RunnerProcessor)
 
           patch_consumer
         end
