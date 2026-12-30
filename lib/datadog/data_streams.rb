@@ -91,6 +91,24 @@ module Datadog
         processor&.pathway_context = context
       end
 
+      # Runs the block, then restores the calling fiber's pathway context to the one
+      # active before the block. Remote Config may replace the processor while the
+      # block runs; the saved context belongs to the old processor and is dropped.
+      #
+      # @return [Object] the block's result
+      # @!visibility private
+      def preserving_pathway_context
+        saved_processor = processor
+        return yield unless saved_processor
+
+        context = saved_processor.pathway_context
+        begin
+          yield
+        ensure
+          saved_processor.pathway_context = context if processor.equal?(saved_processor)
+        end
+      end
+
       # Check if Data Streams Monitoring is enabled and available
       #
       # @return [Boolean] true if the processor is available

@@ -40,23 +40,6 @@ module Datadog
               Datadog.logger.debug { "Error tracking DSM consume offset: #{e.class}: #{e.message}" }
             end
 
-            # Runs the block, then restores the calling fiber's DSM pathway context,
-            # so that work after processing does not continue the consumed pathway.
-            def self.preserving_pathway_context
-              return yield unless Datadog::DataStreams.enabled?
-
-              context = Datadog::DataStreams.pathway_context
-              begin
-                yield
-              ensure
-                begin
-                  Datadog::DataStreams.pathway_context = context
-                rescue => e
-                  Datadog.logger.debug { "Error restoring DSM pathway context: #{e.class}: #{e.message}" }
-                end
-              end
-            end
-
             # rdkafka returns consumed headers keyed by String (>= 0.13) or by
             # Symbol (<= 0.12). Fall back to a stringified-key match rather than
             # interning the lookup key, since symbols from dynamic input were not
@@ -81,7 +64,7 @@ module Datadog
             # Instance methods for consumer instrumentation
             module InstanceMethods
               def process(message)
-                Consumer.preserving_pathway_context do
+                Datadog::DataStreams.preserving_pathway_context do
                   Consumer.set_consume_checkpoint(message)
 
                   super
@@ -89,7 +72,7 @@ module Datadog
               end
 
               def process_batch(messages)
-                Consumer.preserving_pathway_context do
+                Datadog::DataStreams.preserving_pathway_context do
                   messages.each { |message| Consumer.set_consume_checkpoint(message) }
 
                   super
@@ -123,7 +106,7 @@ module Datadog
             module LegacyKafkaConsumer
               def each_message(**kwargs)
                 super do |message|
-                  Consumer.preserving_pathway_context do
+                  Datadog::DataStreams.preserving_pathway_context do
                     Consumer.set_consume_checkpoint(message)
 
                     yield message
@@ -133,7 +116,7 @@ module Datadog
 
               def each_batch(**kwargs)
                 super do |batch|
-                  Consumer.preserving_pathway_context do
+                  Datadog::DataStreams.preserving_pathway_context do
                     batch.messages.each { |message| Consumer.set_consume_checkpoint(message) }
 
                     yield batch
