@@ -397,6 +397,23 @@ RSpec.describe "Karafka patcher" do
         end
       end
 
+      context "when tracing is disabled for the WaterDrop integration" do
+        let(:config_block) do
+          ->(c) {
+            c.tracing.instrument :karafka
+            c.tracing.instrument :waterdrop, enabled: false
+          }
+        end
+
+        it "keeps WaterDrop tracing disabled" do
+          Karafka::App.setup do |c|
+            c.kafka = {"bootstrap.servers": "127.0.0.1:9092"}
+          end
+
+          expect(Datadog.configuration.tracing[:waterdrop][:enabled]).to be false
+        end
+      end
+
       context "when tracing is disabled for a Karafka topic" do
         let(:config_block) do
           ->(c) {

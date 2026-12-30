@@ -9,6 +9,10 @@ module Datadog
         # - instrument parts of the framework when needed
         module Framework
           def self.setup
+            # Applying the Karafka settings would enable WaterDrop tracing
+            # that the user disabled.
+            return unless Datadog.configuration.tracing[:waterdrop][:enabled]
+
             karafka_configurations = Datadog.configuration.tracing.fetch_integration(:karafka).configurations
             waterdrop_configurations = Datadog.configuration.tracing.fetch_integration(:waterdrop).configurations
 
