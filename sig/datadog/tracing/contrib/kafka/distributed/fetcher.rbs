@@ -1,0 +1,13 @@
+module Datadog
+  module Tracing
+    module Contrib
+      module Kafka
+        module Distributed
+          class Fetcher < Tracing::Distributed::Fetcher
+            def []: (String key) -> untyped
+          end
+        end
+      end
+    end
+  end
+end
