@@ -15,9 +15,10 @@ module Datadog
             def self.inject_pathway_context(topic, headers)
               return headers || {} unless Datadog::DataStreams.enabled?
 
-              # Callers may pass frozen headers, such as those of a consumed rdkafka message.
-              injected_headers = headers ? headers.dup : {}
+              injected_headers = headers || {}
               begin
+                # Callers may pass frozen headers, such as those of a consumed rdkafka message.
+                injected_headers = headers.dup if headers
                 Datadog::DataStreams.set_produce_checkpoint(
                   type: Ext::TAG_MESSAGING_SYSTEM,
                   destination: topic,

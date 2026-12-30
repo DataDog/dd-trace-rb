@@ -85,6 +85,23 @@ RSpec.describe Datadog::Tracing::Contrib::Racecar::Instrumentation::Producer do
       expect(headers[propagation_key]).to be_a(String)
     end
 
+    context "with caller-provided headers that cannot be copied" do
+      let(:caller_headers) do
+        Class.new(Hash) do
+          def dup
+            raise TypeError, "can't dup"
+          end
+        end.new
+      end
+
+      it "produces the message with the caller's headers" do
+        consumer = consumer_class.new
+        consumer.produce_test(headers: caller_headers)
+
+        expect(consumer.captured[:headers]).to be(caller_headers)
+      end
+    end
+
     context "with frozen caller-provided headers" do
       it "injects pathway context into a copy of the headers" do
         consumer = consumer_class.new
