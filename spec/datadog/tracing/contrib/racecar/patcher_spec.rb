@@ -311,4 +311,62 @@ RSpec.describe "Racecar patcher" do
       end
     end
   end
+
+  describe ".patch_producer" do
+    subject(:patch_producer) { Datadog::Tracing::Contrib::Racecar::Patcher.patch_producer }
+
+    context "when Racecar::Consumer#produce accepts headers" do
+      # The integration is patched in the outer `before` hook.
+      it "instruments Racecar::Consumer#produce" do
+        expect(::Racecar::Consumer.ancestors)
+          .to include(Datadog::Tracing::Contrib::Racecar::Instrumentation::Producer::Consumer::InstanceMethods)
+      end
+    end
+
+    context "when Racecar::Consumer#produce forwards its options to ruby-kafka" do
+      before do
+        stub_const(
+          "Racecar::Consumer",
+          Class.new do
+            protected
+
+            def produce(value, **options)
+            end
+          end,
+        )
+        stub_const("Kafka::Producer", kafka_producer_class)
+      end
+
+      context "with a ruby-kafka producer that accepts headers (ruby-kafka >= 0.7)" do
+        let(:kafka_producer_class) do
+          Class.new do
+            def produce(value, topic:, key: nil, headers: {})
+            end
+          end
+        end
+
+        it "instruments Racecar::Consumer#produce" do
+          expect(::Racecar::Consumer).to receive(:prepend)
+            .with(Datadog::Tracing::Contrib::Racecar::Instrumentation::Producer::Consumer)
+
+          patch_producer
+        end
+      end
+
+      context "with a ruby-kafka producer without headers (ruby-kafka < 0.7)" do
+        let(:kafka_producer_class) do
+          Class.new do
+            def produce(value, topic:, key: nil)
+            end
+          end
+        end
+
+        it "leaves Racecar::Consumer#produce uninstrumented" do
+          expect(::Racecar::Consumer).not_to receive(:prepend)
+
+          patch_producer
+        end
+      end
+    end
+  end
 end

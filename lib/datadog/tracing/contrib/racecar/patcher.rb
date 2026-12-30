@@ -44,8 +44,20 @@ module Datadog
           def self.patch_producer
             require_relative "instrumentation/producer"
 
-            ::Racecar::Consumer.prepend(Instrumentation::Producer::Consumer) if defined?(::Racecar::Consumer)
+            ::Racecar::Consumer.prepend(Instrumentation::Producer::Consumer) if consumer_produce_accepts_headers?
             ::Racecar::Producer.prepend(Instrumentation::Producer::Standalone) if defined?(::Racecar::Producer)
+          end
+
+          # Racecar 0.x and 1.x forward produce options to ruby-kafka, which accepts
+          # headers from 0.7.
+          def self.consumer_produce_accepts_headers?
+            return false unless defined?(::Racecar::Consumer) && ::Racecar::Consumer.method_defined?(:produce)
+
+            parameters = ::Racecar::Consumer.instance_method(:produce).parameters
+            return true if parameters.include?([:key, :headers])
+            return false unless parameters.any? { |type, _| type == :keyrest }
+
+            !!(defined?(::Kafka::Producer) && ::Kafka::Producer.instance_method(:produce).parameters.include?([:key, :headers]))
           end
         end
       end

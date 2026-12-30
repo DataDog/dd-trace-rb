@@ -12,6 +12,8 @@ module Datadog
           def self.patch_consumer: () -> void
 
           def self.patch_producer: () -> void
+
+          def self.consumer_produce_accepts_headers?: () -> bool
         end
       end
     end
