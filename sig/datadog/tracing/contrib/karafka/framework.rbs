@@ -5,7 +5,7 @@ module Datadog
         module Framework
           def self.setup: () -> untyped
 
-          def self.activate_waterdrop!: (untyped datadog_config, untyped karafka_config) -> untyped
+          def self.activate_waterdrop!: (untyped datadog_config, untyped config_name, untyped karafka_config) -> untyped
         end
       end
     end

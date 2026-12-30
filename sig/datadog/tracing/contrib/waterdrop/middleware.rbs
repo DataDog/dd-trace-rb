@@ -8,7 +8,7 @@ module Datadog
 
           private
 
-          def self.configuration: () -> Configuration::Settings
+          def self.datadog_configuration: ((String | Symbol)? topic) -> Configuration::Settings
         end
       end
     end
