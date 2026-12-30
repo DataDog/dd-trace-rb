@@ -9,6 +9,12 @@ module Datadog
       module StoreModel
         # Traces JSON decoding, encoding, and dirty checking of StoreModel attribute types.
         module Instrumentation
+          # StoreModel cast error messages embed the inspected stored value.
+          ON_ERROR = ->(span, error) do
+            span.status = Tracing::Metadata::Ext::Errors::STATUS
+            span.set_tag(Tracing::Metadata::Ext::Errors::TAG_TYPE, error.class.to_s)
+          end
+
           SPAN_NAMES = [
             Ext::SPAN_CAST,
             Ext::SPAN_CHANGED_IN_PLACE,
@@ -16,9 +22,13 @@ module Datadog
             Ext::SPAN_SERIALIZE,
           ].freeze
 
-          # Casting an already-built model or a Hash is cheap; only String casts decode JSON.
+          COLLECTION_ARRAY_TYPES = [:array, :polymorphic_array].freeze
+          COLLECTION_HASH_TYPES = [:hash, :polymorphic_hash].freeze
+
+          # Casting an already-built model is cheap; only JSON strings, including the elements
+          # of an already-parsed collection, need decoding.
           def cast_value(value)
-            return super unless value.is_a?(String)
+            return super unless Instrumentation.decodes_json?(type, value)
 
             Instrumentation.trace(self, Ext::SPAN_CAST, Ext::TAG_OPERATION_CAST, value) { super }
           end
@@ -50,15 +60,30 @@ module Datadog
             ) { super }
           end
 
+          def self.decodes_json?(type, value)
+            case value
+            when String
+              true
+            when Array
+              COLLECTION_ARRAY_TYPES.include?(type) && value.any?(String)
+            when ::Hash
+              COLLECTION_HASH_TYPES.include?(type) && value.each_value.any?(String)
+            else
+              false
+            end
+          end
+
           # Store model types call each other recursively (nested models, polymorphic and
           # collection types delegate to element types), so only the outermost call is traced.
           # Calls outside of an active trace are not traced, to avoid orphan single-span traces.
+          # A trace continued from upstream has no active span until the first local one opens.
           def self.trace(type, span_name, operation, payload)
             active_span = Tracing.active_span
-            return yield(nil) if active_span.nil? || SPAN_NAMES.include?(active_span.name)
+            return yield(nil) if active_span.nil? && Tracing.active_trace&.parent_span_id.nil?
+            return yield(nil) if active_span && SPAN_NAMES.include?(active_span.name)
             return yield(nil) unless Datadog.configuration.tracing[:store_model][:enabled]
 
-            Tracing.trace(span_name) do |span|
+            Tracing.trace(span_name, on_error: ON_ERROR) do |span|
               model_class_name = type.instance_variable_get(:@model_klass)&.name
               span.resource = model_class_name if model_class_name
               span.set_tag(Tracing::Metadata::Ext::TAG_COMPONENT, Ext::TAG_COMPONENT)

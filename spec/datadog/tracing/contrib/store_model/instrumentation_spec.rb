@@ -110,6 +110,15 @@ RSpec.describe Datadog::Tracing::Contrib::StoreModel::Instrumentation do
       expect(store_model_spans.first).to have_error
       expect(store_model_spans.first).to have_error_type("StoreModel::Types::CastError")
     end
+
+    it "does not record the error message, which embeds the stored value" do
+      expect do
+        within_trace { customer_class.to_type.deserialize(1) }
+      end.to raise_error(StoreModel::Types::CastError)
+
+      expect(store_model_spans.first.get_tag("error.message")).to be_nil
+      expect(store_model_spans.first.get_tag("error.stack")).to be_nil
+    end
   end
 
   describe "#serialize" do
@@ -150,6 +159,22 @@ RSpec.describe Datadog::Tracing::Contrib::StoreModel::Instrumentation do
       expect(store_model_spans.first.resource).to eq("Address")
       expect(store_model_spans.first.get_tag("store_model.type")).to eq("array")
     end
+
+    it "traces one span for an array of JSON strings" do
+      models = within_trace do
+        address_class.to_array_type.cast_value(['{"street":"A"}', '{"street":"B"}'])
+      end
+
+      expect(models.map(&:street)).to eq(%w[A B])
+      expect(store_model_spans).to have(1).item
+      expect(store_model_spans.first.get_tag("store_model.type")).to eq("array")
+    end
+
+    it "does not trace an array of models" do
+      within_trace { address_class.to_array_type.cast_value([address_class.new(street: "A")]) }
+
+      expect(store_model_spans).to be_empty
+    end
   end
 
   context "with a polymorphic type" do
@@ -178,6 +203,16 @@ RSpec.describe Datadog::Tracing::Contrib::StoreModel::Instrumentation do
       expect(store_model_spans).to have(1).item
       expect(store_model_spans.first.get_tag("store_model.type")).to eq("hash")
     end
+
+    it "traces one span for a hash of JSON strings" do
+      models = within_trace do
+        address_class.to_hash_type.cast_value("home" => '{"street":"A"}', "work" => '{"street":"B"}')
+      end
+
+      expect(models.transform_values(&:street)).to eq("home" => "A", "work" => "B")
+      expect(store_model_spans).to have(1).item
+      expect(store_model_spans.first.get_tag("store_model.type")).to eq("hash")
+    end
   end
 
   context "without an active trace" do
@@ -185,6 +220,18 @@ RSpec.describe Datadog::Tracing::Contrib::StoreModel::Instrumentation do
       customer_class.to_type.cast_value(payload)
 
       expect(spans).to be_empty
+    end
+  end
+
+  context "with a trace continued from upstream and no local span" do
+    let(:digest) { Datadog::Tracing::TraceDigest.new(trace_id: 12345, span_id: 67890) }
+
+    it "traces under the upstream parent" do
+      Datadog::Tracing.continue_trace!(digest) { customer_class.to_type.cast_value(payload) }
+
+      expect(store_model_spans).to have(1).item
+      expect(store_model_spans.first.parent_id).to eq(67890)
+      expect(store_model_spans.first.trace_id).to eq(12345)
     end
   end
 

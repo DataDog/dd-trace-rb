@@ -17,7 +17,13 @@ module Datadog
             def changed_in_place?: (any raw_old_value, any new_value) -> bool
           end
 
+          ON_ERROR: ^(SpanOperation span, Exception error) -> void
+
           SPAN_NAMES: Array[String]
+
+          COLLECTION_ARRAY_TYPES: Array[Symbol]
+
+          COLLECTION_HASH_TYPES: Array[Symbol]
 
           def cast_value: (any value) -> any
 
@@ -26,6 +32,8 @@ module Datadog
           def serialize: (any value) -> any
 
           def changed_in_place?: (any raw_old_value, any new_value) -> bool
+
+          def self.decodes_json?: (Symbol type, any value) -> bool
 
           def self.trace: [T] (_StoreModelType type, String span_name, String operation, any payload) { (SpanOperation?) -> T } -> T
         end
