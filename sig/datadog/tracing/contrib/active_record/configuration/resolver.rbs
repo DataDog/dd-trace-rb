@@ -20,7 +20,8 @@ module Datadog
 
             def resolve_connection_key: (untyped key) -> untyped
             def normalize_for_config: (untyped active_record_config) -> { adapter: untyped, host: untyped, port: untyped, database: untyped, username: untyped }
-            alias normalize_for_resolve normalize_for_config
+
+            def normalize_for_resolve: (untyped active_record_config) -> { adapter: untyped, host: untyped, port: untyped, database: untyped, username: untyped }
           end
         end
       end
