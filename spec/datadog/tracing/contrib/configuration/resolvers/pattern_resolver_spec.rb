@@ -123,6 +123,43 @@ RSpec.describe Datadog::Tracing::Contrib::Configuration::Resolvers::PatternResol
         is_expected.to eq(second_config)
       end
     end
+
+    context "with a matching pattern added by #add_fallback after another matching pattern" do
+      let(:value) { "orders-priority" }
+
+      let(:explicit_config) { instance_double("explicit config") }
+      let(:fallback_config) { instance_double("fallback config") }
+
+      before do
+        resolver.add("orders-priority", explicit_config)
+        resolver.add_fallback(/^orders-/, fallback_config)
+      end
+
+      it "returns the one added before the fallback" do
+        is_expected.to eq(explicit_config)
+      end
+
+      context "when another fallback pattern matches too" do
+        let(:second_fallback_config) { instance_double("second fallback config") }
+        let(:value) { "orders-other" }
+
+        before { resolver.add_fallback(/orders/, second_fallback_config) }
+
+        it "returns the fallback added first" do
+          is_expected.to eq(fallback_config)
+        end
+      end
+
+      context "when a matching pattern is added by #add afterwards" do
+        let(:later_config) { instance_double("later config") }
+
+        before { resolver.add(/priority/, later_config) }
+
+        it "returns the one added afterwards" do
+          is_expected.to eq(later_config)
+        end
+      end
+    end
   end
 
   describe "#add" do

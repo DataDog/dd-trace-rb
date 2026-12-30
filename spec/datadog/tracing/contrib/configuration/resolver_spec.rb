@@ -62,6 +62,33 @@ RSpec.describe Datadog::Tracing::Contrib::Configuration::Resolver do
     end
   end
 
+  describe "#add_fallback" do
+    subject(:add_fallback) { resolver.add_fallback(matcher, config) }
+
+    let(:matcher) { double("matcher") }
+
+    it { is_expected.to be config }
+
+    it "allows the matcher to be retrieved" do
+      add_fallback
+      expect(resolver.get(matcher)).to be config
+    end
+
+    context "when the matcher was already added" do
+      let(:other_matcher) { double("other matcher") }
+
+      before do
+        resolver.add(matcher, :existing)
+        resolver.add(other_matcher, :other)
+      end
+
+      it "replaces its value and keeps its position among the matchers" do
+        add_fallback
+        expect(resolver.configurations.to_a).to eq([[matcher, config], [other_matcher, :other]])
+      end
+    end
+  end
+
   describe "#get" do
     subject(:get) { resolver.get(matcher) }
 
@@ -149,6 +176,20 @@ RSpec.describe Datadog::Tracing::Contrib::Configuration::CachingResolver do
         expect(resolver.resolve(key)).to eq(value)
 
         resolver.add(new_key, value)
+
+        expect(resolver.resolve(key)).to eq(value)
+
+        expect(resolver.invocations).to eq(2)
+      end
+    end
+
+    context "when a fallback matcher key is added" do
+      let(:new_key) { "new_key" }
+
+      it "busts the cache" do
+        expect(resolver.resolve(key)).to eq(value)
+
+        resolver.add_fallback(new_key, value)
 
         expect(resolver.resolve(key)).to eq(value)
 

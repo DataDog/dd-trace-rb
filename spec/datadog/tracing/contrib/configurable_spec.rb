@@ -1,6 +1,7 @@
 require "datadog/tracing/contrib/support/spec_helper"
 
 require "datadog"
+require "datadog/tracing/contrib/configuration/resolvers/pattern_resolver"
 
 RSpec.describe Datadog::Tracing::Contrib::Configurable do
   describe "implemented" do
@@ -185,6 +186,59 @@ RSpec.describe Datadog::Tracing::Contrib::Configurable do
                 expect(configuration.cache_key.class.settings_path).to eq("tracing.test.cache_key")
               end
             end
+          end
+        end
+      end
+
+      describe "#configure_fallback" do
+        subject(:configure_fallback) { configurable_object.configure_fallback(matcher, service_name: "fallback") }
+
+        let(:configurable_class) do
+          Class.new.tap do |klass|
+            klass.include(described_class)
+            klass.send(:define_method, :resolver) do
+              @resolver ||= Datadog::Tracing::Contrib::Configuration::Resolvers::PatternResolver.new
+            end
+          end
+        end
+        let(:matcher) { /^orders-/ }
+
+        context "when a configuration with an overlapping matcher exists" do
+          before { configurable_object.configure("orders-priority", service_name: "explicit") }
+
+          it "resolves values that both matchers match to the existing configuration" do
+            configure_fallback
+
+            expect(configurable_object.resolve("orders-priority").service_name).to eq("explicit")
+            expect(configurable_object.resolve("orders-other").service_name).to eq("fallback")
+          end
+
+          context "when a configuration with an overlapping matcher is configured afterwards" do
+            it "resolves values that both matchers match to the configuration configured afterwards" do
+              configure_fallback
+              configurable_object.configure("orders-other", service_name: "later")
+
+              expect(configurable_object.resolve("orders-other").service_name).to eq("later")
+            end
+          end
+        end
+
+        context "when a configuration with the same matcher exists" do
+          before { configurable_object.configure(matcher, service_name: "explicit") }
+
+          it "updates the existing configuration object" do
+            expect { configure_fallback }.to change { configurable_object.configuration(matcher).service_name }
+              .from("explicit")
+              .to("fallback")
+            expect(configure_fallback).to be(configurable_object.configuration(matcher))
+          end
+        end
+
+        context "when the matcher is :default" do
+          let(:matcher) { :default }
+
+          it "raises an ArgumentError" do
+            expect { configure_fallback }.to raise_error(ArgumentError, /matcher other than :default/)
           end
         end
       end

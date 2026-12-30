@@ -45,15 +45,29 @@ module Datadog
             config = if matcher == :default
               default_configuration
             else
-              resolver.get(matcher) || begin
-                new_config = new_configuration
-                set_integration_settings_path!(new_config)
-                resolver.add(matcher, new_config)
-              end
+              resolver.get(matcher) || resolver.add(matcher, new_configuration_with_settings_path)
             end
 
             # Apply the settings
             config&.configure(options, &block)
+            config
+          end
+
+          # Create or update configuration associated with `matcher` with
+          # the provided `options` and `&block`.
+          #
+          # A configuration created by this method has lower precedence than
+          # every configuration already associated with a matcher.
+          #
+          # @param [Object] matcher integration-specific matcher
+          # @param [Hash] options integration-specific settings
+          # @return [Datadog::Tracing::Contrib::Configuration::Settings] the created or updated settings object
+          # @raise [ArgumentError] if `matcher` is `:default`
+          def configure_fallback(matcher, options, &block)
+            raise ArgumentError, "A fallback configuration requires a matcher other than :default" if matcher == :default
+
+            config = resolver.get(matcher) || resolver.add_fallback(matcher, new_configuration_with_settings_path)
+            config.configure(options, &block)
             config
           end
 
@@ -70,14 +84,20 @@ module Datadog
           #
           # @return [Datadog::Tracing::Contrib::Configuration::Settings] the memoized integration-specific settings object
           def default_configuration
-            @default_configuration ||= begin
-              configuration = new_configuration
-              set_integration_settings_path!(configuration)
-              configuration
-            end
+            @default_configuration ||= new_configuration_with_settings_path
           end
 
           protected
+
+          # Returns a new configuration object for this integration,
+          # with the integration's settings path.
+          #
+          # @return [Datadog::Tracing::Contrib::Configuration::Settings] a new, integration-specific settings object
+          def new_configuration_with_settings_path
+            configuration = new_configuration
+            set_integration_settings_path!(configuration)
+            configuration
+          end
 
           def set_integration_settings_path!(configuration)
             # name is called from Registerable::InstanceMethods#name

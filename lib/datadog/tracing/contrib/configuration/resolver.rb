@@ -42,6 +42,29 @@ module Datadog
             @configurations[parse_matcher(matcher)] = value
           end
 
+          # Adds a new `matcher`, associating with it a `value`, with lower
+          # precedence than every matcher already added.
+          #
+          # When multiple matchers would match, `#resolve` returns `value`
+          # only if no matcher added before it matches. Matchers added later
+          # by `#add` take precedence over it. When `matcher` is already
+          # added, its value is replaced and its precedence is kept.
+          #
+          # @param [Object] matcher integration-specific matcher
+          # @param [Object] value arbitrary value to be associated with `matcher`
+          # @return [Object] `value`
+          def add_fallback(matcher, value)
+            parsed_matcher = parse_matcher(matcher)
+
+            if configurations.key?(parsed_matcher)
+              configurations[parsed_matcher] = value
+            else
+              @configurations = {parsed_matcher => value}.merge!(configurations)
+            end
+
+            value
+          end
+
           # Retrieves the stored value for a `matcher`
           # previously stored by `#add`.
           #
@@ -124,6 +147,12 @@ module Datadog
           # (see Resolver#add)
           def add(matcher, value)
             reset_cache # Bust the cache when a new matcher is added
+            super
+          end
+
+          # (see Resolver#add_fallback)
+          def add_fallback(matcher, value)
+            reset_cache
             super
           end
 
