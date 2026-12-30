@@ -15,6 +15,7 @@ require "racecar/cli"
 require "active_support"
 require "datadog"
 require "datadog/tracing/contrib/racecar/instrumentation/consumer"
+require "datadog/tracing/contrib/kafka/instrumentation/consumer"
 
 RSpec.describe Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer do
   let(:propagation_key) { Datadog::DataStreams::Processor::PROPAGATION_KEY }
@@ -506,6 +507,22 @@ RSpec.describe Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer do
         kafka_consumer.each_message(max_wait_time: 1) { |_message| }
 
         expect(Datadog::DataStreams.pathway_context).to be(context_before_processing)
+      end
+    end
+
+    context "when the Kafka integration instruments the consumer's class" do
+      let(:kafka_consumer_class) do
+        Class.new(super()) do
+          prepend Datadog::Tracing::Contrib::Kafka::Instrumentation::Consumer
+        end
+      end
+
+      it "sets one consume checkpoint per message" do
+        allow(Datadog::DataStreams).to receive(:set_consume_checkpoint)
+
+        kafka_consumer.each_message(max_wait_time: 1) { |_message| }
+
+        expect(Datadog::DataStreams).to have_received(:set_consume_checkpoint).twice
       end
     end
   end

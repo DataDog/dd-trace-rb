@@ -49,6 +49,13 @@ module Datadog
               Datadog.logger.debug { "Error tracking DSM consume offset: #{e.class}: #{e.message}" }
             end
 
+            # Whether the Kafka integration's DSM consumer instrumentation applies to a
+            # ruby-kafka consumer.
+            def self.kafka_integration_instruments?(kafka_consumer)
+              !!(defined?(Contrib::Kafka::Instrumentation::Consumer::InstanceMethods) &&
+                kafka_consumer.is_a?(Contrib::Kafka::Instrumentation::Consumer::InstanceMethods))
+            end
+
             # Runs the block with `messages` as the batch being processed, whose offsets
             # are tracked when Racecar stores the offset of its last message.
             def self.tracking_batch_offsets(messages)
@@ -130,10 +137,16 @@ module Datadog
             # consumes through ruby-kafka.
             module LegacyRunner
               # Instruments the ruby-kafka consumer that this runner created, leaving
-              # other `Kafka::Consumer` instances in the process untouched.
+              # other `Kafka::Consumer` instances in the process untouched. A consumer
+              # that the Kafka integration already instruments records its checkpoints
+              # through that integration.
               def consumer
                 kafka_consumer = super
-                kafka_consumer.extend(LegacyKafkaConsumer) if kafka_consumer && !kafka_consumer.is_a?(LegacyKafkaConsumer)
+                if kafka_consumer &&
+                    !kafka_consumer.is_a?(LegacyKafkaConsumer) &&
+                    !Consumer.kafka_integration_instruments?(kafka_consumer)
+                  kafka_consumer.extend(LegacyKafkaConsumer)
+                end
                 kafka_consumer
               end
             end

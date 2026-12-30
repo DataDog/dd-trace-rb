@@ -24,6 +24,8 @@ module Datadog
 
             def self.track_stored_offset: (_ConsumedMessage message) -> void
 
+            def self.kafka_integration_instruments?: (untyped kafka_consumer) -> bool
+
             def self.tracking_batch_offsets: [T] (Array[_ConsumedMessage] messages) { () -> T } -> T
 
             def self.header_value: (Rdkafka::Consumer::Message::headers? headers, String key) -> String?
