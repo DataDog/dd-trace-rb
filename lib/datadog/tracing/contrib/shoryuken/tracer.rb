@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../analytics"
+require_relative "../aws/data_streams"
 
 module Datadog
   module Tracing
@@ -18,7 +19,7 @@ module Datadog
               Ext::SPAN_JOB,
               service: @shoryuken_service,
               type: Tracing::Metadata::Ext::AppTypes::TYPE_WORKER,
-              on_error: @on_error
+              on_error: @on_error,
             ) do |span|
               span.set_tag(Tracing::Metadata::Ext::TAG_SVC_SRC, Ext::TAG_COMPONENT)
               span.set_tag(Contrib::Ext::Messaging::TAG_SYSTEM, Ext::TAG_MESSAGING_SYSTEM)
@@ -42,7 +43,7 @@ module Datadog
 
               span.set_tag(Tracing::Metadata::Ext::TAG_KIND, Tracing::Metadata::Ext::SpanKind::TAG_CONSUMER)
 
-              yield
+              Contrib::Aws::DataStreams.with_consumed_pathway(sqs_msg) { yield }
             end
           end
 

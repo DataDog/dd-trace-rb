@@ -22,7 +22,7 @@ RSpec.describe "DI remote config" do
   end
 
   let(:transport) { double(Datadog::Core::Remote::Transport::Config) }
-  let(:capabilities) { Datadog::Core::Remote::Client::Capabilities.new(settings, telemetry) }
+  let(:capabilities) { Datadog::Core::Remote::Client::Capabilities.new(settings, telemetry: telemetry) }
 
   let(:logger) { logger_allowing_debug }
 
@@ -34,7 +34,7 @@ RSpec.describe "DI remote config" do
     #
     # Call start! so the RC receiver actually processes probe changes —
     # the new lifecycle gates change processing on `component.started?`.
-    Datadog::DI::Component.build(settings, agent_settings, logger).tap do |component|
+    Datadog::DI::Component.build(settings, agent_settings, logger, telemetry: nil, statsd: nil).tap do |component|
       if component.nil?
         raise "Component failed to create - unsuitable environment? Check log entries"
       end

@@ -9,6 +9,8 @@ require "datadog/di/probe_notifier_worker"
 RSpec.describe Datadog::DI::ProbeNotifierWorker do
   di_test
 
+  let(:probe) { instance_double(Datadog::DI::Probe, capture_snapshot?: true) }
+
   let(:probe_repository) do
     Datadog::DI::ProbeRepository.new
   end
@@ -17,12 +19,18 @@ RSpec.describe Datadog::DI::ProbeNotifierWorker do
     instance_double(Datadog::DI::ProbeNotificationBuilder)
   end
 
+  let(:guardrails_telemetry) do
+    Datadog::DI::GuardrailsTelemetry.new(telemetry: nil)
+  end
+
   let(:worker) do
     described_class.new(
       settings, logger,
       agent_settings: agent_settings,
+      guardrails_telemetry: guardrails_telemetry,
       probe_repository: probe_repository,
       probe_notification_builder: probe_notification_builder,
+      metric_emitter: nil,
     )
   end
 
@@ -187,7 +195,7 @@ Content-Transfer-Encoding: binary
       end
 
       it "sends expected payload to v2 endpoint only" do
-        worker.add_snapshot(snapshot_payload)
+        worker.add_snapshot(snapshot_payload, probe: probe)
         worker.flush
         expect(worker.send(:thread)).to be_alive
 
@@ -208,7 +216,7 @@ Content-Transfer-Encoding: binary
         end
 
         it "includes SCM tags in payload" do
-          worker.add_snapshot(snapshot_payload)
+          worker.add_snapshot(snapshot_payload, probe: probe)
           worker.flush
           expect(worker.send(:thread)).to be_alive
 
@@ -237,7 +245,7 @@ Content-Transfer-Encoding: binary
       it "sends expected payload to v2 then v1 endpoint" do
         allow(logger).to receive(:debug)
 
-        worker.add_snapshot(snapshot_payload)
+        worker.add_snapshot(snapshot_payload, probe: probe)
         worker.flush
         expect(worker.send(:thread)).to be_alive
 

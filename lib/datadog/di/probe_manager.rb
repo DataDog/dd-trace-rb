@@ -3,6 +3,7 @@
 # rubocop:disable Lint/AssignmentInCondition
 
 require_relative "fatal_exceptions"
+require_relative "guardrails_telemetry"
 
 module Datadog
   module DI
@@ -18,6 +19,16 @@ module Datadog
     #
     # @api private
     class ProbeManager
+      # Initializes the probe manager.
+      #
+      # @param settings [Datadog::Core::Configuration::Settings] tracer settings
+      # @param instrumenter [Instrumenter] instrumenter that executes installed probes
+      # @param probe_notification_builder [ProbeNotificationBuilder] builder for status and snapshot payloads
+      # @param probe_notifier_worker [ProbeNotifierWorker] worker that sends the built payloads
+      # @param logger [DI::Logger] logger for probe manager diagnostics
+      # @param probe_repository [ProbeRepository] repository of installed probes
+      # @param telemetry [Datadog::Core::Telemetry::Component, nil] component probe manager errors are reported through
+      # @return [void]
       def initialize(settings, instrumenter, probe_notification_builder,
         probe_notifier_worker, logger, probe_repository, telemetry: nil)
         @settings = settings
@@ -231,13 +242,16 @@ module Datadog
       #
       # This method is meant to be called from the "end" trace point,
       # which is invoked for each class definition.
+      #
+      # @param cls [Class, Module] the class or module whose body has just ended
+      # @return [void]
       private def install_pending_method_probes(cls)
         probe_repository.synchronize do
           # TODO search more efficiently than linearly
           probe_repository.pending_probes.each do |probe_id, probe|
             if probe.method?
               # TODO move this stringification elsewhere
-              if probe.type_name == cls.name
+              if probe.normalized_type_name == cls.name
                 begin
                   # TODO is it OK to hook from trace point handler?
                   # TODO the class is now defined, but can hooking still fail?
@@ -286,6 +300,20 @@ module Datadog
         end
       end
 
+      # Sends the EMITTING status for the probe once per probe lifetime,
+      # using the probe's emitting_notified flag. The probe tracker computes
+      # "last captured" for metric probes from the metric query.
+      #
+      # @param probe [Probe] the probe that is emitting
+      # @return [void]
+      private def notify_emitting(probe)
+        unless probe.emitting_notified?
+          payload = probe_notification_builder.build_emitting(probe)
+          probe_notifier_worker.add_status(payload, probe: probe)
+          probe.emitting_notified = true
+        end
+      end
+
       # Entry point invoked from the instrumentation when the specfied probe
       # is invoked (that is, either its target method is invoked, or
       # execution reached its target file/line).
@@ -296,32 +324,57 @@ module Datadog
       def probe_executed_callback(context)
         probe = context.probe
         logger.trace { "di: executed #{probe.type} probe at #{probe.location} (#{probe.id})" }
-        unless probe.emitting_notified?
-          payload = probe_notification_builder.build_emitting(probe)
-          probe_notifier_worker.add_status(payload, probe: probe)
-          probe.emitting_notified = true
-        end
+        notify_emitting(probe)
 
         payload = probe_notification_builder.build_executed(context)
-        probe_notifier_worker.add_snapshot(payload)
+        probe_notifier_worker.add_snapshot(payload, probe: probe)
       end
 
-      # Callback invoked when a probe's condition expression fails to evaluate.
+      # Callback invoked when the metric emitter accepts a point of a
+      # metric probe.
+      #
+      # Sends the EMITTING status once per the probe's lifetime, after the
+      # first accepted point, and schedules the submission of the point
+      # within the minimum send interval. Points that the emitter drops do
+      # not reach this callback.
+      #
+      # @param probe [Probe] the probe whose point was recorded
+      # @return [void]
+      def probe_metric_recorded_callback(probe)
+        notify_emitting(probe)
+        probe_notifier_worker.schedule_metric_flush
+      end
+
+      # Callback invoked when a probe expression fails to evaluate.
       #
       # This can happen when the expression references undefined variables,
       # has type mismatches, or encounters runtime errors during evaluation.
-      # Rate-limited to 1 notification per second per probe to avoid
-      # flooding the backend when conditions fail repeatedly.
+      # Rate-limited to 1 notification per second per probe. Once the per-probe
+      # throttle admits, the instrumenter's admission gate applies the trace
+      # sampling decision to a capturing probe's notification inside an active
+      # trace, and the process-wide GLOBAL token to every other notification,
+      # to avoid flooding the backend when expressions fail repeatedly.
       #
       # @param context [Context] The execution context containing probe and captured data
-      # @param expr [String] The condition expression that failed
-      # @param exc [Exception] The exception raised during condition evaluation
-      def probe_condition_evaluation_failed_callback(context, expr, exc)
+      # @param expr [EL::Expression] The expression that failed
+      # @param exc [Exception] The exception raised during expression evaluation
+      # @return [void]
+      def probe_expression_evaluation_failed_callback(context, expr, exc)
         probe = context.probe
-        if probe.condition_evaluation_failed_rate_limiter&.allow?
-          payload = probe_notification_builder.build_condition_evaluation_failed(context, expr, exc)
-          probe_notifier_worker.add_snapshot(payload)
+        rate_limiter = probe.condition_evaluation_failed_rate_limiter
+        if rate_limiter&.allow?
+          if instrumenter.admit_condition_error_snapshot?(probe)
+            payload = probe_notification_builder.build_condition_evaluation_failed(context, expr, exc)
+            probe_notifier_worker.add_snapshot(payload, probe: probe)
+          end
+        elsif rate_limiter
+          logger.trace do
+            "di: #{probe.type} probe #{probe.id}: skipping expression evaluation failure" \
+              " notification due to per-probe rate limit" \
+              " (#{GuardrailsTelemetry::Reason::EVALUATION_ERROR_THROTTLED})"
+          end
         end
+        nil
       end
 
       # Callback invoked when a probe is disabled, for example due to

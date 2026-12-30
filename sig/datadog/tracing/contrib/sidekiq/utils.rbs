@@ -5,7 +5,9 @@ module Datadog
         module Utils
           def job_resource: (untyped job) -> untyped
 
-          def delay_extension_class: (untyped job) -> ::String
+          def job_args: (untyped job) -> untyped
+
+          def delay_extension_class: (untyped job) -> String
         end
       end
     end

@@ -99,7 +99,7 @@ RSpec.describe Datadog::Tracing::Transport::TraceFormatter do
       Datadog::Tracing::TraceSegment.new(
         spans,
         root_span_id: Datadog::Tracing::Utils.next_id,
-        **trace_options
+        **trace_options,
       )
     end
     let(:spans) { Array.new(3) { Datadog::Tracing::Span.new("my.job") } }
@@ -120,7 +120,7 @@ RSpec.describe Datadog::Tracing::Transport::TraceFormatter do
         it do
           is_expected.to have_attributes(
             trace: trace,
-            root_span: root_span
+            root_span: root_span,
           )
         end
       end
@@ -162,6 +162,7 @@ RSpec.describe Datadog::Tracing::Transport::TraceFormatter do
             Datadog::Tracing::Metadata::Ext::Distributed::TAG_SAMPLING_PRIORITY => nil,
             Datadog::Tracing::Metadata::Ext::TAG_PROFILING_ENABLED => nil,
             Datadog::Tracing::Metadata::Ext::Distributed::TAG_KNUTH_SAMPLING_RATE => nil,
+            "_dd.tracing.transport" => nil,
           )
         end
       end
@@ -181,6 +182,7 @@ RSpec.describe Datadog::Tracing::Transport::TraceFormatter do
             Datadog::Tracing::Metadata::Ext::Sampling::TAG_SAMPLE_RATE => sample_rate,
             Datadog::Tracing::Metadata::Ext::Distributed::TAG_SAMPLING_PRIORITY => sampling_priority,
             Datadog::Tracing::Metadata::Ext::TAG_PROFILING_ENABLED => 1.0,
+            "_dd.tracing.transport" => nil,
           )
         end
 
@@ -191,7 +193,7 @@ RSpec.describe Datadog::Tracing::Transport::TraceFormatter do
             format!
             # rule_sample_rate takes priority over agent_sample_rate
             expect(root_span.meta).to include(
-              Datadog::Tracing::Metadata::Ext::Distributed::TAG_KNUTH_SAMPLING_RATE => "0.75"
+              Datadog::Tracing::Metadata::Ext::Distributed::TAG_KNUTH_SAMPLING_RATE => "0.75",
             )
           end
         end
@@ -213,7 +215,7 @@ RSpec.describe Datadog::Tracing::Transport::TraceFormatter do
                 "foo" => "bar",
                 "_dd.p.dm" => "-1",
                 "_dd.p.tid" => "0a3efc9f33333333",
-              }
+              },
             )
           end
         end
@@ -245,7 +247,7 @@ RSpec.describe Datadog::Tracing::Transport::TraceFormatter do
             {
               "_dd.git.repository_url" => git_repository_url,
               "_dd.git.commit.sha" => git_commit_sha,
-            }
+            },
           )
         end
       end
@@ -275,6 +277,19 @@ RSpec.describe Datadog::Tracing::Transport::TraceFormatter do
           format!
           trace.spans.each do |span|
             expect(span.meta).to_not include(Datadog::Core::Environment::Ext::TAG_PROCESS_TAGS)
+          end
+        end
+      end
+
+      shared_examples "first span with sdk otlp export marker" do
+        it "sets the marker to false on the first span only" do
+          format!
+          trace.spans.each_with_index do |span, index|
+            if index == 0
+              expect(span.meta).to include(Datadog::Tracing::Metadata::Ext::TAG_SDK_OTLP_EXPORT => "false")
+            else
+              expect(span.meta).to_not include(Datadog::Tracing::Metadata::Ext::TAG_SDK_OTLP_EXPORT)
+            end
           end
         end
       end
@@ -340,6 +355,8 @@ RSpec.describe Datadog::Tracing::Transport::TraceFormatter do
           end
           it_behaves_like "spans without process tags"
         end
+
+        it_behaves_like "first span with sdk otlp export marker"
       end
 
       context "with missing root span" do
@@ -403,6 +420,8 @@ RSpec.describe Datadog::Tracing::Transport::TraceFormatter do
           end
           it_behaves_like "spans without process tags"
         end
+
+        it_behaves_like "first span with sdk otlp export marker"
       end
 
       context "with a root span" do
@@ -468,6 +487,26 @@ RSpec.describe Datadog::Tracing::Transport::TraceFormatter do
           end
           it_behaves_like "spans without process tags"
         end
+
+        it_behaves_like "first span with sdk otlp export marker"
+      end
+    end
+
+    context "with multiple trace chunks" do
+      let(:chunks) do
+        Array.new(2) do
+          spans = Array.new(2) { Datadog::Tracing::Span.new("my.job") }
+          Datadog::Tracing::TraceSegment.new(spans, id: trace_id, root_span_id: spans.first.id)
+        end
+      end
+
+      it "sets the sdk otlp export marker on the first span of each chunk" do
+        chunks.each { |chunk| described_class.format!(chunk) }
+
+        chunks.each do |chunk|
+          expect(chunk.spans.first.meta).to include(Datadog::Tracing::Metadata::Ext::TAG_SDK_OTLP_EXPORT => "false")
+          expect(chunk.spans.last.meta).to_not include(Datadog::Tracing::Metadata::Ext::TAG_SDK_OTLP_EXPORT)
+        end
       end
     end
 
@@ -480,7 +519,7 @@ RSpec.describe Datadog::Tracing::Transport::TraceFormatter do
         it "sets _dd.p.ksr from agent_sample_rate" do
           format!
           expect(root_span.meta).to include(
-            Datadog::Tracing::Metadata::Ext::Distributed::TAG_KNUTH_SAMPLING_RATE => "0.5"
+            Datadog::Tracing::Metadata::Ext::Distributed::TAG_KNUTH_SAMPLING_RATE => "0.5",
           )
         end
       end
@@ -491,7 +530,7 @@ RSpec.describe Datadog::Tracing::Transport::TraceFormatter do
         it "sets _dd.p.ksr from rule_sample_rate" do
           format!
           expect(root_span.meta).to include(
-            Datadog::Tracing::Metadata::Ext::Distributed::TAG_KNUTH_SAMPLING_RATE => "0.75"
+            Datadog::Tracing::Metadata::Ext::Distributed::TAG_KNUTH_SAMPLING_RATE => "0.75",
           )
         end
       end
@@ -502,7 +541,7 @@ RSpec.describe Datadog::Tracing::Transport::TraceFormatter do
         it "sets _dd.p.ksr from rule_sample_rate (rule takes priority)" do
           format!
           expect(root_span.meta).to include(
-            Datadog::Tracing::Metadata::Ext::Distributed::TAG_KNUTH_SAMPLING_RATE => "0.8"
+            Datadog::Tracing::Metadata::Ext::Distributed::TAG_KNUTH_SAMPLING_RATE => "0.8",
           )
         end
       end
@@ -513,7 +552,7 @@ RSpec.describe Datadog::Tracing::Transport::TraceFormatter do
         it "does not set _dd.p.ksr" do
           format!
           expect(root_span.meta).to_not include(
-            Datadog::Tracing::Metadata::Ext::Distributed::TAG_KNUTH_SAMPLING_RATE
+            Datadog::Tracing::Metadata::Ext::Distributed::TAG_KNUTH_SAMPLING_RATE,
           )
         end
       end
@@ -547,10 +586,10 @@ RSpec.describe Datadog::Tracing::Transport::TraceFormatter do
         it "is stored as a string in meta (not metrics)" do
           format!
           expect(root_span.meta).to include(
-            Datadog::Tracing::Metadata::Ext::Distributed::TAG_KNUTH_SAMPLING_RATE => "0.5"
+            Datadog::Tracing::Metadata::Ext::Distributed::TAG_KNUTH_SAMPLING_RATE => "0.5",
           )
           expect(root_span.metrics).to_not include(
-            Datadog::Tracing::Metadata::Ext::Distributed::TAG_KNUTH_SAMPLING_RATE
+            Datadog::Tracing::Metadata::Ext::Distributed::TAG_KNUTH_SAMPLING_RATE,
           )
         end
       end
@@ -560,7 +599,7 @@ RSpec.describe Datadog::Tracing::Transport::TraceFormatter do
 
         it "has the _dd.p. prefix for distributed propagation" do
           expect(Datadog::Tracing::Metadata::Ext::Distributed::TAG_KNUTH_SAMPLING_RATE).to start_with(
-            Datadog::Tracing::Metadata::Ext::Distributed::TAGS_PREFIX
+            Datadog::Tracing::Metadata::Ext::Distributed::TAGS_PREFIX,
           )
         end
       end
@@ -576,7 +615,7 @@ RSpec.describe Datadog::Tracing::Transport::TraceFormatter do
     context "when APM tracing is disabled and the chunk contains its root span" do
       let(:trace) do
         Datadog::Tracing::TraceSegment.new(
-          spans, root_span_id: spans[1].id, apm_tracing_enabled: false, id: trace_id
+          spans, root_span_id: spans[1].id, apm_tracing_enabled: false, id: trace_id,
         )
       end
 
@@ -586,7 +625,7 @@ RSpec.describe Datadog::Tracing::Transport::TraceFormatter do
     context "when APM tracing is disabled and the chunk has no root span (partial flush)" do
       let(:trace) do
         Datadog::Tracing::TraceSegment.new(
-          spans, root_span_id: Datadog::Tracing::Utils.next_id, apm_tracing_enabled: false, id: trace_id
+          spans, root_span_id: Datadog::Tracing::Utils.next_id, apm_tracing_enabled: false, id: trace_id,
         )
       end
 
@@ -596,7 +635,7 @@ RSpec.describe Datadog::Tracing::Transport::TraceFormatter do
     context "when APM tracing is enabled" do
       let(:trace) do
         Datadog::Tracing::TraceSegment.new(
-          spans, root_span_id: spans[1].id, apm_tracing_enabled: true, id: trace_id
+          spans, root_span_id: spans[1].id, apm_tracing_enabled: true, id: trace_id,
         )
       end
 

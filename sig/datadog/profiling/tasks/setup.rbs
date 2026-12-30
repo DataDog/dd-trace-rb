@@ -2,7 +2,11 @@ module Datadog
   module Profiling
     module Tasks
       class Setup
+        ACTIVATE_EXTENSIONS_ONLY_ONCE: Core::Utils::OnlyOnce
+
         def run: () -> void
+
+        private def self.restart_profiler: () -> void
       end
     end
   end

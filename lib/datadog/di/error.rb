@@ -57,6 +57,11 @@ module Datadog
       class ProbeTargetForbidden < Error
       end
 
+      # Raised when installing a metric probe and the application does not
+      # carry a usable dogstatsd-ruby gem, which metric probes emit through.
+      class MetricEmissionUnavailable < Error
+      end
+
       # Raised when installing a line probe and multiple files match the
       # specified path suffix.
       # A probe must be installed into one file only, since UI only
@@ -91,6 +96,22 @@ module Datadog
       # Base class for exceptions arising when evaluating expression language
       # expressions.
       class ExpressionEvaluationError < Error
+      end
+
+      # Raised when expression evaluation exceeds the configured
+      # evaluation CPU-time budget, or a `matches` operator exceeds its
+      # per-match wall-clock bound.
+      class EvaluationTimeout < ExpressionEvaluationError
+        # Default message for EvaluationTimeout exceptions.
+        DEFAULT_MESSAGE = "expression evaluation timeout"
+
+        # Builds the exception, defaulting +message+ to DEFAULT_MESSAGE.
+        #
+        # @param message [String] exception message.
+        # @return [void]
+        def initialize(message: DEFAULT_MESSAGE)
+          super(message)
+        end
       end
     end
   end

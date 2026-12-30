@@ -257,7 +257,7 @@ module Datadog
               # Woke up because add_scope signaled — loop back to re-wait with
               # a fresh timeout. This implements the debounce: the timeout resets
               # on every scope addition.
-              next # steep:ignore BreakTypeMismatch
+              next
             end
 
             # Timed out (no signal within INACTIVITY_TIMEOUT). If there are

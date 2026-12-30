@@ -4,11 +4,26 @@ require "timeout"
 RSpec.describe Datadog::Core::Utils::AtForkMonkeyPatch do
   before { skip "Forking not supported" unless Datadog::Core::Utils::AtForkMonkeyPatch.supported? } # rubocop:disable RSpec/DescribedClass
 
+  around(:example, :isolated_fork_registry) do |example|
+    registry = Datadog::Core::Utils::AtForkMonkeyPatch
+    saved = registry.snapshot_at_fork_blocks
+    clear_at_fork_blocks
+    example.run
+  ensure
+    registry.send(:replace_at_fork_blocks, saved)
+  end
+
   def clear_at_fork_blocks
     Datadog::Core::Utils::AtForkMonkeyPatch.send(
       :replace_at_fork_blocks,
-      {before: [].freeze, parent: [].freeze, child: [].freeze}.freeze
+      {before: [].freeze, parent: [].freeze, child: [].freeze}.freeze,
     )
+  end
+
+  def register_hook(stage, &block)
+    hooks = {before: proc {}, parent: proc {}, child: proc {}}
+    hooks[stage] = block
+    Datadog::Core::Utils::AtForkMonkeyPatch.at_fork_blocks(**hooks).fetch(stage)
   end
 
   describe "::apply!" do
@@ -85,7 +100,7 @@ RSpec.describe Datadog::Core::Utils::AtForkMonkeyPatch do
     end
   end
 
-  describe Datadog::Core::Utils::AtForkMonkeyPatch::KernelMonkeyPatch do
+  describe Datadog::Core::Utils::AtForkMonkeyPatch::KernelMonkeyPatch, :isolated_fork_registry do
     shared_context "fork class" do
       def new_fork_class
         Class.new.tap do |c|
@@ -119,9 +134,11 @@ RSpec.describe Datadog::Core::Utils::AtForkMonkeyPatch do
       let(:child) { double("child") }
 
       before do
-        Datadog::Core::Utils::AtForkMonkeyPatch.at_fork(:before) { before_fork.call }
-        Datadog::Core::Utils::AtForkMonkeyPatch.at_fork(:parent) { parent.call }
-        Datadog::Core::Utils::AtForkMonkeyPatch.at_fork(:child) { child.call }
+        Datadog::Core::Utils::AtForkMonkeyPatch.at_fork_blocks(
+          before: proc { before_fork.call },
+          parent: proc { parent.call },
+          child: proc { child.call },
+        )
       end
 
       after do
@@ -199,8 +216,7 @@ RSpec.describe Datadog::Core::Utils::AtForkMonkeyPatch do
 
           it "runs parent cleanup and does not fork" do
             error = RuntimeError.new("before failed")
-            described_module = Datadog::Core::Utils::AtForkMonkeyPatch
-            described_module.at_fork(:before) { raise error }
+            register_hook(:before) { raise error }
 
             expect(before_fork).to receive(:call).ordered
             expect(parent).to receive(:call).ordered
@@ -214,7 +230,7 @@ RSpec.describe Datadog::Core::Utils::AtForkMonkeyPatch do
     end
   end
 
-  describe Datadog::Core::Utils::AtForkMonkeyPatch::ProcessMonkeyPatch do
+  describe Datadog::Core::Utils::AtForkMonkeyPatch::ProcessMonkeyPatch, :isolated_fork_registry do
     let(:_fork_result) { nil }
     let(:process_module) do
       result = _fork_result
@@ -233,9 +249,11 @@ RSpec.describe Datadog::Core::Utils::AtForkMonkeyPatch do
     before do
       process_module.singleton_class.prepend(described_class)
 
-      Datadog::Core::Utils::AtForkMonkeyPatch.at_fork(:before) { before_callback.call }
-      Datadog::Core::Utils::AtForkMonkeyPatch.at_fork(:parent) { parent_callback.call }
-      Datadog::Core::Utils::AtForkMonkeyPatch.at_fork(:child) { child_callback.call }
+      Datadog::Core::Utils::AtForkMonkeyPatch.at_fork_blocks(
+        before: proc { before_callback.call },
+        parent: proc { parent_callback.call },
+        child: proc { child_callback.call },
+      )
     end
 
     after do
@@ -255,10 +273,12 @@ RSpec.describe Datadog::Core::Utils::AtForkMonkeyPatch do
 
       it "runs the before callback before the child callback" do
         calls = []
-        described_class_blocks = Datadog::Core::Utils::AtForkMonkeyPatch
         clear_at_fork_blocks
-        described_class_blocks.at_fork(:before) { calls << :before }
-        described_class_blocks.at_fork(:child) { calls << :child }
+        Datadog::Core::Utils::AtForkMonkeyPatch.at_fork_blocks(
+          before: proc { calls << :before },
+          parent: proc {},
+          child: proc { calls << :child },
+        )
 
         process_module.daemon
 
@@ -271,7 +291,7 @@ RSpec.describe Datadog::Core::Utils::AtForkMonkeyPatch do
 
       it "runs parent cleanup when a later before callback raises" do
         error = RuntimeError.new("before failed")
-        Datadog::Core::Utils::AtForkMonkeyPatch.at_fork(:before) { raise error }
+        register_hook(:before) { raise error }
 
         expect(before_callback).to receive(:call).ordered
         expect(parent_callback).to receive(:call).ordered
@@ -301,14 +321,14 @@ RSpec.describe Datadog::Core::Utils::AtForkMonkeyPatch do
           calls = []
           registered = false
           at_fork = Datadog::Core::Utils::AtForkMonkeyPatch
-          at_fork.at_fork(:before) do
+          register_hook(:before) do
             next if registered
 
             registered = true
             at_fork.at_fork_blocks(
               before: proc { calls << :late_before },
               parent: proc { calls << :late_parent },
-              child: proc { calls << :late_child }
+              child: proc { calls << :late_child },
             )
           end
 
@@ -368,7 +388,7 @@ RSpec.describe Datadog::Core::Utils::AtForkMonkeyPatch do
       context "when a later before callback raises" do
         it "runs parent cleanup and does not run child callbacks" do
           error = RuntimeError.new("before failed")
-          Datadog::Core::Utils::AtForkMonkeyPatch.at_fork(:before) { raise error }
+          register_hook(:before) { raise error }
 
           expect(before_callback).to receive(:call).ordered
           expect(parent_callback).to receive(:call).ordered
@@ -387,12 +407,12 @@ RSpec.describe Datadog::Core::Utils::AtForkMonkeyPatch do
               raise error
             end,
             parent: proc { calls << :started_parent },
-            child: proc { calls << :started_child }
+            child: proc { calls << :started_child },
           )
           at_fork.at_fork_blocks(
             before: proc { calls << :skipped_before },
             parent: proc { calls << :skipped_parent },
-            child: proc { calls << :skipped_child }
+            child: proc { calls << :skipped_child },
           )
 
           expect { process_module._fork }.to raise_error(error)
@@ -402,7 +422,25 @@ RSpec.describe Datadog::Core::Utils::AtForkMonkeyPatch do
     end
   end
 
-  describe "::at_fork and ::run_at_fork_blocks" do
+  describe "::at_fork_in_child", :isolated_fork_registry do
+    it "registers the method only for the child stage" do
+      calls = []
+      klass = Class.new { define_singleton_method(:after_fork) { calls << :child } }
+      described_class.at_fork_in_child(klass, :after_fork)
+      snapshot = described_class.snapshot_at_fork_blocks
+
+      expect(snapshot.fetch(:before)).to be_empty
+      expect(snapshot.fetch(:parent)).to be_empty
+      described_class.run_at_fork_blocks(:child, snapshot: snapshot)
+      expect(calls).to eq([:child])
+    end
+
+    it "rejects instance receivers for process-lifetime method hooks" do
+      expect { described_class.at_fork_in_child(Object.new, :itself) }.to raise_error(ArgumentError, /class or module/)
+    end
+  end
+
+  describe "::run_at_fork_blocks", :isolated_fork_registry do
     after do
       clear_at_fork_blocks
     end
@@ -410,8 +448,8 @@ RSpec.describe Datadog::Core::Utils::AtForkMonkeyPatch do
     %i[before parent child].each do |stage|
       it "registers and runs #{stage.inspect} blocks in registration order" do
         calls = []
-        described_class.at_fork(stage) { calls << :first }
-        described_class.at_fork(stage) { calls << :second }
+        register_hook(stage) { calls << :first }
+        register_hook(stage) { calls << :second }
         snapshot = described_class.snapshot_at_fork_blocks
 
         described_class.run_at_fork_blocks(stage, snapshot: snapshot)
@@ -424,11 +462,11 @@ RSpec.describe Datadog::Core::Utils::AtForkMonkeyPatch do
       it "runs every #{stage} callback before re-raising the first failure" do
         calls = []
         error = RuntimeError.new("first #{stage} failed")
-        described_class.at_fork(stage) do
+        register_hook(stage) do
           calls << :first
           raise error
         end
-        described_class.at_fork(stage) do
+        register_hook(stage) do
           calls << :second
           raise "second #{stage} failed"
         end
@@ -441,11 +479,11 @@ RSpec.describe Datadog::Core::Utils::AtForkMonkeyPatch do
 
     it "stops before callbacks at the first failure" do
       calls = []
-      described_class.at_fork(:before) do
+      register_hook(:before) do
         calls << :first
         raise "before failed"
       end
-      described_class.at_fork(:before) { calls << :second }
+      register_hook(:before) { calls << :second }
       snapshot = described_class.snapshot_at_fork_blocks
 
       expect { described_class.run_at_fork_blocks(:before, snapshot: snapshot) }.to raise_error("before failed")
@@ -468,10 +506,10 @@ RSpec.describe Datadog::Core::Utils::AtForkMonkeyPatch do
     end
 
     it "publishes a new immutable registry without changing an active snapshot" do
-      described_class.at_fork(:before) {}
+      register_hook(:before) {}
       snapshot = described_class.snapshot_at_fork_blocks
 
-      described_class.at_fork(:before) {}
+      register_hook(:before) {}
 
       expect(snapshot).to be_frozen
       expect(snapshot.fetch(:before)).to be_frozen
@@ -505,9 +543,11 @@ RSpec.describe Datadog::Core::Utils::AtForkMonkeyPatch do
 
     it "keeps the stages independent" do
       calls = []
-      described_class.at_fork(:before) { calls << :before }
-      described_class.at_fork(:parent) { calls << :parent }
-      described_class.at_fork(:child) { calls << :child }
+      described_class.at_fork_blocks(
+        before: proc { calls << :before },
+        parent: proc { calls << :parent },
+        child: proc { calls << :child },
+      )
       snapshot = described_class.snapshot_at_fork_blocks
 
       described_class.run_at_fork_blocks(:before, snapshot: snapshot)
@@ -520,20 +560,16 @@ RSpec.describe Datadog::Core::Utils::AtForkMonkeyPatch do
     it "runs every selected callback when one deregisters itself" do
       calls = []
       first = nil
-      first = described_class.at_fork(:parent) do
+      first = register_hook(:parent) do
         calls << :first
         described_class.remove_at_fork(:parent, first)
       end
-      described_class.at_fork(:parent) { calls << :second }
+      register_hook(:parent) { calls << :second }
       snapshot = described_class.snapshot_at_fork_blocks
 
       described_class.run_at_fork_blocks(:parent, snapshot: snapshot)
 
       expect(calls).to eq(%i[first second])
-    end
-
-    it "raises ArgumentError for an unknown stage when registering" do
-      expect { described_class.at_fork(:nonsense) {} }.to raise_error(ArgumentError, /Unsupported stage nonsense/)
     end
 
     it "raises ArgumentError for an unknown stage when running" do
@@ -542,18 +578,9 @@ RSpec.describe Datadog::Core::Utils::AtForkMonkeyPatch do
       expect { described_class.run_at_fork_blocks(:nonsense, snapshot: snapshot) }
         .to raise_error(ArgumentError, /Unsupported stage nonsense/)
     end
-
-    it "raises ArgumentError when no block is given" do
-      expect { described_class.at_fork(:child) }.to raise_error(ArgumentError, /Missing block argument/)
-    end
-
-    it "returns the registered block as a handle" do
-      block = proc {}
-      expect(described_class.at_fork(:child, &block)).to be(block)
-    end
   end
 
-  describe "::remove_at_fork" do
+  describe "::remove_at_fork", :isolated_fork_registry do
     after do
       clear_at_fork_blocks
     end
@@ -561,15 +588,14 @@ RSpec.describe Datadog::Core::Utils::AtForkMonkeyPatch do
     %i[before parent child].each do |stage|
       it "stops a removed #{stage.inspect} block from running" do
         calls = []
-        kept = described_class.at_fork(stage) { calls << :kept }
-        removed = described_class.at_fork(stage) { calls << :removed }
+        kept = register_hook(stage) { calls << :kept }
+        removed = register_hook(stage) { calls << :removed }
 
         described_class.remove_at_fork(stage, removed)
         snapshot = described_class.snapshot_at_fork_blocks
         described_class.run_at_fork_blocks(stage, snapshot: snapshot)
 
         expect(calls).to eq(%i[kept])
-        # The handle returned by at_fork is the one that was removed.
         expect(removed).to be_a(Proc)
         expect(kept).to be_a(Proc)
       end
@@ -577,7 +603,7 @@ RSpec.describe Datadog::Core::Utils::AtForkMonkeyPatch do
 
     it "is a no-op when the block was never registered" do
       calls = []
-      described_class.at_fork(:child) { calls << :kept }
+      register_hook(:child) { calls << :kept }
       never_registered = proc { calls << :never }
 
       expect { described_class.remove_at_fork(:child, never_registered) }.to_not raise_error
@@ -589,7 +615,7 @@ RSpec.describe Datadog::Core::Utils::AtForkMonkeyPatch do
 
     it "is a no-op when removing the same block twice" do
       calls = []
-      block = described_class.at_fork(:child) { calls << :block }
+      block = register_hook(:child) { calls << :block }
 
       described_class.remove_at_fork(:child, block)
       expect { described_class.remove_at_fork(:child, block) }.to_not raise_error
