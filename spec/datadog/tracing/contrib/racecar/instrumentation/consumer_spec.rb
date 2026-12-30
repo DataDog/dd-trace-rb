@@ -51,25 +51,37 @@ RSpec.describe Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer do
   # Kafka connection by stubbing the base methods the instrumentation calls super on.
   let(:runner_class) do
     Class.new do
-      attr_reader :processed
+      attr_reader :processed, :pathway_contexts_during_processing
 
       def initialize
         @processed = []
+        @pathway_contexts_during_processing = []
       end
 
       def process(message)
+        @pathway_contexts_during_processing << Datadog::DataStreams.pathway_context
         @processed << message
       end
 
       def process_batch(messages)
+        @pathway_contexts_during_processing << Datadog::DataStreams.pathway_context
         @processed.concat(messages)
       end
+
 
       prepend Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer
     end
   end
 
   let(:runner) { runner_class.new }
+
+  let(:context_before_processing) do
+    Datadog::DataStreams::PathwayContext.new(
+      hash_value: 12345,
+      pathway_start: Time.at(1_700_000_000),
+      current_edge_start: Time.at(1_700_000_000),
+    )
+  end
 
   describe "consuming a single message" do
     before do
@@ -158,6 +170,43 @@ RSpec.describe Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer do
       end
     end
 
+    context "with a pathway context active before processing" do
+      let(:message) { build_message(headers: {}) }
+
+      before { Datadog::DataStreams.pathway_context = context_before_processing }
+
+      it "processes the message with the consumed pathway context" do
+        consume
+
+        expect(runner.pathway_contexts_during_processing.first).not_to be_nil
+        expect(runner.pathway_contexts_during_processing.first).not_to be(context_before_processing)
+      end
+
+      it "restores that pathway context after processing" do
+        consume
+
+        expect(Datadog::DataStreams.pathway_context).to be(context_before_processing)
+      end
+
+      context "when processing raises" do
+        let(:runner_class) do
+          Class.new do
+            def process(_message)
+              raise "processing failed"
+            end
+
+            prepend Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer
+          end
+        end
+
+        it "restores that pathway context" do
+          expect { consume }.to raise_error("processing failed")
+
+          expect(Datadog::DataStreams.pathway_context).to be(context_before_processing)
+        end
+      end
+    end
+
     context "when setting the checkpoint raises" do
       let(:message) { build_message(headers: {propagation_key => "upstream-context"}) }
 
@@ -225,6 +274,16 @@ RSpec.describe Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer do
       expect(Datadog::DataStreams).to receive(:track_kafka_consume).with("source_b", 1, 200)
 
       consume_batch
+    end
+
+    context "with a pathway context active before processing" do
+      before { Datadog::DataStreams.pathway_context = context_before_processing }
+
+      it "restores that pathway context after processing" do
+        consume_batch
+
+        expect(Datadog::DataStreams.pathway_context).to be(context_before_processing)
+      end
     end
 
     it "still processes the batch" do
