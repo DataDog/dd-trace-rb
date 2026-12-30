@@ -4,7 +4,7 @@ module Datadog
       module Kafka
         module Distributed
           class Fetcher < Tracing::Distributed::Fetcher
-            def []: (String key) -> untyped
+            def []: (String key) -> String?
           end
         end
       end
