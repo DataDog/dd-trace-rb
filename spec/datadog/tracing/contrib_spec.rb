@@ -50,6 +50,7 @@ RSpec.describe Datadog::Tracing::Contrib do
     "sidekiq" => "Sidekiq",
     "sinatra" => "Sinatra",
     "sneakers" => "Sneakers",
+    "store_model" => "StoreModel",
     "stripe" => "Stripe",
     "sucker_punch" => "SuckerPunch",
     "trilogy" => "Trilogy",

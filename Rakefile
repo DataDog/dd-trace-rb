@@ -403,6 +403,7 @@ namespace :spec do
     :sidekiq,
     :sinatra,
     :sneakers,
+    :store_model,
     :stripe,
     :sucker_punch,
     :suite,
