@@ -241,6 +241,27 @@ RSpec.describe Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer do
       end
     end
 
+    context "with an application consumer whose process method takes optional arguments (Racecar 1.x)" do
+      let(:processor_class) do
+        Class.new do
+          def process(_message, _metadata = nil)
+          end
+        end
+      end
+      let(:message) { build_message(headers: {}) }
+
+      it "sets a consume checkpoint" do
+        expect(Datadog::DataStreams).to receive(:set_consume_checkpoint)
+          .with(type: "kafka", source: "test_topic", auto_instrumentation: true)
+
+        consume
+      end
+
+      it "keeps an arity other than one for Racecar to check" do
+        expect(runner.processor.method(:process).arity).not_to eq(1)
+      end
+    end
+
     context "with an application consumer whose process method takes two arguments" do
       let(:processor_class) do
         Class.new do

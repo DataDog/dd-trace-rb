@@ -80,24 +80,51 @@ module Datadog
             end
 
             # Extends an application's Racecar consumer with checkpoints for the
-            # processing methods it defines. A method with an arity other than one is
-            # left for Racecar to reject.
+            # processing methods it defines that accept Racecar's single argument.
+            # The extension keeps whether a method's arity is one, which Racecar 2.x
+            # checks.
             def self.instrument_processor(racecar_consumer)
-              if instrumentable_processing_method?(racecar_consumer, :process, MessageProcessor)
-                racecar_consumer.extend(MessageProcessor)
-              end
-              if instrumentable_processing_method?(racecar_consumer, :process_batch, BatchProcessor)
-                racecar_consumer.extend(BatchProcessor)
-              end
+              instrument_processing_method(racecar_consumer, :process, MessageProcessor, MessageProcessorWithOptionalArguments)
+              instrument_processing_method(
+                racecar_consumer,
+                :process_batch,
+                BatchProcessor,
+                BatchProcessorWithOptionalArguments,
+              )
             rescue => e
               # The application supplies the consumer instance, which may be frozen.
               Datadog.logger.debug { "Error instrumenting Racecar consumer for DSM: #{e.class}: #{e.message}" }
             end
 
-            def self.instrumentable_processing_method?(racecar_consumer, method_name, instrumentation)
-              racecar_consumer.respond_to?(method_name) &&
-                !racecar_consumer.is_a?(instrumentation) &&
-                racecar_consumer.method(method_name).arity == 1
+            def self.instrument_processing_method(racecar_consumer, method_name, single_argument_instrumentation, optional_arguments_instrumentation)
+              return unless racecar_consumer.respond_to?(method_name)
+              return if racecar_consumer.is_a?(single_argument_instrumentation) || racecar_consumer.is_a?(optional_arguments_instrumentation)
+
+              processing_method = racecar_consumer.method(method_name)
+              if processing_method.arity == 1
+                racecar_consumer.extend(single_argument_instrumentation)
+              elsif accepts_single_argument?(processing_method)
+                racecar_consumer.extend(optional_arguments_instrumentation)
+              end
+            end
+
+            # Whether a method can be called with one positional argument and no keywords.
+            def self.accepts_single_argument?(method)
+              parameters = method.parameters
+              required_count = parameters.count { |type, _| type == :req }
+              return false if required_count > 1 || parameters.any? { |type, _| type == :keyreq }
+
+              required_count == 1 || parameters.any? { |type, _| type == :opt || type == :rest }
+            end
+
+            # Sets the consume checkpoint of every message in a batch. Racecar 2.x passes
+            # an Array of messages; earlier versions pass a ruby-kafka batch.
+            def self.set_batch_checkpoints(batch)
+              messages = case batch
+              when Array then batch
+              else batch.messages
+              end
+              messages.each { |message| set_consume_checkpoint(message) }
             end
 
             def self.prepended(base)
@@ -137,16 +164,31 @@ module Datadog
               end
             end
 
+            # Instrumentation for a single-message callback that takes optional
+            # arguments after the message, which Racecar 1.x and early 2.x accept.
+            module MessageProcessorWithOptionalArguments
+              def process(message, *)
+                Consumer.set_consume_checkpoint(message)
+
+                super
+              end
+            end
+
             # Instrumentation for an application's Racecar consumer that processes
             # batches.
             module BatchProcessor
               def process_batch(batch)
-                # Racecar 2.x passes an Array of messages; earlier versions pass a ruby-kafka batch.
-                messages = case batch
-                when Array then batch
-                else batch.messages
-                end
-                messages.each { |message| Consumer.set_consume_checkpoint(message) }
+                Consumer.set_batch_checkpoints(batch)
+
+                super
+              end
+            end
+
+            # Instrumentation for a batch callback that takes optional arguments after
+            # the batch, which Racecar 1.x and early 2.x accept.
+            module BatchProcessorWithOptionalArguments
+              def process_batch(batch, *)
+                Consumer.set_batch_checkpoints(batch)
 
                 super
               end

@@ -28,7 +28,11 @@ module Datadog
 
             def self.instrument_processor: (untyped racecar_consumer) -> void
 
-            def self.instrumentable_processing_method?: (untyped racecar_consumer, Symbol method_name, Module instrumentation) -> bool
+            def self.instrument_processing_method: (untyped racecar_consumer, Symbol method_name, Module single_argument_instrumentation, Module optional_arguments_instrumentation) -> void
+
+            def self.accepts_single_argument?: (Method method) -> bool
+
+            def self.set_batch_checkpoints: (_ConsumedBatch | Array[_ConsumedMessage] batch) -> void
 
             def self.header_value: (Rdkafka::Consumer::Message::headers? headers, String key) -> String?
 
@@ -48,8 +52,16 @@ module Datadog
               def process: (_ConsumedMessage message) -> void
             end
 
+            module MessageProcessorWithOptionalArguments
+              def process: (_ConsumedMessage message, *untyped) -> void
+            end
+
             module BatchProcessor
               def process_batch: (_ConsumedBatch | Array[_ConsumedMessage] batch) -> void
+            end
+
+            module BatchProcessorWithOptionalArguments
+              def process_batch: (_ConsumedBatch | Array[_ConsumedMessage] batch, *untyped) -> void
             end
 
             module ConsumerSet
