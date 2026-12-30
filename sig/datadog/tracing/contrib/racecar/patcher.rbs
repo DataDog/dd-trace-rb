@@ -13,6 +13,8 @@ module Datadog
 
           def self.patch_producer: () -> void
 
+          def self.legacy_messages_have_headers?: () -> bool
+
           def self.consumer_produce_accepts_headers?: () -> bool
         end
       end

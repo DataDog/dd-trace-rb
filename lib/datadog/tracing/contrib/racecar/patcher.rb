@@ -26,19 +26,20 @@ module Datadog
           end
 
           def self.patch_consumer
-            if defined?(::Racecar::Runner) && ::Racecar::Runner.private_method_defined?(:process)
+            return unless defined?(::Racecar::Runner)
+
+            if ::Racecar::Runner.private_method_defined?(:process)
               # Racecar 2.x (rdkafka): the runner dispatches each message through
               # `Runner#process`/`#process_batch`, where the rdkafka messages and
               # their headers are available for per-message DSM checkpoints.
               require_relative "instrumentation/consumer"
               ::Racecar::Runner.prepend(Instrumentation::Consumer)
               ::Racecar::ConsumerSet.prepend(Instrumentation::Consumer::OffsetStore) if defined?(::Racecar::ConsumerSet)
-            elsif defined?(::Kafka::Consumer)
-              # Racecar 1.x (ruby-kafka): the runner consumes directly through
-              # `Kafka::Consumer#each_message`/`#each_batch`, so reuse the kafka
-              # integration's consumer instrumentation.
-              require_relative "../kafka/instrumentation/consumer"
-              ::Kafka::Consumer.prepend(Contrib::Kafka::Instrumentation::Consumer)
+            elsif ::Racecar::Runner.method_defined?(:consumer) && legacy_messages_have_headers?
+              # Racecar 1.x (ruby-kafka): the runner consumes directly through the
+              # `Kafka::Consumer` that it exposes.
+              require_relative "instrumentation/consumer"
+              ::Racecar::Runner.prepend(Instrumentation::Consumer::LegacyRunner)
             end
           end
 
@@ -47,6 +48,11 @@ module Datadog
 
             ::Racecar::Consumer.prepend(Instrumentation::Producer::Consumer) if consumer_produce_accepts_headers?
             ::Racecar::Producer.prepend(Instrumentation::Producer::Standalone) if defined?(::Racecar::Producer)
+          end
+
+          # ruby-kafka added message headers in 0.7.
+          def self.legacy_messages_have_headers?
+            !!(defined?(::Kafka::FetchedMessage) && ::Kafka::FetchedMessage.method_defined?(:headers))
           end
 
           # Racecar 0.x and 1.x forward produce options to ruby-kafka, which accepts

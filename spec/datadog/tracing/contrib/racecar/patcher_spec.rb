@@ -14,7 +14,6 @@ require "racecar/cli"
 require "active_support"
 require "datadog"
 require "datadog/tracing/contrib/racecar/instrumentation/consumer"
-require "datadog/tracing/contrib/kafka/instrumentation/consumer"
 RSpec.describe "Racecar patcher" do
   let(:configuration_options) { {} }
 
@@ -296,23 +295,48 @@ RSpec.describe "Racecar patcher" do
       end
     end
 
-    context "on a ruby-kafka-based Racecar (no Runner#process)" do
+    context "on a ruby-kafka-based Racecar (Runner#consumer exposes the Kafka::Consumer)" do
       before do
         allow(::Racecar::Runner).to receive(:private_method_defined?).with(:process).and_return(false)
+        allow(::Racecar::Runner).to receive(:method_defined?).and_call_original
+        allow(::Racecar::Runner).to receive(:method_defined?).with(:consumer).and_return(true)
         stub_const("Kafka::Consumer", Class.new)
       end
 
-      it "reuses the kafka consumer instrumentation on Kafka::Consumer" do
-        expect(::Kafka::Consumer).to receive(:prepend)
-          .with(Datadog::Tracing::Contrib::Kafka::Instrumentation::Consumer)
+      context "with ruby-kafka message headers" do
+        before do
+          stub_const(
+            "Kafka::FetchedMessage",
+            Class.new do
+              def headers
+              end
+            end,
+          )
+        end
 
-        patch_consumer
+        it "instruments the runner with the legacy runner instrumentation" do
+          expect(::Racecar::Runner).to receive(:prepend)
+            .with(Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer::LegacyRunner)
+
+          patch_consumer
+        end
+
+        it "leaves Kafka::Consumer unpatched" do
+          allow(::Racecar::Runner).to receive(:prepend)
+          expect(::Kafka::Consumer).not_to receive(:prepend)
+
+          patch_consumer
+        end
       end
 
-      it "does not prepend the runner instrumentation" do
-        expect(::Racecar::Runner).not_to receive(:prepend)
+      context "without ruby-kafka message headers (ruby-kafka < 0.7)" do
+        before { stub_const("Kafka::FetchedMessage", Class.new) }
 
-        patch_consumer
+        it "leaves the runner unpatched" do
+          expect(::Racecar::Runner).not_to receive(:prepend)
+
+          patch_consumer
+        end
       end
     end
   end

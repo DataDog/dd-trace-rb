@@ -68,7 +68,6 @@ RSpec.describe Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer do
         @processed.concat(messages)
       end
 
-
       prepend Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer
     end
   end
@@ -334,6 +333,96 @@ RSpec.describe Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer do
         expect(Datadog::DataStreams).not_to receive(:track_kafka_consume)
 
         store_offset
+      end
+    end
+  end
+
+  describe "consuming through a Racecar 1.x runner" do
+    before do
+      skip_if_libdatadog_not_supported
+    end
+
+    # Stands in for the ruby-kafka consumer of a Racecar 1.x runner.
+    let(:kafka_consumer_class) do
+      Class.new do
+        def initialize(messages)
+          @messages = messages
+        end
+
+        def each_message(**_kwargs)
+          @messages.each { |message| yield message }
+        end
+
+        def each_batch(**_kwargs)
+          yield Struct.new(:messages).new(@messages)
+        end
+      end
+    end
+
+    let(:legacy_runner_class) do
+      Class.new do
+        attr_reader :consumer
+
+        def initialize(consumer)
+          @consumer = consumer
+        end
+
+        prepend Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer::LegacyRunner
+      end
+    end
+
+    let(:messages) do
+      [
+        build_message(topic: "source_a", partition: 0, offset: 100, headers: {propagation_key => "ctx-a"}),
+        build_message(topic: "source_b", partition: 1, offset: 200, headers: {propagation_key => "ctx-b"}),
+      ]
+    end
+
+    let(:kafka_consumer) { legacy_runner_class.new(kafka_consumer_class.new(messages)).consumer }
+
+    it "instruments the consumer that the runner exposes" do
+      expect(kafka_consumer).to be_a(Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer::LegacyKafkaConsumer)
+    end
+
+    it "leaves other consumers of the same class uninstrumented" do
+      kafka_consumer
+
+      expect(kafka_consumer_class.new([]))
+        .not_to be_a(Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer::LegacyKafkaConsumer)
+    end
+
+    it "sets a consume checkpoint for each message and yields it" do
+      expect(Datadog::DataStreams).to receive(:set_consume_checkpoint)
+        .with(type: "kafka", source: "source_a", auto_instrumentation: true).ordered
+      expect(Datadog::DataStreams).to receive(:set_consume_checkpoint)
+        .with(type: "kafka", source: "source_b", auto_instrumentation: true).ordered
+
+      yielded = []
+      kafka_consumer.each_message(max_wait_time: 1) { |message| yielded << message }
+
+      expect(yielded).to eq(messages)
+    end
+
+    it "sets a consume checkpoint for each message of a batch" do
+      extracted = []
+      allow(Datadog::DataStreams).to receive(:set_consume_checkpoint) do |**_kwargs, &block|
+        extracted << block.call(propagation_key)
+      end
+
+      yielded = []
+      kafka_consumer.each_batch(max_wait_time: 1) { |batch| yielded.concat(batch.messages) }
+
+      expect(extracted).to eq(["ctx-a", "ctx-b"])
+      expect(yielded).to eq(messages)
+    end
+
+    context "with a pathway context active before processing" do
+      before { Datadog::DataStreams.pathway_context = context_before_processing }
+
+      it "restores that pathway context after processing" do
+        kafka_consumer.each_message(max_wait_time: 1) { |_message| }
+
+        expect(Datadog::DataStreams.pathway_context).to be(context_before_processing)
       end
     end
   end

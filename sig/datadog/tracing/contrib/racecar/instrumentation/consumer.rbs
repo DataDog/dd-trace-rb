@@ -4,9 +4,23 @@ module Datadog
       module Racecar
         module Instrumentation
           module Consumer
-            def self.set_consume_checkpoint: (Rdkafka::Consumer::Message message) -> void
+            interface _ConsumedMessage
+              def topic: () -> String
 
-            def self.track_stored_offset: (Rdkafka::Consumer::Message message) -> void
+              def partition: () -> Integer
+
+              def offset: () -> Integer
+
+              def headers: () -> Rdkafka::Consumer::Message::headers?
+            end
+
+            interface _ConsumedBatch
+              def messages: () -> Array[_ConsumedMessage]
+            end
+
+            def self.set_consume_checkpoint: (_ConsumedMessage message) -> void
+
+            def self.track_stored_offset: (_ConsumedMessage message) -> void
 
             def self.preserving_pathway_context: [T] () { () -> T } -> T
 
@@ -22,6 +36,16 @@ module Datadog
 
             module OffsetStore
               def store_offset: (Rdkafka::Consumer::Message message) -> void
+            end
+
+            module LegacyRunner
+              def consumer: () -> untyped
+            end
+
+            module LegacyKafkaConsumer
+              def each_message: (**untyped kwargs) { (_ConsumedMessage message) -> void } -> void
+
+              def each_batch: (**untyped kwargs) { (_ConsumedBatch batch) -> void } -> void
             end
           end
         end
