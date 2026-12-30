@@ -22,7 +22,7 @@ This repository is the source code of a Ruby gem created by Datadog to provide D
 - `sig/` - RBS signatures maintained with Steep
 - `spec/` - RSpec suites mirroring `lib/`
 - `Matrixfile`, `appraisal/` - Test matrix gemset specification
-- `gemfiles/` - Generated gemfiles from the matrix (no direct editing)
+- `gemfiles/` - Hand-maintained base gemfiles per Ruby version (`ruby-X.Y.gemfile`), and the gemfiles generated from them and the matrix (`ruby_X.Y_<group>.gemfile`, no direct editing)
 - `.github`, `tasks/github.rake`, `.gitlab-ci.yml`, `.gitlab` - CI
 - `lib/datadog/appsec` - app & api protection implementation (formerly known as appsec)
 - `lib/datadog/appsec/contrib` - app & api protection integrations with third-party libraries
@@ -107,7 +107,7 @@ no external grant needed. No local trigger otherwise.
 - Use `git commit --amend` unless the user explicitly and clearly requests it; create a new commit by default
 - Push commits to a remote unless the user explicitly requests it
 - Commit secrets, tokens, or credentials
-- Edit files under `gemfiles/`; regenerate them with `bundle exec rake dependency:generate`
+- Edit the generated `gemfiles/ruby_X.Y_<group>.gemfile` files or their locks; regenerate them with `bundle exec rake dependency:generate`. The base `gemfiles/ruby-X.Y.gemfile` files are edited by hand, then locked with `bundle exec rake 'dependency:lock[gemfiles/ruby-X.Y.gemfile]'`
 - Change versioning (`lib/datadog/version.rb`, `CHANGELOG.md`)
 - Leave resources open; terminate threads and close files
 - Make breaking public API changes
@@ -118,16 +118,19 @@ no external grant needed. No local trigger otherwise.
 - Follow the `write-comment` skill (`.agents/skills/write-comment/SKILL.md`) for when a comment earns its place; default to no comment otherwise.
 - Use `Core::Utils::EnumerableCompat.filter_map` instead of `filter_map` for compatibility with Ruby 2.5 and 2.6 (native `filter_map` requires Ruby 2.7+).
 - Use `Datadog::Core::Utils::Time.now` instead of `Time.now` everywhere. The time provider is configurable (for example, for Timecop support), and tests can override it via `Core::Utils::Time.now_provider=`.
+- Calls to `logger` or `Datadog.logger` to log a message,
+`telemetry.report`, `telemetry.inc` and similar metric reporting may not raise
+exceptions. Callers may not blanket-rescue solely from such calls.
 
 ## Documentation
 
 - Never mention telemetry in customer-facing Dynamic Instrumentation documentation such as `docs/DynamicInstrumentation.md`. Telemetry is internal and inaccessible to customers; only mention observable behavior, while internal code comments may describe telemetry.
 - All user-facing product documentation lives in `docs/GettingStarted.md`; update it when adding user-facing settings or environment variables.
 
-## Environment variables
+## Configuration and environment variables
 
 - Use `DATADOG_ENV`, never `ENV` directly (see `docs/AccessEnvironmentVariables.md`).
-- Run `rake local_config_map:generate` when adding new environment variables.
+- When adding, renaming, or changing a configuration or `DD_`/`OTEL_` environment variable (including its type, default, aliases, or deprecation), read and follow every step in `docs/AccessEnvironmentVariables.md`. The Configuration Registry is internal-only; if you cannot update it, tell the user.
 
 # Testing
 

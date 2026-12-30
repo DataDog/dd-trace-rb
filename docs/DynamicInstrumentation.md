@@ -93,7 +93,8 @@ For detailed instructions on creating and configuring probes, see the
 ### Currently Supported
 
 Ruby Dynamic Instrumentation supports **log probes**, which can be
-created as either line probes or method probes.
+created as either line probes or method probes, and **metric probes**,
+which can be created as method probes.
 
 #### Line Probes
 
@@ -148,7 +149,7 @@ the entire method execution.
 The following probe types available in other languages are not
 supported for Ruby:
 
-- Metric probes
+- Metric probes on lines
 - Span probes
 - Dynamic span tags
 
@@ -270,7 +271,10 @@ generated.
 ### Snapshot Size
 
 - Maximum snapshot size is **1 MB**
-- Snapshots exceeding this size will be dropped entirely
+- Snapshots exceeding this size are pruned: their largest, most deeply
+  nested captured values are replaced with a pruned-value marker, until
+  the snapshot fits
+- Snapshots that pruning cannot fit are dropped entirely
 - Consider reducing capture depth or collection sizes if you encounter
   this limit
 

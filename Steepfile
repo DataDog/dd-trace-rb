@@ -75,10 +75,6 @@ target :datadog do
   ignore "lib/datadog/di/transport/http/api.rb"
   ignore "lib/datadog/di/transport/http/diagnostics.rb"
   ignore "lib/datadog/di/transport/http/input.rb"
-  # steep thinks the type of the class is 'self', whatever that is,
-  # and then complains that this type doesn't have any methods including
-  # language basics like 'send' and 'raise'.
-  ignore "lib/datadog/di/probe_notifier_worker.rb"
   ignore "lib/datadog/error_tracking/configuration.rb"
   ignore "lib/datadog/kit/appsec/events.rb" # disabled because of https://github.com/soutaro/steep/issues/701
   ignore "lib/datadog/kit/identity.rb"      # disabled because of https://github.com/soutaro/steep/issues/701
@@ -188,13 +184,9 @@ target :datadog do
   ignore "lib/datadog/tracing/contrib/aws/parsed_context.rb"
   ignore "lib/datadog/tracing/contrib/aws/patcher.rb"
   ignore "lib/datadog/tracing/contrib/aws/service/base.rb"
-  ignore "lib/datadog/tracing/contrib/aws/service/dynamodb.rb"
   ignore "lib/datadog/tracing/contrib/aws/service/eventbridge.rb"
-  ignore "lib/datadog/tracing/contrib/aws/service/kinesis.rb"
   ignore "lib/datadog/tracing/contrib/aws/service/s3.rb"
-  ignore "lib/datadog/tracing/contrib/aws/service/sns.rb"
   ignore "lib/datadog/tracing/contrib/aws/service/sqs.rb"
-  ignore "lib/datadog/tracing/contrib/aws/service/states.rb"
   ignore "lib/datadog/tracing/contrib/aws/services.rb"
   ignore "lib/datadog/tracing/contrib/concurrent_ruby/async_patch.rb"
   ignore "lib/datadog/tracing/contrib/concurrent_ruby/configuration/settings.rb"
@@ -532,6 +524,7 @@ target :datadog do
   library "time"
   library "pp"
   library "forwardable"
+  library "strscan"
   library "json"
 
   # Load all dependency signatures from the `vendor/rbs` directory

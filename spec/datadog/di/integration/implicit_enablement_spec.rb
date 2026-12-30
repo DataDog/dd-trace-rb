@@ -44,11 +44,16 @@ RSpec.describe "DI implicit enablement integration" do
   end
 
   let(:agent_settings) { instance_double_agent_settings_with_stubs }
-  let(:logger) { instance_double(Logger) }
+  let(:logger) do
+    instance_double(Logger).tap do |logger|
+      # The DI component's metric emitter logs its construction at debug.
+      allow(logger).to receive(:debug)
+    end
+  end
   let(:telemetry) { instance_double(Datadog::Core::Telemetry::Component) }
 
   let(:component) do
-    Datadog::DI::Component.build(settings, agent_settings, logger, telemetry: telemetry)
+    Datadog::DI::Component.build(settings, agent_settings, logger, telemetry: telemetry, statsd: nil)
   end
 
   let(:symbol_database) do
@@ -106,6 +111,7 @@ RSpec.describe "DI implicit enablement integration" do
     allow(Datadog).to receive(:logger).and_return(logger)
     allow(logger).to receive(:warn)
     allow(components).to receive(:reconfigure_sampler)
+    allow(components).to receive(:swap_data_streams)
     allow(telemetry).to receive(:client_configuration_change!)
     allow(Datadog::DI::Transport::HTTP).to receive(:diagnostics).and_return(diagnostics_transport)
     allow(Datadog::DI::Transport::HTTP).to receive(:input).and_return(input_transport)
@@ -500,8 +506,6 @@ RSpec.describe "DI implicit enablement integration" do
       )
     end
 
-    # service/env set at construction (not in-place mutation) so config_matches?
-    # can resolve the service+env target below.
     let(:settings) do
       Datadog::Core::Configuration::Settings.new.tap do |s|
         s.remote.enabled = true
@@ -577,6 +581,53 @@ RSpec.describe "DI implicit enablement integration" do
         ),
       )
       expect(component.started?).to be false
+    end
+
+    context "when the local service is not in normalized form" do
+      let(:settings) do
+        Datadog::Core::Configuration::Settings.new.tap do |s|
+          s.remote.enabled = true
+          s.dynamic_instrumentation.internal.development = true
+          s.dynamic_instrumentation.internal.propagate_all_exceptions = true
+          s.service = "Web-App"
+          s.env = "prod"
+        end
+      end
+
+      it "starts the component for a service+env config targeting the normalized service" do
+        expect(component.started?).to be false
+
+        Datadog::Tracing::Remote.merge_and_apply_configs(
+          build_repository({"service_target" => {"service" => "web-app", "env" => "prod"},
+            "lib_config" => {"dynamic_instrumentation_enabled" => true}}),
+        )
+
+        expect(component.started?).to be true
+      end
+    end
+
+    context "when the tracer has no env" do
+      let(:settings) do
+        Datadog::Core::Configuration::Settings.new.tap do |s|
+          s.remote.enabled = true
+          s.dynamic_instrumentation.internal.development = true
+          s.dynamic_instrumentation.internal.propagate_all_exceptions = true
+          s.service = "web"
+        end
+      end
+
+      before { expect(settings.env).to be_nil }
+
+      it "starts the component for a service+env config targeting the env inherited from the agent" do
+        expect(component.started?).to be false
+
+        Datadog::Tracing::Remote.merge_and_apply_configs(
+          build_repository({"service_target" => {"service" => "web", "env" => "prod"},
+            "lib_config" => {"dynamic_instrumentation_enabled" => true}}),
+        )
+
+        expect(component.started?).to be true
+      end
     end
 
     it "inherits dynamic_instrumentation_enabled from org when the service+env config supplies only a sampling rate" do

@@ -46,7 +46,7 @@ module Datadog
 
         TARGETING_KEY_HASH_PREFIX: String
 
-        @transport: Transport::HTTP
+        @transport: Transport::HTTP | Transport::Agentless
 
         @logger: Core::Logger
 
@@ -77,7 +77,7 @@ module Datadog
         attr_reader dropped_queue_overflow: Integer
 
         def initialize: (
-          transport: Transport::HTTP,
+          transport: Transport::HTTP | Transport::Agentless,
           logger: Core::Logger,
           ?telemetry: Core::Telemetry::Component?
         ) -> void
@@ -92,10 +92,13 @@ module Datadog
           ?targeting_key: any,
           ?attrs: Aggregator::raw_context?,
           ?observe_full_evaluation_data: bool,
+          ?features: SplitFeatures::features_t,
           **any event
         ) -> void
 
         def stop: () -> bool
+
+        def request_stop: () -> void
 
         private
 
@@ -140,6 +143,7 @@ module Datadog
           flag_key: String,
           variant: String?,
           allocation_key: String?,
+          features: SplitFeatures::features_t,
           targeting_key: String?,
           entry: Aggregator::entry,
           flush_time_ms: Integer,

@@ -8,9 +8,15 @@ module Datadog
       def initialize: (Datadog::Core::Configuration::Settings settings, ::Logger target) -> void
 
       attr_reader trace_logging: bool
+
       attr_reader target: ::Logger
 
       def debug: (?String? message) ?{ () -> String } -> void
+
+      def error: (?String? message) ?{ () -> String } -> void
+
+      def warn: (String message) -> void
+
       def trace: () { () -> String } -> void
     end
   end

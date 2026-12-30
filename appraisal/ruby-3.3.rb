@@ -154,6 +154,7 @@ appraise 'httprb-5' do
 end
 
 build_coverage_matrix('stripe', min: '5.15.0')
+build_coverage_matrix('store_model', min: '1.0.0')
 build_coverage_matrix('opensearch', [2], gem: 'opensearch-ruby')
 build_coverage_matrix('elasticsearch', [7])
 build_coverage_matrix('faraday', meta: { 'faraday-follow_redirects' => nil })
@@ -263,12 +264,6 @@ appraise 'opentelemetry' do
   gem 'opentelemetry-exporter-otlp-metrics', '>= 0.4'
   gem 'opentelemetry-logs-sdk', '>= 0.1'
   gem 'opentelemetry-exporter-otlp-logs', '>= 0.1'
-end
-
-appraise 'opentelemetry_otlp' do
-  gem 'opentelemetry-api', '< 1.5' # Context is kept in `Thread.current#[]`
-  gem 'opentelemetry-sdk', '~> 1.1'
-  gem 'opentelemetry-exporter-otlp'
 end
 
 appraise 'opentelemetry_otlp_1_5' do

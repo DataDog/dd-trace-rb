@@ -8,7 +8,6 @@ module Datadog
       DEFAULT_MAX_LENGTH: Integer
       AUTO_SAMPLING_PRIORITIES: Array[Integer]
       RECONSIDERABLE_DECISIONS: Array[String]
-      DEFER_ASYNC_INTERRUPTS: Hash[singleton(Exception), Symbol]
 
       @logger: Core::Logger
       @span_links: Array[SpanLink]?
@@ -102,6 +101,8 @@ module Datadog
       def reset: () -> void
 
       def reconsider_rule_sample?: () -> bool
+
+      def started?: () -> bool
 
       def full?: () -> untyped
       def finished_span_count: () -> untyped

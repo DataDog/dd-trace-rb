@@ -13,16 +13,16 @@ RSpec.describe Datadog::Profiling::Tasks::Setup do
       described_class::ACTIVATE_EXTENSIONS_ONLY_ONCE.send(:reset_ran_once_state_for_tests)
     end
 
-    it "actives the forking extension before setting up the at_fork hooks" do
+    it "activates the forking extension before setting up the at_fork hooks" do
       expect(Datadog::Core::Utils::AtForkMonkeyPatch).to receive(:apply!).ordered
-      expect(task).to receive(:setup_at_fork_hooks).ordered
+      expect(Datadog::Core::Utils::AtForkMonkeyPatch).to receive(:at_fork_in_child).with(described_class, :restart_profiler).ordered
 
       run
     end
 
     it "only sets up the extensions and hooks once, even across different instances" do
       expect(Datadog::Core::Utils::AtForkMonkeyPatch).to receive(:apply!).once
-      expect_any_instance_of(described_class).to receive(:setup_at_fork_hooks).once
+      expect(Datadog::Core::Utils::AtForkMonkeyPatch).to receive(:at_fork_in_child).once
 
       task.run
       task.run
@@ -31,29 +31,11 @@ RSpec.describe Datadog::Profiling::Tasks::Setup do
     end
   end
 
-  describe "#setup_at_fork_hooks" do
-    subject(:setup_at_fork_hooks) { task.send(:setup_at_fork_hooks) }
-
-    let(:at_fork_hook) do
-      the_hook = nil
-
-      expect(Datadog::Core::Utils::AtForkMonkeyPatch).to receive(:at_fork) do |stage, &block|
-        expect(stage).to be :child
-
-        the_hook = block
-      end
-
-      setup_at_fork_hooks
-
-      expect(the_hook).to_not be nil
-
-      the_hook
-    end
-
-    it "sets up an at_fork hook that restarts the profiler" do
+  describe ".restart_profiler" do
+    it "restarts the profiler" do
       expect(Datadog::Profiling).to receive(:start_if_enabled)
 
-      at_fork_hook.call
+      described_class.send(:restart_profiler)
     end
 
     context "when there is an issue starting the profiler" do
@@ -63,7 +45,7 @@ RSpec.describe Datadog::Profiling::Tasks::Setup do
       end
 
       it "does not raise any error" do
-        at_fork_hook.call
+        described_class.send(:restart_profiler)
       end
 
       it "logs an exception" do
@@ -71,7 +53,7 @@ RSpec.describe Datadog::Profiling::Tasks::Setup do
           expect(message.call).to include("Dummy exception")
         end
 
-        at_fork_hook.call
+        described_class.send(:restart_profiler)
       end
     end
   end

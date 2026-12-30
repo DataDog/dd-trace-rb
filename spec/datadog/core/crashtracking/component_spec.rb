@@ -244,10 +244,10 @@ RSpec.describe Datadog::Core::Crashtracking::Component do
         )
 
         # Verify stack trace is present and complete
-        stack_frames = crash_report[:error][:stack][:frames]
+        stack_frames = crash_report.dig(:error, :stack, :frames)
         expect(stack_frames).to be_an(Array)
         expect(stack_frames.length).to be > 0
-        expect(crash_report[:error][:stack][:incomplete]).to be false
+        expect(crash_report.dig(:error, :stack, :incomplete)).to be false
 
         # Verify that the stack frames match the exception backtrace
         exception_backtrace = exception.backtrace_locations
@@ -437,7 +437,7 @@ RSpec.describe Datadog::Core::Crashtracking::Component do
       end
 
       context "when forked" do
-        # This tests that the callback registered with `Utils::AtForkMonkeyPatch.at_fork`
+        # This tests that the callback registered with `AtForkMonkeyPatch`
         # does not contain a stale instance of the crashtracker component.
 
         reset_at_fork_monkey_patch_for_components!
@@ -453,7 +453,7 @@ RSpec.describe Datadog::Core::Crashtracking::Component do
           allow(described_class).to receive(:_native_start_or_update_on_fork)
 
           # `Datadog.configure` to trigger crashtracking component reinstantiation,
-          #  a callback is first registered with `Utils::AtForkMonkeyPatch.at_fork`,
+          #  a callback is first registered with `AtForkMonkeyPatch`,
           #  but not with the second `Datadog.configure` invokation.
           Datadog.configure do |c|
             c.agent.host = "example.com"
@@ -542,6 +542,70 @@ RSpec.describe Datadog::Core::Crashtracking::Component do
               function: "gsub",
             ),
           )
+        end
+      end
+
+      describe "OTel thread context capture" do
+        before do
+          skip "OTel thread context capture is only supported on Linux" if PlatformHelpers.mac?
+
+          should_skip = case File.read("/proc/sys/kernel/yama/ptrace_scope").strip
+          when "2"
+            cap_eff = File.read("/proc/self/status")[/^CapEff:\s*([[:xdigit:]]+)$/, 1]
+            cap_sys_ptrace_bit = 19
+            cap_eff && cap_eff.hex[cap_sys_ptrace_bit].zero?
+          when "3"
+            true
+          end
+
+          if should_skip
+            skip(
+              "OTel thread context capture requires ptrace access. Run this spec with " \
+              "ptrace_scope set to 0 or 1, or with CAP_SYS_PTRACE at ptrace_scope 2.",
+            )
+          end
+        rescue Errno::ENOENT, Errno::EACCES
+          # Unclear if we can run the spec, let's try it!
+        end
+
+        let(:otel_thread_contexts) {
+          crash_report_experimental[:otel_thread_contexts]
+        }
+
+        it "captures thread context when otel thread context is active" do
+          known_trace_id = 0xaabbccdd00112233aabbccdd00112233
+          expected_trace_id_hex = "aabbccdd00112233aabbccdd00112233"
+
+          # continue_from: sets the trace_id, but the span created by .trace gets a new span_id
+          trace_digest = Datadog::Tracing::TraceDigest.new(
+            trace_id: known_trace_id,
+            span_id: 0xdeadbeef12345678,
+          )
+
+          expect_in_fork(fork_expectations: fork_expectations, timeout_seconds: 15) do
+            require "datadog/tracing/otel_thread_context"
+
+            Datadog.configure do |c|
+              c.tracing.otel_thread_context_enabled = true
+            end
+
+            crash_tracker = build_crashtracker(
+              agent_base_url: agent_base_url,
+            )
+            crash_tracker.start
+
+            Datadog::Tracing.trace("crash.test", continue_from: trace_digest) do
+              Process.kill("SEGV", Process.pid)
+            end
+          end
+
+          expect(otel_thread_contexts).to be_a(Array)
+          expect(otel_thread_contexts).to_not be_empty
+
+          crashing_thread_ctx = otel_thread_contexts.first
+          expect(crashing_thread_ctx[:trace_id]).to eq(expected_trace_id_hex)
+          expect(crashing_thread_ctx[:span_id]).to be_a(String)
+          expect(crashing_thread_ctx[:span_id]).to_not eq("0" * 16)
         end
       end
     end

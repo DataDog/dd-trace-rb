@@ -41,6 +41,7 @@ RSpec.describe "OpenFeature provider span enrichment (end-to-end)" do
       flag_eval_metrics_hook: nil,
       flag_eval_evp_hook: nil,
       debug_logging_hook: nil,
+      exposure_logging_hook: nil,
       span_enrichment_hook: span_enrichment_hook,
     )
   end
@@ -58,6 +59,7 @@ RSpec.describe "OpenFeature provider span enrichment (end-to-end)" do
     allow(Datadog::OpenFeature).to receive(:engine).and_return(engine)
     allow(open_feature_component).to receive(:wait_for_configuration)
       .and_return(Datadog::OpenFeature::Component::CONFIGURATION_READY)
+    allow(open_feature_component).to receive(:initialization_deadline).and_return(0.0)
     components = instance_double(
       Datadog::Core::Configuration::Components,
       open_feature: open_feature_component,
@@ -232,6 +234,7 @@ RSpec.describe "OpenFeature provider span enrichment (end-to-end)" do
         flag_eval_metrics_hook: nil,
         flag_eval_evp_hook: nil,
         debug_logging_hook: nil,
+        exposure_logging_hook: nil,
         span_enrichment_hook: nil,
       )
     end

@@ -6,9 +6,9 @@ module Datadog
 
         @handle_ref: ThreadSafeRef
 
-        @ruleset_version: String
+        @ruleset_version: ruleset_version
 
-        @reconfigured_ruleset_version: String
+        @reconfigured_ruleset_version: ruleset_version
 
         @default_ruleset: (String | Symbol | File | StringIO | Hash[untyped, untyped])
 
@@ -17,6 +17,8 @@ module Datadog
         @default_user_id_denylist: Array[String]
 
         @default_ip_passlist: Array[String]
+
+        RULESET_PATH_PREFIX: String
 
         DEFAULT_RULES_CONFIG_PATH: String
         TELEMETRY_ACTIONS: Array[String]
@@ -28,7 +30,7 @@ module Datadog
 
         def release_waf_handle: (WAF::Handle waf_handle) -> void
 
-        def add_or_update_config: (Hash[String, untyped] config, path: String) -> WAF::diagnostics
+        def add_or_update_config: (Hash[String, untyped] config, path: String) -> bool
 
         def remove_config_at_path: (String path) -> void
 
@@ -36,11 +38,13 @@ module Datadog
 
         private
 
-        def load_default_config: (telemetry: Core::Telemetry::Component) -> WAF::diagnostics
+        def load_default_config: (telemetry: Core::Telemetry::Component) -> WAF::ConfigurationResult
+
+        def restore_default_config: (?rejected_path: String?) -> void
 
         def report_configuration_diagnostics: (WAF::diagnostics diagnostics, action: String, telemetry: Core::Telemetry::Component) -> void
 
-        def metric: (String metric_name, success: bool, ruleset_version: String, telemetry: Core::Telemetry::Component) -> void
+        def metric: (String metric_name, success: bool, ruleset_version: ruleset_version, telemetry: Core::Telemetry::Component) -> void
       end
     end
   end

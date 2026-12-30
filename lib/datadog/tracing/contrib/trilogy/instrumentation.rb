@@ -4,6 +4,8 @@ require_relative "../../metadata/ext"
 require_relative "../analytics"
 require_relative "ext"
 require_relative "../ext"
+require_relative "../aws/rds_endpoint"
+require_relative "../utils/database"
 require_relative "../propagation/sql_comment"
 require_relative "../propagation/sql_comment/mode"
 
@@ -23,8 +25,9 @@ module Datadog
               return super unless Tracing.enabled? || comment_propagation_enabled?
 
               service = Datadog.configuration_for(self, :service_name) || datadog_configuration[:service_name]
+              on_error = Datadog.configuration_for(self, :on_error) || datadog_configuration[:on_error]
 
-              Tracing.trace(Ext::SPAN_QUERY, service: service) do |span, trace_op|
+              Tracing.trace(Ext::SPAN_QUERY, service: service, on_error: on_error) do |span, trace_op|
                 span.set_tag(Tracing::Metadata::Ext::TAG_SVC_SRC, Ext::TAG_COMPONENT)
                 span.resource = sql
                 span.type = Tracing::Metadata::Ext::SQL::TYPE
@@ -51,6 +54,9 @@ module Datadog
                 span.set_tag(Ext::TAG_DB_NAME, connection_options[:database])
                 span.set_tag(Tracing::Metadata::Ext::NET::TAG_TARGET_HOST, connection_options[:host])
                 span.set_tag(Tracing::Metadata::Ext::NET::TAG_TARGET_PORT, connection_options[:port])
+                if Datadog.configuration.tracing.rds_tags_enabled
+                  Contrib::Utils::Database.set_rds_endpoint_tags(span, Contrib::Aws::RDSEndpoint.parse(connection_options[:host]))
+                end
 
                 Contrib::SpanAttributeSchema.set_peer_service!(span, Ext::PEER_SERVICE_SOURCES)
 
