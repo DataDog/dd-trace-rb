@@ -1,0 +1,7 @@
+{
+  "type": "Fixed",
+  "product": "Dynamic Instrumentation",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6900",
+  "message": "Fix `FrozenError` in Dynamic Instrumentation probe status and symbol uploads when Ruby runs with `--enable=frozen-string-literal`, and the matching deprecation warnings on Ruby 3.4+.",
+  "author": "@ngan"
+}
