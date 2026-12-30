@@ -90,6 +90,38 @@ RSpec.describe "Karafka Data Streams Integration" do
       end
     end
 
+    context "with a repeated pathway context header" do
+      let(:first_pathway_start) { Time.at(1_700_000_000) }
+      let(:last_pathway_start) { Time.at(1_700_000_100) }
+
+      def encoded_pathway_context(pathway_start)
+        Datadog::DataStreams::PathwayContext.new(
+          hash_value: 12345,
+          pathway_start: pathway_start,
+          current_edge_start: pathway_start,
+        ).encode_b64
+      end
+
+      it "continues the pathway from the last value of the header" do
+        processor = Datadog::DataStreams.send(:processor)
+        messages = build_karafka_messages([
+          {
+            topic: "orders",
+            headers: {
+              "dd-pathway-ctx-base64" => [
+                encoded_pathway_context(first_pathway_start),
+                encoded_pathway_context(last_pathway_start),
+              ],
+            },
+          },
+        ], "orders")
+
+        messages.each { |_message| }
+
+        expect(processor.pathway_context.pathway_start).to be_within(0.001).of(last_pathway_start)
+      end
+    end
+
     it "creates new pathway context when headers are missing" do
       processor = Datadog::DataStreams.send(:processor)
 
