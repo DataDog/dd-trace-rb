@@ -33,7 +33,7 @@ module Datadog
 
           CHINA_DNS_SUFFIX: String
 
-          REGION_PATTERNS_BY_DNS_SUFFIX: Hash[String, Regexp]
+          DNS_SUFFIXES: Array[String]
 
           DNS_SUFFIX_ALTERNATION: String
 
