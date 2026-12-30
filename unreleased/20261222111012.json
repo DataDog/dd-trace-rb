@@ -1,0 +1,6 @@
+{
+  "type": "Fixed",
+  "product": "AppSec",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6819",
+  "message": "Stop reporting signup events for Devise registrations that fail validation, such as a mismatched password confirmation."
+}

@@ -418,6 +418,22 @@ RSpec.describe Datadog::DI::ProbeManager do
   end
 
   describe "#install_pending_method_probes" do
+    # The after hook calls manager.close, which calls instrumenter.unhook
+    # for each installed probe. RSpec stubs a method by running
+    # `class << instrumenter`, and the definition trace point reports the
+    # end of that class body to #install_pending_method_probes, on Ruby
+    # 3.3 and older (Ruby 3.4 omits :end for singleton class bodies).
+    # This before hook creates the stub ahead of manager.reopen,
+    # which enables the trace point, so the trace point reports only the
+    # classes that the examples define.
+    before do
+      allow(instrumenter).to receive(:unhook)
+    end
+
+    after do
+      manager.close
+    end
+
     context "when a class with the same name as target type is defined" do
       let(:probe) do
         Datadog::DI::Probe.new(id: 1, type: :log, type_name: "ProbeManagerSpecTestClass", method_name: "bar")
@@ -431,6 +447,34 @@ RSpec.describe Datadog::DI::ProbeManager do
 
         manager.reopen
         class ProbeManagerSpecTestClass; end # rubocop:disable Lint/ConstantDefinitionInBlock
+      end
+    end
+
+    context "when the pending probe type name has a root namespace prefix" do
+      [
+        "::ProbeManagerSpecTestClass",
+        "Object::ProbeManagerSpecTestClass",
+        "::Object::ProbeManagerSpecTestClass",
+      ].each do |type_name|
+        context "when the type name is #{type_name}" do
+          let(:probe) do
+            Datadog::DI::Probe.new(id: "prefixed", type: :log, type_name: type_name, method_name: "bar")
+          end
+
+          before do
+            probe_repository.add_pending(probe)
+          end
+
+          it "installs the probe when the class body ends" do
+            expect(instrumenter).to receive(:hook).with(probe, manager)
+
+            manager.reopen
+            class ProbeManagerSpecTestClass; end # rubocop:disable Lint/ConstantDefinitionInBlock
+
+            expect(probe_repository.installed_probes).to eq("prefixed" => probe)
+            expect(probe_repository.pending_probes).to be_empty
+          end
+        end
       end
     end
   end
@@ -465,7 +509,71 @@ RSpec.describe Datadog::DI::ProbeManager do
     end
   end
 
-  describe "#probe_condition_evaluation_failed_callback" do
+  describe "#probe_metric_recorded_callback" do
+    let(:probe) do
+      Datadog::DI::Probe.new(
+        id: "test-probe", type: :metric,
+        type_name: "ProbeManagerSpecTestClass", method_name: "bar",
+        metric_kind: :count, metric_name: "probe.metric",
+      )
+    end
+
+    before do
+      allow(probe_notification_builder).to receive(:build_emitting).and_return({status: "EMITTING"})
+      allow(probe_notifier_worker).to receive(:add_status)
+      allow(probe_notifier_worker).to receive(:schedule_metric_flush)
+    end
+
+    it "queues the EMITTING status once" do
+      manager.probe_metric_recorded_callback(probe)
+      manager.probe_metric_recorded_callback(probe)
+
+      expect(probe_notifier_worker).to have_received(:add_status).with({status: "EMITTING"}, probe: probe).once
+    end
+
+    it "schedules the metric flush for each recorded point" do
+      manager.probe_metric_recorded_callback(probe)
+      manager.probe_metric_recorded_callback(probe)
+
+      expect(probe_notifier_worker).to have_received(:schedule_metric_flush).twice
+    end
+
+    it "flips the probe's emitting_notified flag" do
+      manager.probe_metric_recorded_callback(probe)
+
+      expect(probe.emitting_notified?).to be true
+    end
+
+    it "does not queue an EMITTING status for an already notified probe" do
+      probe.emitting_notified = true
+
+      manager.probe_metric_recorded_callback(probe)
+
+      expect(probe_notifier_worker).to_not have_received(:add_status)
+    end
+
+    context "sharing the notification with the executed callback path" do
+      let(:context) do
+        instance_double(Datadog::DI::Context, probe: probe)
+      end
+
+      before do
+        allow(probe_notification_builder).to receive(:build_executed).and_return({snapshot: "data"})
+        allow(probe_notifier_worker).to receive(:add_snapshot)
+      end
+
+      it "does not re-send EMITTING for the executed snapshot after the first emission" do
+        manager.probe_metric_recorded_callback(probe)
+        manager.probe_executed_callback(context)
+
+        expect(probe.emitting_notified?).to be true
+        expect(probe_notifier_worker).to have_received(:add_status).once
+        expect(probe_notifier_worker).to have_received(:add_snapshot).once
+      end
+    end
+  end
+
+  describe "#probe_expression_evaluation_failed_callback" do
     let(:rate_limiter) do
       instance_double(Datadog::Core::TokenBucket, allow?: true)
     end
@@ -498,7 +606,7 @@ RSpec.describe Datadog::DI::ProbeManager do
           .with(context, expr, exc).and_return(snapshot)
         expect(probe_notifier_worker).to receive(:add_snapshot).with(snapshot, probe: probe)
 
-        manager.probe_condition_evaluation_failed_callback(context, expr, exc)
+        manager.probe_expression_evaluation_failed_callback(context, expr, exc)
       end
     end
 
@@ -512,7 +620,7 @@ RSpec.describe Datadog::DI::ProbeManager do
         expect(probe_notification_builder).not_to receive(:build_condition_evaluation_failed)
         expect(probe_notifier_worker).not_to receive(:add_snapshot)
 
-        manager.probe_condition_evaluation_failed_callback(context, expr, exc)
+        manager.probe_expression_evaluation_failed_callback(context, expr, exc)
 
         expect(rate_limiter).to have_received(:allow?)
         expect(logger).to have_received(:trace) do |&block|
@@ -530,7 +638,7 @@ RSpec.describe Datadog::DI::ProbeManager do
         expect(probe_notification_builder).not_to receive(:build_condition_evaluation_failed)
         expect(probe_notifier_worker).not_to receive(:add_snapshot)
 
-        manager.probe_condition_evaluation_failed_callback(context, expr, exc)
+        manager.probe_expression_evaluation_failed_callback(context, expr, exc)
       end
     end
   end

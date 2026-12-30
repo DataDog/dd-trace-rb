@@ -181,7 +181,7 @@ RSpec.describe "RubyLLM chat instrumentation" do
       expect(parts.size).to eq(2)
       expect(parts[0]).to eq(type: "text", text: "Describe this")
       expect(parts[1][:type]).to eq("image_url")
-      expect(parts[1][:image_url][:url]).to start_with("data:image/png;base64,")
+      expect(parts.dig(1, :image_url, :url)).to start_with("data:image/png;base64,")
     end
   end
 
@@ -303,7 +303,7 @@ RSpec.describe "RubyLLM chat instrumentation" do
     it "sends only attachment parts" do
       expect(parts.size).to eq(1)
       expect(parts[0][:type]).to eq("image_url")
-      expect(parts[0][:image_url][:url]).to start_with("data:image/png;base64,")
+      expect(parts.dig(0, :image_url, :url)).to start_with("data:image/png;base64,")
     end
   end
 
