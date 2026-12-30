@@ -25,6 +25,11 @@ module Datadog
 
             @messages_array.each do |message|
               configuration = datadog_configuration(message.topic)
+              unless configuration[:enabled]
+                yield message
+                next
+              end
+
               trace_digest = if configuration[:distributed_tracing]
                 headers = if message.metadata.respond_to?(:raw_headers)
                   message.metadata.raw_headers

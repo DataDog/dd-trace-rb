@@ -69,6 +69,47 @@ RSpec.describe "WaterDrop middleware" do
       end
     end
 
+    context "when distributed tracing and DataStreams are enabled" do
+      let(:tracing_options) { {distributed_tracing: true} }
+
+      before do
+        allow(Datadog::DataStreams).to receive(:enabled?).and_return(true)
+        allow(Datadog::DataStreams).to receive(:set_produce_checkpoint)
+      end
+
+      context "when tracing is disabled for the integration" do
+        let(:tracing_options) { {enabled: false, distributed_tracing: true} }
+
+        it "returns the message without headers or a DataStreams checkpoint" do
+          message = {topic: "topic_name", payload: "foo"}
+          Datadog::Tracing.trace("test.span") do
+            expect(middleware.call(message)).to be(message)
+          end
+
+          expect(message[:headers]).to be_nil
+          expect(Datadog::DataStreams).not_to have_received(:set_produce_checkpoint)
+        end
+      end
+
+      context "when tracing is disabled for the message's topic" do
+        before do
+          Datadog.configure do |c|
+            c.tracing.instrument :waterdrop, describes: /disabled_/, enabled: false, distributed_tracing: true
+          end
+        end
+
+        it "returns the message without headers or a DataStreams checkpoint" do
+          message = {topic: "disabled_topic", payload: "foo"}
+          Datadog::Tracing.trace("test.span") do
+            expect(middleware.call(message)).to be(message)
+          end
+
+          expect(message[:headers]).to be_nil
+          expect(Datadog::DataStreams).not_to have_received(:set_produce_checkpoint)
+        end
+      end
+    end
+
     context "when DataStreams is enabled" do
       before do
         allow(Datadog::DataStreams).to receive(:enabled?).and_return(true)

@@ -119,6 +119,29 @@ RSpec.describe "Waterdrop patcher" do
       end
     end
 
+    context "when DataStreams is enabled and tracing is disabled for the acknowledged message's topic" do
+      before do
+        Datadog.configure do |c|
+          c.tracing.instrument :waterdrop, describes: /disabled_/, enabled: false
+        end
+      end
+
+      it "does not track the acknowledged message" do
+        allow(Datadog::DataStreams).to receive(:enabled?).and_return(true)
+        allow(Datadog::DataStreams).to receive(:track_kafka_produce)
+        producer = WaterDrop::Producer.new do |config|
+          config.client_class = WaterDrop::Clients::Buffered
+        end
+
+        producer.monitor.instrument(
+          "message.acknowledged",
+          producer_id: producer.id, topic: "disabled_topic", partition: 1, offset: 7,
+        )
+
+        expect(Datadog::DataStreams).not_to have_received(:track_kafka_produce)
+      end
+    end
+
     context "when tracking an acknowledged message raises" do
       it "does not propagate the error" do
         allow(Datadog::DataStreams).to receive(:enabled?).and_return(true)

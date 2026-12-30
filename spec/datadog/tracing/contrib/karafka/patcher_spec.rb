@@ -32,6 +32,15 @@ RSpec.describe "Karafka patcher" do
 
   describe "Karafka::message#consume" do
     let(:span_name) { Datadog::Tracing::Contrib::Karafka::Ext::SPAN_MESSAGE_CONSUME }
+    let(:topic_name) { "topic_a" }
+    let(:message) do
+      metadata = ::Karafka::Messages::Metadata.new(offset: 412, timestamp: Time.now, topic: topic_name)
+      ::Karafka::Messages::Message.new(rand.to_s, metadata)
+    end
+    let(:messages) do
+      topic = ::Karafka::Routing::Topic.new(topic_name, double(id: 0))
+      ::Karafka::Messages::Builders::Messages.call([message], topic, 0, Time.now)
+    end
 
     it "is expected to send a span" do
       metadata = ::Karafka::Messages::Metadata.new(offset: 412, timestamp: Time.now, topic: "topic_a")
@@ -224,10 +233,74 @@ RSpec.describe "Karafka patcher" do
         end
       end
     end
+
+    context "when tracing is disabled for the integration" do
+      let(:config_block) { ->(c) { c.tracing.instrument :karafka, enabled: false } }
+
+      it "yields each message without creating spans" do
+        expect { |probe| messages.each(&probe) }.to yield_successive_args(message)
+        expect(spans).to be_empty
+      end
+    end
+
+    context "when tracing is disabled for a topic" do
+      let(:config_block) do
+        ->(c) {
+          c.tracing.instrument :karafka
+          c.tracing.instrument :karafka, describes: /special_/, enabled: false
+        }
+      end
+
+      context "when consuming messages of that topic" do
+        let(:topic_name) { "special_topic" }
+
+        it "yields each message without creating spans" do
+          expect { |probe| messages.each(&probe) }.to yield_successive_args(message)
+          expect(spans).to be_empty
+        end
+      end
+
+      context "when consuming messages of another topic" do
+        it "yields each message and creates a span for it" do
+          expect { |probe| messages.each(&probe) }.to yield_successive_args(message)
+          expect(span.resource).to eq "topic_a"
+        end
+      end
+    end
   end
 
   describe "worker.processed" do
     let(:span_name) { Datadog::Tracing::Contrib::Karafka::Ext::SPAN_WORKER_PROCESS }
+    let(:job_topic_name) { "topic_a" }
+    let(:job) do
+      metadata = ::Karafka::Messages::Metadata.new(offset: 412, topic: job_topic_name)
+      message = ::Karafka::Messages::Message.new(rand.to_s, metadata)
+      double(executor: double(topic: double(name: message.topic, consumer: "ABC"), partition: 0), messages: [message])
+    end
+
+    context "when tracing is disabled for the integration" do
+      let(:config_block) { ->(c) { c.tracing.instrument :karafka, enabled: false } }
+
+      it "runs the job without creating spans" do
+        expect { |probe| Karafka.monitor.instrument("worker.processed", {job: job}, &probe) }.to yield_control
+        expect(spans).to be_empty
+      end
+    end
+
+    context "when tracing is disabled for the job's topic" do
+      let(:job_topic_name) { "special_topic" }
+      let(:config_block) do
+        ->(c) {
+          c.tracing.instrument :karafka
+          c.tracing.instrument :karafka, describes: /special_/, enabled: false
+        }
+      end
+
+      it "runs the job without creating spans" do
+        expect { |probe| Karafka.monitor.instrument("worker.processed", {job: job}, &probe) }.to yield_control
+        expect(spans).to be_empty
+      end
+    end
 
     it "is expected to send a span" do
       metadata = ::Karafka::Messages::Metadata.new(offset: 412, topic: "topic_a")
@@ -291,6 +364,36 @@ RSpec.describe "Karafka patcher" do
 
         expect(Datadog.configuration.tracing[:waterdrop, "special_topic"][:enabled]).to be true
         expect(Datadog.configuration.tracing[:waterdrop, "special_topic"][:distributed_tracing]).to be false
+      end
+
+      context "when tracing is disabled for the Karafka integration" do
+        let(:config_block) { ->(c) { c.tracing.instrument :karafka, enabled: false } }
+
+        it "disables WaterDrop tracing" do
+          Karafka::App.setup do |c|
+            c.kafka = {"bootstrap.servers": "127.0.0.1:9092"}
+          end
+
+          expect(Datadog.configuration.tracing[:waterdrop][:enabled]).to be false
+        end
+      end
+
+      context "when tracing is disabled for a Karafka topic" do
+        let(:config_block) do
+          ->(c) {
+            c.tracing.instrument :karafka
+            c.tracing.instrument :karafka, describes: /special_/, enabled: false
+          }
+        end
+
+        it "disables WaterDrop tracing for that topic only" do
+          Karafka::App.setup do |c|
+            c.kafka = {"bootstrap.servers": "127.0.0.1:9092"}
+          end
+
+          expect(Datadog.configuration.tracing[:waterdrop][:enabled]).to be true
+          expect(Datadog.configuration.tracing[:waterdrop, "special_topic"][:enabled]).to be false
+        end
       end
 
       context "when user does not supply a custom producer" do

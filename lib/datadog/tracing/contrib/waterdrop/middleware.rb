@@ -10,10 +10,13 @@ module Datadog
         module Middleware
           class << self
             def call(message)
+              configuration = datadog_configuration(message[:topic])
+              return message unless configuration[:enabled]
+
               trace_op = Datadog::Tracing.active_trace
 
               if trace_op && Datadog::Tracing::Distributed::PropagationPolicy.enabled?(
-                global_config: datadog_configuration(message[:topic]),
+                global_config: configuration,
                 trace: trace_op,
               )
                 WaterDrop.inject(trace_op.to_digest, message[:headers] ||= {})
