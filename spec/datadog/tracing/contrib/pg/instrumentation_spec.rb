@@ -91,14 +91,14 @@ RSpec.describe Datadog::Tracing::Contrib::Pg::Instrumentation do
     end
   end
 
-  context "with a Region its DNS suffix does not serve" do
-    let(:host) { "orders-db.cdbfa1b2c3d4.eu-isoe-west-1.rds.amazonaws.com" }
+  context "with a Region prefix that does not exist yet" do
+    let(:host) { "orders-db.cdbfa1b2c3d4.xx-east-1.rds.amazonaws.com" }
 
-    it "leaves the span unchanged, because that endpoint does not exist" do
+    it "tags the RDS identity, because the Region is matched by its shape" do
       expect(span.get_tag("out.host")).to eq(host)
-      expect(span.get_tag("aws.rds.identifier")).to be_nil
-      expect(span.get_tag("aws.rds.endpoint_type")).to be_nil
-      expect(span.get_tag("aws.region")).to be_nil
+      expect(span.get_tag("dbinstanceidentifier")).to eq("orders-db")
+      expect(span.get_tag("aws.rds.endpoint_type")).to eq("instance")
+      expect(span.get_tag("aws.region")).to eq("xx-east-1")
     end
   end
 

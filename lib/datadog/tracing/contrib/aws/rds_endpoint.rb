@@ -41,29 +41,21 @@ module Datadog
           # The only partition that also puts the Region after `rds`.
           CHINA_DNS_SUFFIX = "amazonaws.com.cn"
 
-          # Each partition's DNS suffix only serves that partition's Regions.
+          # The DNS suffix of every AWS partition that serves RDS endpoints.
           #
           # @see https://github.com/aws/aws-sdk-ruby/blob/version-3/gems/aws-partitions/partitions.json
-          REGION_PATTERNS_BY_DNS_SUFFIX = {
-            # aws, and aws-us-gov
-            "amazonaws.com" => /\A(?:(?:us|eu|ap|sa|ca|me|af|il|mx)-\w+-\d+|us-gov-\w+-\d+)\z/,
-            # aws-cn
-            CHINA_DNS_SUFFIX => /\Acn-\w+-\d+\z/,
-            # aws-eusc
-            "amazonaws.eu" => /\Aeusc-(?:de)-\w+-\d+\z/,
-            # aws-iso
-            "c2s.ic.gov" => /\Aus-iso-\w+-\d+\z/,
-            # aws-iso-b
-            "sc2s.sgov.gov" => /\Aus-isob-\w+-\d+\z/,
-            # aws-iso-e
-            "cloud.adc-e.uk" => /\Aeu-isoe-\w+-\d+\z/,
-            # aws-iso-f
-            "csp.hci.ic.gov" => /\Aus-isof-\w+-\d+\z/,
-          }.freeze
+          DNS_SUFFIXES = [
+            "amazonaws.com", # aws, and aws-us-gov
+            CHINA_DNS_SUFFIX, # aws-cn
+            "amazonaws.eu", # aws-eusc
+            "c2s.ic.gov", # aws-iso
+            "sc2s.sgov.gov", # aws-iso-b
+            "cloud.adc-e.uk", # aws-iso-e
+            "csp.hci.ic.gov", # aws-iso-f
+          ].freeze
 
           # Longest first, so `amazonaws.com.cn` is never read as `amazonaws.com`.
-          DNS_SUFFIX_ALTERNATION = REGION_PATTERNS_BY_DNS_SUFFIX
-            .keys
+          DNS_SUFFIX_ALTERNATION = DNS_SUFFIXES
             .sort_by { |suffix| -suffix.length }
             .map { |suffix| Regexp.escape(suffix) }
             .join("|")
@@ -84,6 +76,9 @@ module Datadog
           # identifier follows the RDS naming rules. A global writer endpoint is
           # `identifier.global-hash.global.rds.<partition dns suffix>`. A trailing dot is
           # allowed on either side of a port, but only one without a port.
+          #
+          # The Region is matched by its shape, not by a list of Region prefixes, so a new
+          # Region needs no change here.
           ENDPOINT_PATTERN = /
             \A
             (?<identifier>[a-z](?:[a-z\d]|-(?!-)){0,61}[a-z\d]|[a-z])
@@ -110,7 +105,7 @@ module Datadog
           NOT_AN_ENDPOINT = Object.new.freeze
 
           private_constant :MAX_INPUT_BYTES, :MAX_CACHE_ENTRIES, :RDS_LABEL_PATTERN,
-            :CHINA_DNS_SUFFIX, :REGION_PATTERNS_BY_DNS_SUFFIX, :DNS_SUFFIX_ALTERNATION,
+            :CHINA_DNS_SUFFIX, :DNS_SUFFIXES, :DNS_SUFFIX_ALTERNATION,
             :TYPES_BY_PREFIX, :ENDPOINT_PATTERN, :NOT_AN_ENDPOINT
 
           # Keyed by the hostname as given, so a cache hit allocates nothing.
@@ -156,7 +151,6 @@ module Datadog
               return if china_region && dns_suffix != CHINA_DNS_SUFFIX
 
               region = (match[:region] || china_region)&.downcase
-              return if region && !REGION_PATTERNS_BY_DNS_SUFFIX.fetch(dns_suffix).match?(region)
 
               # Span tags keep these strings as they are, so they are frozen before being shared.
               {
