@@ -166,6 +166,27 @@ After introducing a new dependency group or changing an existing one, run `bundl
 
 To keep lockfiles up-to-date with the gemfile, run `bundle exec rake dependency:lock`.
 
+For a surgical version edit across all existing lockfiles, without dependency
+resolution:
+
+```bash
+bundle exec rake 'dependency:edit[libdatadog,54.0.0.0.0,~> 54.0.0.0.0]'
+rake -f tasks/dependency_edit.rake 'dependency:edit[datadog,2.52.0.dev]'
+```
+
+The task preserves platform variants and unrelated entries, computes SHA-256
+checksums from the new gem archives where checksums already exist, and leaves
+checksum-free path gems such as `datadog` checksum-free.
+The optional requirement replaces local path gem and top-level requirements for
+the named gem; omit it to leave requirements unchanged.
+The standalone form works even when a version bump prevents Bundler from loading.
+This only edits lockfiles: update the gemspec or Gemfiles separately, then check
+the result with frozen installs and the relevant tests.
+The `dependency:<gem>:pin` tasks for Datadog-owned dependencies update both their
+pin sites and lockfiles.
+The update workflow leaves frozen installs and tests to PR CI so that newly
+released gems are not executed in the job authorised to create the PR.
+
 To install the dependencies, run `bundle exec rake dependency:install`.
 
 Both `dependency:lock` and `dependency:install` can be provided with a specific gemfile path (from `dependency:list`) or pattern to target specific groups. For example:
