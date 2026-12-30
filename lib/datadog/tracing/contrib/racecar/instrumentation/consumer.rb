@@ -133,7 +133,9 @@ module Datadog
               pathway_contexts = {}.compare_by_identity
               messages.each do |message|
                 set_consume_checkpoint(message)
-                pathway_contexts[message] = Datadog::DataStreams.capture_pathway_context
+                captured_pathway_context = Datadog::DataStreams.capture_pathway_context
+                # A failed checkpoint, or a processor replaced after it, leaves no pathway to restore.
+                pathway_contexts[message] = captured_pathway_context if captured_pathway_context&.last
               end
 
               previous_pathway_contexts = Thread.current[BATCH_PATHWAY_CONTEXTS_KEY]

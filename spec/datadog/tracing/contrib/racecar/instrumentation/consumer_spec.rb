@@ -390,7 +390,7 @@ RSpec.describe Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer do
           end
 
           def process(_message)
-            @pathway_starts << Datadog::DataStreams.pathway_context.pathway_start
+            @pathway_starts << Datadog::DataStreams.pathway_context&.pathway_start
           end
         end
       end
@@ -415,6 +415,16 @@ RSpec.describe Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer do
         consume_batch
 
         expect(Datadog::DataStreams).to have_received(:set_consume_checkpoint).twice
+      end
+
+      context "when setting the batch checkpoints fails" do
+        it "sets a consume checkpoint for each message when process runs" do
+          allow(Datadog::DataStreams).to receive(:set_consume_checkpoint).and_raise("checkpoint failed")
+
+          consume_batch
+
+          expect(Datadog::DataStreams).to have_received(:set_consume_checkpoint).exactly(4).times
+        end
       end
 
       context "when the DSM processor is replaced before the batch callback calls process" do
