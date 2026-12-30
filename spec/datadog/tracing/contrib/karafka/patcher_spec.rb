@@ -107,7 +107,7 @@ RSpec.describe "Karafka patcher" do
           :offset => 412,
           headers_accessor => headers,
           :topic => topic_name,
-          :timestamp => Time.now
+          :timestamp => Time.now,
         )
         raw_payload = rand.to_s
 
