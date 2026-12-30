@@ -32,12 +32,12 @@ RSpec.describe "WaterDrop middleware" do
   describe ".instrument" do
     context "when distributed tracing is disabled" do
       it "does not propagate trace context in message headers" do
-        message_1 = {topic: "topic_name", payload: "foo"}
-        Datadog::Tracing.trace("test.span") do
-          middleware.call(message_1)
+        message = {topic: "topic_name", payload: "foo"}
+        produced_message = Datadog::Tracing.trace("test.span") do
+          middleware.call(message)
         end
 
-        expect(message_1[:headers]).to be_nil
+        expect(produced_message[:headers]).to be_nil
       end
     end
 
@@ -46,14 +46,28 @@ RSpec.describe "WaterDrop middleware" do
 
       it "propagates trace context in message headers" do
         message = {topic: "topic_name", payload: "foo"}
-        Datadog::Tracing.trace("test.span") do
+        produced_message = Datadog::Tracing.trace("test.span") do
           middleware.call(message)
         end
 
-        expect(message[:headers]).to include(
+        expect(produced_message[:headers]).to include(
           "x-datadog-trace-id" => low_order_trace_id(span.trace_id).to_s,
           "x-datadog-parent-id" => span.id.to_s,
         )
+      end
+
+      context "with a frozen message and frozen headers" do
+        it "propagates trace context in a copy of the headers" do
+          message = {topic: "topic_name", payload: "foo", headers: {"existing" => "header"}.freeze}.freeze
+          produced_message = Datadog::Tracing.trace("test.span") do
+            middleware.call(message)
+          end
+
+          expect(produced_message[:headers]).to include(
+            "existing" => "header",
+            "x-datadog-trace-id" => low_order_trace_id(span.trace_id).to_s,
+          )
+        end
       end
     end
 
@@ -68,14 +82,14 @@ RSpec.describe "WaterDrop middleware" do
       it "calls set_produce_checkpoint and injects headers" do
         message = {topic: "some_topic", payload: "hello"}
 
-        middleware.call(message)
+        produced_message = middleware.call(message)
 
         expect(Datadog::DataStreams).to have_received(:set_produce_checkpoint).with(
           type: "kafka",
           destination: "some_topic",
           auto_instrumentation: true,
         )
-        expect(message[:headers]).to include("data_streams_key" => "data_streams_value")
+        expect(produced_message[:headers]).to include("data_streams_key" => "data_streams_value")
       end
 
       it "initializes headers if not present" do
@@ -93,12 +107,25 @@ RSpec.describe "WaterDrop middleware" do
       it "preserves existing headers" do
         message = {topic: "some_topic", payload: "hello", headers: {"existing" => "header"}}
 
-        middleware.call(message)
+        produced_message = middleware.call(message)
 
-        expect(message[:headers]).to include(
+        expect(produced_message[:headers]).to include(
           "data_streams_key" => "data_streams_value",
           "existing" => "header",
         )
+      end
+
+      context "with a frozen message and frozen headers" do
+        it "injects headers into a copy of the headers" do
+          message = {topic: "some_topic", payload: "hello", headers: {"existing" => "header"}.freeze}.freeze
+
+          produced_message = middleware.call(message)
+
+          expect(produced_message[:headers]).to include(
+            "data_streams_key" => "data_streams_value",
+            "existing" => "header",
+          )
+        end
       end
     end
 
