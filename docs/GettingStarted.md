@@ -1174,7 +1174,7 @@ Datadog.configure do |c|
   c.tracing.instrument :karafka, **options
 
   # different options for different kafka topics
-  c.tracing.instrument :karafka, describes: "some-topic", distributed_tracing: false
+  c.tracing.instrument :karafka, describes: "some-topic", distributed_tracing: true
   c.tracing.instrument :karafka, describes: /^topic-regex-.*/, enabled: false
 end
 
@@ -1200,7 +1200,7 @@ Datadog.configure do |c|
   c.tracing.instrument :waterdrop, **options
 
   # different options for different kafka topics
-  c.tracing.instrument :waterdrop, describes: "some-topic", distributed_tracing: false
+  c.tracing.instrument :waterdrop, describes: "some-topic", distributed_tracing: true
   c.tracing.instrument :waterdrop, describes: /^topic-regex-.*/, enabled: false
 end
 
