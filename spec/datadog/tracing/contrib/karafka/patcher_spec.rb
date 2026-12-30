@@ -232,6 +232,25 @@ RSpec.describe "Karafka patcher" do
           expect(span.trace_id).to eq(consumer_trace.id)
         end
       end
+
+      context "when several topic configurations match the topic" do
+        let(:topic_name) { "special_topic" }
+        let(:config_block) do
+          ->(c) {
+            c.tracing.instrument :karafka, describes: "special_topic", distributed_tracing: false
+            c.tracing.instrument :karafka, describes: /special_/, distributed_tracing: true
+          }
+        end
+
+        it "applies the configuration added last, continuing the span that produced the message" do
+          producer_trace_digest = Datadog::Tracing::Contrib::Karafka.extract(message.metadata[headers_accessor])
+
+          messages.each {}
+
+          expect(span.parent_id).to eq producer_trace_digest.span_id
+          expect(span.trace_id).to eq producer_trace_digest.trace_id
+        end
+      end
     end
 
     context "when tracing is disabled for the integration" do
@@ -393,6 +412,23 @@ RSpec.describe "Karafka patcher" do
 
           expect(Datadog.configuration.tracing[:waterdrop][:enabled]).to be true
           expect(Datadog.configuration.tracing[:waterdrop, "special_topic"][:enabled]).to be false
+        end
+      end
+
+      context "when several Karafka topic configurations match a topic" do
+        let(:config_block) do
+          ->(c) {
+            c.tracing.instrument :karafka, describes: "special_topic", distributed_tracing: false
+            c.tracing.instrument :karafka, describes: /special_/, distributed_tracing: true
+          }
+        end
+
+        it "applies the Karafka configuration added last to WaterDrop for that topic" do
+          Karafka::App.setup do |c|
+            c.kafka = {"bootstrap.servers": "127.0.0.1:9092"}
+          end
+
+          expect(Datadog.configuration.tracing[:waterdrop, "special_topic"][:distributed_tracing]).to be true
         end
       end
 
