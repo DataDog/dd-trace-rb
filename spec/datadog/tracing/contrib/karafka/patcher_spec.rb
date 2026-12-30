@@ -505,6 +505,25 @@ RSpec.describe "Karafka patcher" do
           expect(Datadog.configuration.tracing[:waterdrop, "special_topic"][:distributed_tracing]).to be(true)
         end
 
+        context "when a WaterDrop topic configuration overlaps a Karafka topic configuration" do
+          let(:config_block) do
+            ->(c) {
+              c.tracing.instrument :karafka
+              c.tracing.instrument :waterdrop, describes: "orders-priority", distributed_tracing: false
+              c.tracing.instrument :karafka, describes: /^orders-/, distributed_tracing: true
+            }
+          end
+
+          it "applies the WaterDrop configuration to the topics that both configurations match" do
+            Karafka::App.setup do |c|
+              c.kafka = {"bootstrap.servers": "127.0.0.1:9092"}
+            end
+
+            expect(Datadog.configuration.tracing[:waterdrop, "orders-priority"][:distributed_tracing]).to be false
+            expect(Datadog.configuration.tracing[:waterdrop, "orders-other"][:distributed_tracing]).to be true
+          end
+        end
+
         it "appends the datadog middleware to Karafka.producer only once" do
           Karafka::App.setup do |c|
             c.kafka = {"bootstrap.servers": "127.0.0.1:9092"}

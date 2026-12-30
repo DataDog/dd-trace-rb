@@ -3,9 +3,13 @@ module Datadog
     module Contrib
       module Karafka
         module Framework
-          def self.setup: () -> untyped
+          def self.setup: () -> void
 
-          def self.activate_waterdrop!: (untyped datadog_config, untyped config_name, untyped karafka_config) -> untyped
+          def self.activate_waterdrop!: (untyped datadog_config, Karafka::Configuration::Settings karafka_config) -> untyped
+
+          def self.activate_waterdrop_topics!: (Contrib::WaterDrop::Integration waterdrop_integration, Hash[untyped, Karafka::Configuration::Settings] karafka_configurations) -> void
+
+          def self.waterdrop_options: (Karafka::Configuration::Settings karafka_config) -> Hash[Symbol, untyped]
         end
       end
     end
