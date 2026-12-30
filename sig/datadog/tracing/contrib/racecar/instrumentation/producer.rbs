@@ -4,7 +4,7 @@ module Datadog
       module Racecar
         module Instrumentation
           module Producer
-            type headers = Hash[String, String]
+            type headers = Hash[String | Symbol, String | Array[String]]
 
             def self.inject_pathway_context: (String topic, headers? headers) -> headers
 
