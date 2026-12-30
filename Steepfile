@@ -504,6 +504,11 @@ target :datadog do
   ignore "lib/datadog/tracing/workers.rb"
   ignore "lib/datadog/tracing/writer.rb"
 
+  # Vendored upstream code: CompositeReadIO#close sets @ios to nil while
+  # #rewind and #current_io use @ios without a nil check, and UploadIO
+  # provides #read through method_missing.
+  ignore "lib/datadog/core/vendor/multipart-post/multipart/post/composite_read_io.rb"
+
   # References `RubyVM::YJIT`, which does not have type information.
 
   library "bundler"

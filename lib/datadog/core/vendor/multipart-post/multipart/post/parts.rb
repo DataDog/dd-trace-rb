@@ -1,8 +1,25 @@
-#--
-# Copyright (c) 2007-2013 Nick Sieger.
-# See the file README.txt included with the distribution for
-# software license details.
-#++
+# frozen_string_literal: true
+
+# Released under the MIT License.
+# Copyright, 2008-2009, by McClain Looney.
+# Copyright, 2009-2013, by Nick Sieger.
+# Copyright, 2011, by Johannes Wagener.
+# Copyright, 2011, by Gerrit Riessen.
+# Copyright, 2011, by Jason Moore.
+# Copyright, 2012, by Steven Davidovitz.
+# Copyright, 2012, by hexfet.
+# Copyright, 2013, by Vincent Pellé.
+# Copyright, 2013, by Gustav Ernberg.
+# Copyright, 2013, by Socrates Vicente.
+# Copyright, 2017, by David Moles.
+# Copyright, 2017, by Matt Colyer.
+# Copyright, 2017, by Eric Hutzelman.
+# Copyright, 2019-2021, by Olle Jonsson.
+# Copyright, 2019, by Ethan Turkeltaub.
+# Copyright, 2019, by Patrick Davey.
+# Copyright, 2021-2024, by Samuel Williams.
+
+require 'stringio'
 
 module Datadog
   module Core
@@ -55,10 +72,10 @@ module Datadog
               # @param value [String]
               # @param headers [Hash] Content-Type is used, if present.
               def build_part(boundary, name, value, headers = {})
-                part = ''
+                part = String.new
                 part << "--#{boundary}\r\n"
                 part << "Content-ID: #{headers["Content-ID"]}\r\n" if headers["Content-ID"]
-                part << "Content-Disposition: form-data; name=\"#{name}\"\r\n"
+                part << "Content-Disposition: form-data; name=\"#{name.to_s}\"\r\n"
                 part << "Content-Type: #{headers["Content-Type"]}\r\n" if headers["Content-Type"]
                 part << "\r\n"
                 part << "#{value}\r\n"
@@ -76,9 +93,9 @@ module Datadog
               # @param io [IO]
               # @param headers [Hash]
               def initialize(boundary, name, io, headers = {})
-                file_length = io.respond_to?(:length) ? io.length : File.size(io.local_path)
+                file_length = io.respond_to?(:length) ?  io.length : File.size(io.local_path)
                 @head = build_head(boundary, name, io.original_filename, io.content_type, file_length,
-                  io.respond_to?(:opts) ? io.opts.merge(headers) : headers)
+                                   io.respond_to?(:opts) ? io.opts.merge(headers) : headers)
                 @foot = "\r\n"
                 @length = @head.bytesize + file_length + @foot.length
                 @io = CompositeReadIO.new(StringIO.new(@head), io, StringIO.new(@foot))
@@ -96,18 +113,18 @@ module Datadog
                 trans_encoding = opts.delete("Content-Transfer-Encoding") || "binary"
                 content_disposition = opts.delete("Content-Disposition") || "form-data"
 
-                part = ''
+                part = String.new
                 part << "--#{boundary}\r\n"
-                part << "Content-Disposition: #{content_disposition}; name=\"#{name}\"; filename=\"#{filename}\"\r\n"
+                part << "Content-Disposition: #{content_disposition}; name=\"#{name.to_s}\"; filename=\"#{filename}\"\r\n"
                 part << "Content-Length: #{content_len}\r\n"
                 if content_id = opts.delete("Content-ID")
                   part << "Content-ID: #{content_id}\r\n"
                 end
 
-                part << if !opts["Content-Type"].nil?
-                  "Content-Type: " + opts["Content-Type"] + "\r\n"
+                if opts["Content-Type"] != nil
+                  part <<  "Content-Type: " + opts["Content-Type"] + "\r\n"
                 else
-                  "Content-Type: #{type}\r\n"
+                  part << "Content-Type: #{type}\r\n"
                 end
 
                 part << "Content-Transfer-Encoding: #{trans_encoding}\r\n"
@@ -125,7 +142,7 @@ module Datadog
               include Part
 
               def initialize(boundary)
-                @part = "--#{boundary}--\r\n"
+                @part = String.new("--#{boundary}--\r\n")
                 @io = StringIO.new(@part)
               end
             end

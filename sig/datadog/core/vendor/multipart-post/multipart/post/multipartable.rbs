@@ -16,9 +16,13 @@ module Datadog
 
             def self.secure_boundary: () -> String
 
-            def initialize: (untyped path, untyped params, ?Hash[untyped, untyped] headers, ?untyped boundary) -> void
+            def initialize: (untyped path, Hash[untyped, untyped] params, ?Hash[untyped, untyped] headers, ?String boundary) -> void
 
-            attr_reader boundary: untyped
+            attr_reader boundary: String
+
+            private
+
+            def symbolize_keys: (Hash[untyped, untyped] hash) -> Hash[Symbol, untyped]
           end
         end
       end

@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 require "datadog/symbol_database/transport/http"
-require "datadog/core/vendor/multipart-post/multipart/post/composite_read_io"
+require "datadog/core/vendor/multipart-post/multipart/post/upload_io"
 
 # Exercises the real symbol database transport stack against a stubbed agent.
 # Verifies that Transport::HTTP.symbols, Transport::Symbols::Request,
