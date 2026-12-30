@@ -55,7 +55,7 @@ module Datadog
               # @param value [String]
               # @param headers [Hash] Content-Type is used, if present.
               def build_part(boundary, name, value, headers = {})
-                part = ''
+                part = +''
                 part << "--#{boundary}\r\n"
                 part << "Content-ID: #{headers["Content-ID"]}\r\n" if headers["Content-ID"]
                 part << "Content-Disposition: form-data; name=\"#{name}\"\r\n"
@@ -96,7 +96,7 @@ module Datadog
                 trans_encoding = opts.delete("Content-Transfer-Encoding") || "binary"
                 content_disposition = opts.delete("Content-Disposition") || "form-data"
 
-                part = ''
+                part = +''
                 part << "--#{boundary}\r\n"
                 part << "Content-Disposition: #{content_disposition}; name=\"#{name}\"; filename=\"#{filename}\"\r\n"
                 part << "Content-Length: #{content_len}\r\n"

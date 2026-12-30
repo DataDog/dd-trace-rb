@@ -28,7 +28,7 @@ module Datadog
             # Read from IOs in order until `length` bytes have been received.
             def read(length = nil, outbuf = nil)
               got_result = false
-              outbuf = outbuf ? outbuf.replace("") : ""
+              outbuf = outbuf ? outbuf.replace("") : +""
 
               while io = current_io
                 if result = io.read(length)
