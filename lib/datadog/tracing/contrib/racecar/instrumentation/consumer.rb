@@ -16,6 +16,9 @@ module Datadog
           # in a batch keeps its own upstream context, so fan-in from multiple
           # sources is represented as distinct edges.
           module Consumer
+            PENDING_BATCH_KEY = :datadog_racecar_data_streams_pending_batch
+            private_constant :PENDING_BATCH_KEY
+
             # Extracts the DSM pathway context from a single message and records
             # a consume checkpoint.
             def self.set_consume_checkpoint(message)
@@ -31,13 +34,31 @@ module Datadog
               Datadog.logger.debug { "Error setting DSM consume checkpoint: #{e.class}: #{e.message}" }
             end
 
-            # Records the offset Racecar stored for a message, for consumer lag.
+            # Records consumer lag offsets once Racecar stored the offset of `message`:
+            # the offsets of every message in the batch that `message` ends, or of
+            # `message` alone. DSM detects skipped messages from gaps between offsets.
             def self.track_stored_offset(message)
               return unless Datadog::DataStreams.enabled?
 
-              Datadog::DataStreams.track_kafka_consume(message.topic, message.partition, message.offset)
+              batch = Thread.current[PENDING_BATCH_KEY]
+              stored_messages = (batch && batch.last.equal?(message)) ? batch : [message]
+              stored_messages.each do |stored_message|
+                Datadog::DataStreams.track_kafka_consume(stored_message.topic, stored_message.partition, stored_message.offset)
+              end
             rescue => e
               Datadog.logger.debug { "Error tracking DSM consume offset: #{e.class}: #{e.message}" }
+            end
+
+            # Runs the block with `messages` as the batch being processed, whose offsets
+            # are tracked when Racecar stores the offset of its last message.
+            def self.tracking_batch_offsets(messages)
+              previous_batch = Thread.current[PENDING_BATCH_KEY]
+              Thread.current[PENDING_BATCH_KEY] = messages
+              begin
+                yield
+              ensure
+                Thread.current[PENDING_BATCH_KEY] = previous_batch
+              end
             end
 
             # rdkafka returns consumed headers keyed by String (>= 0.13) or by
@@ -75,7 +96,7 @@ module Datadog
                 Datadog::DataStreams.preserving_pathway_context do
                   messages.each { |message| Consumer.set_consume_checkpoint(message) }
 
-                  super
+                  Consumer.tracking_batch_offsets(messages) { super }
                 end
               end
             end

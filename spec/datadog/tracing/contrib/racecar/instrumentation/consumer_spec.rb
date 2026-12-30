@@ -272,6 +272,31 @@ RSpec.describe Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer do
       end
     end
 
+    context "when the batch processing stores the batch's offset" do
+      let(:runner_class) do
+        Class.new do
+          attr_writer :offset_store
+
+          def process_batch(messages)
+            @offset_store.call(messages.last)
+          end
+
+          prepend Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer
+        end
+      end
+
+      it "tracks the offset of every message in the batch" do
+        allow(Datadog::DataStreams).to receive(:set_consume_checkpoint)
+        tracked = []
+        allow(Datadog::DataStreams).to receive(:track_kafka_consume) { |*args| tracked << args }
+        runner.offset_store = ->(message) { described_class.track_stored_offset(message) }
+
+        consume_batch
+
+        expect(tracked).to eq([["source_a", 0, 100], ["source_b", 1, 200]])
+      end
+    end
+
     it "still processes the batch" do
       consume_batch
 
@@ -334,6 +359,38 @@ RSpec.describe Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer do
 
       expect(rdkafka_consumer_class.new)
         .not_to be_a(Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer::RdkafkaConsumer)
+    end
+
+    context "for the last message of a batch being processed" do
+      let(:batch) do
+        [
+          build_message(topic: "test_topic", partition: 2, offset: 298),
+          build_message(topic: "test_topic", partition: 2, offset: 299),
+          message,
+        ]
+      end
+
+      it "tracks the offset of every message in the batch" do
+        tracked = []
+        allow(Datadog::DataStreams).to receive(:track_kafka_consume) { |*args| tracked << args }
+
+        described_class.tracking_batch_offsets(batch) { store_offset }
+
+        expect(tracked).to eq([["test_topic", 2, 298], ["test_topic", 2, 299], ["test_topic", 2, 300]])
+      end
+    end
+
+    context "for a message that does not end the batch being processed" do
+      let(:batch) { [message, build_message(topic: "test_topic", partition: 2, offset: 301)] }
+
+      it "tracks the offset of that message alone" do
+        tracked = []
+        allow(Datadog::DataStreams).to receive(:track_kafka_consume) { |*args| tracked << args }
+
+        described_class.tracking_batch_offsets(batch) { store_offset }
+
+        expect(tracked).to eq([["test_topic", 2, 300]])
+      end
     end
 
     context "when rdkafka rejects the offset of a revoked partition" do

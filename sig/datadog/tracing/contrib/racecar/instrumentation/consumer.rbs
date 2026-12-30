@@ -18,9 +18,13 @@ module Datadog
               def messages: () -> Array[_ConsumedMessage]
             end
 
+            PENDING_BATCH_KEY: Symbol
+
             def self.set_consume_checkpoint: (_ConsumedMessage message) -> void
 
             def self.track_stored_offset: (_ConsumedMessage message) -> void
+
+            def self.tracking_batch_offsets: [T] (Array[_ConsumedMessage] messages) { () -> T } -> T
 
             def self.header_value: (Rdkafka::Consumer::Message::headers? headers, String key) -> String?
 
