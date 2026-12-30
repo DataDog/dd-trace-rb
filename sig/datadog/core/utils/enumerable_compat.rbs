@@ -2,7 +2,8 @@ module Datadog
   module Core
     module Utils
       module EnumerableCompat
-        def self.filter_map: (::Array[any] array) { (any) -> any } -> ::Array[any]
+        def self.filter_map: [T] (Array[T] array) { (T) -> any } -> Array[any]
+                           | [T] (Enumerator::Lazy[T] array) { (T) -> any } -> Enumerator::Lazy[any]
       end
     end
   end

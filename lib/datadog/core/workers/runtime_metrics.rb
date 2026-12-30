@@ -27,12 +27,12 @@ module Datadog
               telemetry: telemetry,
               experimental_propagate_process_tags_enabled: options.fetch(:propagate_process_tags_enabled) do
                 options.fetch(:experimental_propagate_process_tags_enabled)
-              end
+              end,
             )
           end
 
           # Workers::Async::Thread settings
-          self.fork_policy = options.fetch(:fork_policy, Workers::Async::Thread::FORK_POLICY_STOP)
+          self.fork_policy = options.fetch(:fork_policy, Workers::Async::Thread::FORK_POLICY_RESTART)
 
           # Workers::IntervalLoop settings
           self.loop_base_interval = options.fetch(:interval, DEFAULT_FLUSH_INTERVAL)
@@ -52,17 +52,9 @@ module Datadog
           metrics.register_service(service).tap { perform }
         end
 
-        # TODO: `close_metrics` is only needed because
-        # Datadog::Core::Configuration::Components directly manipulates
-        # the lifecycle of Runtime::Metrics.statsd instances.
-        # This should be avoided, as it prevents this class from
-        # ensuring correct resource decommission of its internal
-        # dependencies.
-        def stop(*args, close_metrics: true)
+        def stop(*args)
           self.enabled = false
-          result = super(*args)
-          @metrics.close if close_metrics
-          result
+          super
         end
       end
     end

@@ -267,7 +267,7 @@ RSpec.describe "Devise auto login and signup events session tracking" do
       expect(http_service_entry_span.tags).not_to have_key("usr.session_id")
       expect(http_service_entry_span.tags).to include(
         "usr.id" => "1",
-        "_dd.appsec.fp.session" => String
+        "_dd.appsec.fp.session" => String,
       )
     end
   end
@@ -300,7 +300,7 @@ RSpec.describe "Devise auto login and signup events session tracking" do
 
       it "tracks it with SDK values and session id from auto-instrumentation" do
         expect_any_instance_of(Datadog::AppSec::Context).to receive(:run_waf)
-          .with(hash_including("usr.session_id" => String), anything, anything).once
+          .with(hash_including("usr.session_id" => String), anything).once
           .and_call_original
 
         get("/public")
@@ -311,7 +311,7 @@ RSpec.describe "Devise auto login and signup events session tracking" do
         expect(http_service_entry_span.tags).not_to have_key("usr.session_id")
         expect(http_service_entry_span.tags).to include(
           "usr.id" => "42",
-          "_dd.appsec.fp.session" => String
+          "_dd.appsec.fp.session" => String,
         )
       end
     end
@@ -336,7 +336,7 @@ RSpec.describe "Devise auto login and signup events session tracking" do
 
       it "tracks it with SDK values and customer session id" do
         expect_any_instance_of(Datadog::AppSec::Context).to receive(:run_waf)
-          .with(hash_including("usr.session_id" => "1234567890"), anything, anything).once
+          .with(hash_including("usr.session_id" => "1234567890"), anything).once
           .and_call_original
 
         get("/public")
@@ -347,7 +347,7 @@ RSpec.describe "Devise auto login and signup events session tracking" do
         expect(http_service_entry_span.tags).to include(
           "usr.id" => "42",
           "usr.session_id" => "1234567890",
-          "_dd.appsec.fp.session" => String
+          "_dd.appsec.fp.session" => String,
         )
       end
     end

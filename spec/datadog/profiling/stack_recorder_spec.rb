@@ -48,6 +48,10 @@ RSpec.describe Datadog::Profiling::StackRecorder do
     described_class::Testing._native_recorder_heap_update(stack_recorder)
   end
 
+  def set_object_alloc_gen(record_id, alloc_gen)
+    described_class::Testing._native_heap_recorder_set_object_alloc_gen(stack_recorder, record_id, alloc_gen)
+  end
+
   describe "#initialize" do
     describe "locking behavior" do
       it "sets slot one as the active slot" do
@@ -240,7 +244,7 @@ RSpec.describe Datadog::Profiling::StackRecorder do
             serialization_time_ns: be > 0,
             heap_iteration_prep_time_ns: be >= 0,
             heap_profile_build_time_ns: be >= 0,
-          )
+          ),
         )
       end
 
@@ -288,7 +292,7 @@ RSpec.describe Datadog::Profiling::StackRecorder do
 
         it "encodes the sample with the metrics provided, ignoring the disabled ones" do
           expect(samples.first.values).to eq(
-            "cpu-time": 123, "cpu-samples": 456, "wall-time": 789, timeline: 1111
+            "cpu-time": 123, "cpu-samples": 456, "wall-time": 789, timeline: 1111,
           )
         end
       end
@@ -311,7 +315,7 @@ RSpec.describe Datadog::Profiling::StackRecorder do
             serialization_time_ns: be > 0,
             heap_iteration_prep_time_ns: be >= 0,
             heap_profile_build_time_ns: be >= 0,
-          )
+          ),
         )
       end
     end
@@ -326,7 +330,7 @@ RSpec.describe Datadog::Profiling::StackRecorder do
 
         sample = proc do |numeric_labels = {}|
           Datadog::Profiling::Collectors::Stack::Testing._native_sample(
-            Thread.current, stack_recorder, metric_values, {"state" => "unknown"}.to_a, numeric_labels.to_a
+            Thread.current, stack_recorder, metric_values, {"state" => "unknown"}.to_a, numeric_labels.to_a,
           )
         end
 
@@ -349,7 +353,7 @@ RSpec.describe Datadog::Profiling::StackRecorder do
         expect(
           samples.select do |it|
             labels_without_state.call(it.labels) == {"local root span id": 456}
-          end
+          end,
         ).to have(2).items
 
         # Matching samples taken before and after recording the endpoint have been changed
@@ -357,7 +361,7 @@ RSpec.describe Datadog::Profiling::StackRecorder do
           samples.select do |it|
             labels_without_state.call(it.labels) ==
               {"local root span id": 123, "trace endpoint": "recorded-endpoint"}
-          end
+          end,
         ).to have(2).items
       end
     end
@@ -418,6 +422,7 @@ RSpec.describe Datadog::Profiling::StackRecorder do
             @num_allocations += 1
             GC.start # Force each allocation to be done in its own GC epoch for interesting GC age labels
           end
+          allocations.clear
           nil # to avoid Thread#value to hold onto allocations
         end.join
 
@@ -633,7 +638,7 @@ RSpec.describe Datadog::Profiling::StackRecorder do
               recorded_samples: expected_allocation_samples + expected_heap_samples,
               heap_iteration_prep_time_ns: be > 0,
               heap_profile_build_time_ns: be > 0,
-            )
+            ),
           )
         end
 
@@ -744,31 +749,27 @@ RSpec.describe Datadog::Profiling::StackRecorder do
 
         describe "#recorder_heap_update" do
           def sample_and_clear
-            # The object is allocated and sampled on a separate thread which we immediately join. Once that thread
-            # is gone, so are its machine stack and registers, so there is nowhere left for a stale reference to
-            # the object to hide from Ruby's conservative garbage collector -- only the record id (an Integer)
-            # crosses back to us.
-            #
-            # Doing this on the main thread instead made these examples flaky on CI: the object would survive the
-            # GC below and the recorder would (correctly!) keep reporting it. That's the same class of problem the
-            # enclosing `before` documents, see https://bugs.ruby-lang.org/issues/19460.
-            #
-            # That's still not airtight, though: the conservative garbage collector also scans the main thread, and a
-            # stale value there that happens to look like a pointer to our object keeps the object alive. While that
-            # happens the recorder is right to keep reporting the object, so there's nothing left for these examples
-            # to check. We record a weak reference of our own so we can ask Ruby whether the object is really gone and
-            # bail out instead of flaking. (Seen on CI as `[true, false, false, false]` for the oldest object.)
-            record_id = Thread.new do
-              object = Object.new
-              id = sample_allocation(object)
-              @sampled_objects[id] = object
-              id
-            end.value
-            GC.start
+            # Use the `Thread.new { allocations; nil }.join; GC.start` trick to reliably GC the allocations.
+            # However we have seen that CRuby's conservative GC sometimes still keeps the object alive in CI.
+            # Retry up to 10 times in that case.
+            max_attempts = 10
+            max_attempts.times do
+              record_id = Thread.new do
+                object = Object.new
+                id = sample_allocation(object)
+                @sampled_objects[id] = object
+                id
+              end.value
 
-            skip "Ruby's conservative GC kept the sampled object alive" unless @sampled_objects[record_id].nil?
+              GC.start
+              if @sampled_objects[record_id].nil?
+                return record_id
+              else
+                # Try again
+              end
+            end
 
-            record_id
+            raise "Ruby's conservative GC kept the sampled object alive: #{@sampled_objects.inspect}"
           end
 
           before do
@@ -778,6 +779,12 @@ RSpec.describe Datadog::Profiling::StackRecorder do
             @sampled_objects = ObjectSpace::WeakMap.new
 
             @record_ids = Array.new(4) { sample_and_clear }
+
+            # `sample_and_clear` triggers an unknown number of GCs, so instead of relying on it to space the objects
+            # out by exactly one GC generation, pin the ages explicitly: 4, 3, 2 and 1 generations old, as seen by the
+            # next heap recorder update. (`GC.count` can't change until then, since GC is disabled.)
+            gc_count = GC.count
+            @record_ids.reverse_each { |record_id| set_object_alloc_gen(record_id, gc_count -= 1) }
           end
 
           after { GC.enable }
@@ -1041,7 +1048,7 @@ RSpec.describe Datadog::Profiling::StackRecorder do
           serialization_time_ns_total: be > 0,
 
           heap_recorder_snapshot: nil,
-        )
+        ),
       )
 
       serialization_time_min, serialization_time_max, serialization_time_avg, serialization_time_total =
@@ -1049,7 +1056,7 @@ RSpec.describe Datadog::Profiling::StackRecorder do
           :serialization_time_ns_min,
           :serialization_time_ns_max,
           :serialization_time_ns_avg,
-          :serialization_time_ns_total
+          :serialization_time_ns_total,
         )
 
       expect(serialization_time_min).to be <= serialization_time_avg
@@ -1077,18 +1084,14 @@ RSpec.describe Datadog::Profiling::StackRecorder do
       it "includes heap recorder snapshot" do
         live_objects = []
 
-        # NOTE: We've seen some flakiness in this spec on Ruby 3.3 when the `dead_heap_samples` were allocated after
-        # the `live_heap_samples`. Our working theory is that this is something like
-        # https://bugs.ruby-lang.org/issues/19460 biting us again (e.g. search for this URL on this file and you'll see
-        # a similar comment). Specifically, it looks like in some situations Ruby still keeps a reference to the last
-        # allocated object _somewhere_, which makes the GC not collect that object, even though there are no actual
-        # references to it. Because the GC doesn't clean the object, the heap recorder still keeps its record alive,
-        # and so the test causes flakiness.
-        # See also the discussion on commit 2fc03d5ae5860d4e9a75ce3825fba95ed288a1 for an earlier attempt at fixing this.
+        # Use the `Thread.new { allocations; nil }.join; GC.start` trick to reliably GC the allocations
         dead_heap_samples = 10
-        dead_heap_samples.times do |i|
-          sample_allocation([i])
-        end
+        Thread.new do
+          dead_heap_samples.times do |i|
+            sample_allocation([i])
+          end
+          nil
+        end.join
 
         live_heap_samples = 6
         live_heap_samples.times do |i|

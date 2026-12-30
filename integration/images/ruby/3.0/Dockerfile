@@ -1,4 +1,4 @@
-FROM ghcr.io/datadog/images-rb/engines/ruby:3.0-gnu-gcc-g6cd77b11e598a108c8a13dda1398462cf05d5080
+FROM ghcr.io/datadog/images-rb/engines/ruby:3.0-gnu-gcc-gca814228e82dee2b57282a45339014d6e2dfebfe
 
 ENV DEBIAN_FRONTEND=noninteractive
 
@@ -14,7 +14,8 @@ RUN set -ex && \
         \
         echo "===> Installing Yarn" && \
         install -d -m 0755 /etc/apt/keyrings && \
-        curl -fsSL https://dl.yarnpkg.com/debian/pubkey.gpg | gpg --dearmor -o /etc/apt/keyrings/yarn.gpg && \
+        curl -fsSL --retry 5 --retry-delay 2 -o /tmp/yarn-pubkey.gpg https://dl.yarnpkg.com/debian/pubkey.gpg && \
+        gpg --dearmor -o /etc/apt/keyrings/yarn.gpg /tmp/yarn-pubkey.gpg && rm /tmp/yarn-pubkey.gpg && \
         echo "deb [signed-by=/etc/apt/keyrings/yarn.gpg] https://dl.yarnpkg.com/debian/ stable main" > /etc/apt/sources.list.d/yarn.list && \
         apt-get update && \
         apt-get install -y --no-install-recommends yarn && \
@@ -40,13 +41,7 @@ RUN locale-gen en_US.UTF-8
 ENV LANG en_US.UTF-8
 ENV LANGUAGE en_US:en
 
-# Install RubyGems
-RUN gem update --system 3.4.1
 RUN mkdir -p "$GEM_HOME" && chmod -R 777 "$GEM_HOME"
-
-# Upgrade RubyGems and Bundler
-RUN gem update --system 3.4.1
-RUN gem install bundler
 ENV BUNDLE_SILENCE_ROOT_WARNING 1
 
 # Setup demo environment includes

@@ -19,7 +19,16 @@ RSpec.describe Datadog::Profiling::Collectors::Stack do
   let(:raw_reference_stack) { stacks.fetch(:reference).freeze }
   let(:reference_stack) { convert_reference_stack(raw_reference_stack, module_names: false).freeze }
   let(:reference_stack_with_module_names) { convert_reference_stack(raw_reference_stack, module_names: true).freeze }
-  let(:gathered_stack) { stacks.fetch(:gathered).freeze }
+  let(:gathered_stack) do
+    # Ruby 4.1's backtrace API can allocate to recover a block's original scope after GC.
+    # The profiler must avoid allocating, so it reports "<top (freed)>". To compare the stacks,
+    # we restore "<top (required)>" here because the only scopes collected in these examples
+    # are the top levels of required files. Class and module bodies can also be collected,
+    # which is why the LabelScope spec checks the raw sample directly.
+    stacks.fetch(:gathered).each do |frame|
+      frame.label = frame.label.sub("<top (freed)>", "<top (required)>")
+    end.freeze
+  end
   let(:native_filenames_enabled) { false }
   let(:show_classes) { true }
 
@@ -101,7 +110,7 @@ RSpec.describe Datadog::Profiling::Collectors::Stack do
           have_attributes(label: end_with("_native_sample")),
           have_attributes(label: end_with("sample")),
           have_attributes(label: end_with("sample_and_decode")),
-        ]
+        ],
       )
       super()[3..-1]
     end
@@ -166,7 +175,7 @@ RSpec.describe Datadog::Profiling::Collectors::Stack do
             %(
             ready_queue << true
             sleep
-          )
+          ),
           )
         end
       end
@@ -426,6 +435,19 @@ RSpec.describe Datadog::Profiling::Collectors::Stack do
           patched_big_decimal.save_rounding_mode do
             ready_queue << true
             sleep
+          end
+        end
+      end
+
+      if RubyVersion.is?(">= 4.1")
+        # Ruby 4.1 labels the copied native method by its original BigDecimal owner; we still use the anonymous copy.
+        let(:reference_stack_with_module_names) do
+          super().map do |frame|
+            if frame.label == "BigDecimal.save_rounding_mode"
+              frame.dup.tap { |it| it.label = "save_rounding_mode" }
+            else
+              frame
+            end
           end
         end
       end
@@ -763,16 +785,18 @@ RSpec.describe Datadog::Profiling::Collectors::Stack do
 
       context "when sampling the idle sampling helper thread" do
         let(:expected_method_name) { "_native_idle_sampling_loop" }
-        let(:thread_context_collector) {
-          Datadog::Profiling::Collectors::ThreadContext.for_testing(
-            recorder: Datadog::Profiling::StackRecorder.for_testing,
+        let(:cpu_and_wall_time_worker) {
+          instance_double(
+            Datadog::Profiling::Collectors::CpuAndWallTimeWorker,
+            _native_profiler_internal_thread_started: nil,
+            _native_profiler_internal_thread_done: nil,
           )
         }
-        let(:idle_sampling_helper) { Datadog::Profiling::Collectors::IdleSamplingHelper.new(thread_context_collector: thread_context_collector) }
+        let(:idle_sampling_helper) { Datadog::Profiling::Collectors::IdleSamplingHelper.new }
         let(:do_in_background_thread) do
           proc do |ready_queue|
             ready_queue << true
-            Datadog::Profiling::Collectors::IdleSamplingHelper._native_idle_sampling_loop(idle_sampling_helper, thread_context_collector)
+            Datadog::Profiling::Collectors::IdleSamplingHelper._native_idle_sampling_loop(idle_sampling_helper, cpu_and_wall_time_worker)
           end
         end
         let(:metric_values) { {"cpu-time" => 0, "cpu-samples" => 1, "wall-time" => 1} }
@@ -803,7 +827,7 @@ RSpec.describe Datadog::Profiling::Collectors::Stack do
           ),
           binding,
           filename,
-          123456
+          123456,
         )
         # rubocop:enable Security/Eval
         # rubocop:enable Style/EvalWithLocation
@@ -815,7 +839,7 @@ RSpec.describe Datadog::Profiling::Collectors::Stack do
           have_attributes(
             path: filename,
             label: end_with("_app_views_layouts_explore_html_haml"),
-          )
+          ),
         )
       end
 
@@ -827,7 +851,7 @@ RSpec.describe Datadog::Profiling::Collectors::Stack do
             have_attributes(
               path: filename,
               label: end_with("_app_views_layouts_explore_html_haml"),
-            )
+            ),
           )
         end
       end
@@ -854,6 +878,126 @@ RSpec.describe Datadog::Profiling::Collectors::Stack do
         it "does not trim the method name" do
           expect(gathered_stack).to include(have_attributes(path: filename, label: end_with(untrimmed_method_name)))
         end
+      end
+
+      context "when sampling a block inside the template method" do
+        let(:do_in_background_thread) do
+          # rubocop:disable Security/Eval
+          # rubocop:disable Style/EvalWithLocation
+          # rubocop:disable Style/DocumentDynamicEvalDefinition
+          eval(
+            %(
+              def dummy_template.#{untrimmed_method_name}(ready_queue)
+                [1].each do
+                  ready_queue << true
+                  sleep
+                end
+              end
+
+              proc { |ready_queue| dummy_template.#{untrimmed_method_name}(ready_queue) }
+            ),
+            binding,
+            filename,
+            123456,
+          )
+          # rubocop:enable Security/Eval
+          # rubocop:enable Style/EvalWithLocation
+          # rubocop:enable Style/DocumentDynamicEvalDefinition
+        end
+
+        it "samples the block frame with a simplified method name" do
+          expect(gathered_stack).to include(
+            have_attributes(
+              path: filename,
+              label: end_with("_app_views_layouts_explore_html_haml (block)"),
+            ),
+          )
+        end
+
+        context "when show_classes is disabled" do
+          let(:show_classes) { false }
+
+          it "samples the block frame with a simplified method name" do
+            expect(gathered_stack).to include(
+              have_attributes(
+                path: filename,
+                label: end_with("_app_views_layouts_explore_html_haml"),
+              ),
+            )
+          end
+        end
+
+        context "when the template method is on a named class" do
+          let(:do_in_background_thread) do
+            template_class = stub_const("DummyTemplateClass", Class.new)
+            # rubocop:disable Style/EvalWithLocation
+            # rubocop:disable Style/DocumentDynamicEvalDefinition
+            template_class.class_eval(
+              %(
+                def #{untrimmed_method_name}(ready_queue)
+                  [1].each do
+                    ready_queue << true
+                    sleep
+                  end
+                end
+              ),
+              filename,
+              123456,
+            )
+            # rubocop:enable Style/DocumentDynamicEvalDefinition
+            # rubocop:enable Style/EvalWithLocation
+            template = template_class.new
+
+            proc { |ready_queue| template.send(untrimmed_method_name, ready_queue) }
+          end
+
+          it "samples the block frame with a simplified qualified method name" do
+            expect(gathered_stack).to include(
+              have_attributes(
+                path: filename,
+                label: "DummyTemplateClass#_app_views_layouts_explore_html_haml (block)",
+              ),
+            )
+          end
+        end
+      end
+    end
+  end
+
+  context "when sampling a block that outlives its class body" do
+    let(:can_collect_class_body) do
+      # TODO: Once Ruby 4.1.0 stable is released, remove the RUBY_DESCRIPTION check for preview1 and preview2.
+      RubyVersion.is?(">= 4.1") && !RUBY_DESCRIPTION.match?(/4\.1\.0preview[12]\b/) && !RubyVM.keep_script_lines
+    end
+
+    subject(:sampled_stack) do
+      stub_const("LabelScope", Class.new)
+      # A short-lived thread keeps stale references on the compiler's stack from pinning the class body.
+      callback = Thread.new do
+        eval(<<~RUBY, binding, "<compiled>") # rubocop:disable Style/EvalWithLocation
+          class LabelScope
+            proc { |&sample| sample.call }
+          end
+        RUBY
+      end.value
+      4.times { GC.start(full_mark: true, immediate_sweep: true) }
+
+      callback.call { sample_and_decode(Thread.current) }
+    end
+
+    context "when Ruby can collect the class body ISeq" do
+      before { skip "Ruby retains the class body ISeq" unless can_collect_class_body }
+
+      it "uses the freed root label" do
+        is_expected.to include(have_attributes(path: "<compiled>", label: "<top (freed)> (block)"))
+      end
+    end
+
+    context "when Ruby retains the class body ISeq" do
+      before { skip "Ruby can collect the class body ISeq" if can_collect_class_body }
+
+      it "preserves the class body label" do
+        is_expected.to include(have_attributes(path: "<compiled>", label: "<class:LabelScope> (block)"))
       end
     end
   end
@@ -924,9 +1068,103 @@ RSpec.describe Datadog::Profiling::Collectors::Stack do
     end
   end
 
+  # Qualified names get kept in the per-thread sampling buffer and reused while a frame stays in it, so sampling an
+  # unchanged stack repeatedly must keep reporting the same name, including when it's too long to be kept around.
+  context "when sampling an unchanged stack repeatedly" do
+    let(:show_classes) { true }
+    let(:class_name) { "ClassWithShortName" }
+
+    def sample_class_three_times(klass)
+      recorder = Datadog::Profiling::StackRecorder.for_testing
+      thread_context_collector = Datadog::Profiling::Collectors::ThreadContext.for_testing(
+        recorder: recorder, show_classes: show_classes,
+      )
+
+      3.times do
+        klass.new.method_being_sampled do
+          Datadog::Profiling::Collectors::ThreadContext::Testing._native_sample(thread_context_collector, false)
+        end
+      end
+
+      samples_for_thread(samples_from_pprof(recorder.serialize!), Thread.current).map do |captured|
+        captured.locations.find { |frame| frame.label.end_with?("#method_being_sampled") }&.label
+      end
+    end
+
+    it "reports the same name for every sample" do
+      klass = stub_const(class_name, Class.new do
+        def method_being_sampled
+          yield
+        end
+      end)
+
+      expect(sample_class_three_times(klass)).to eq(["#{class_name}#method_being_sampled"] * 3)
+    end
+
+    context "when the name is longer than what the sampling buffer keeps" do
+      let(:class_name) { "ClassWith#{"AVeryLongName" * 10}" }
+
+      it "reports the same name for every sample" do
+        klass = stub_const(class_name, Class.new do
+          def method_being_sampled
+            yield
+          end
+        end)
+
+        expect(sample_class_three_times(klass)).to eq(["#{class_name}#method_being_sampled"] * 3)
+      end
+    end
+  end
+
+  context "when sampling inside a Ruby::Box", if: RubyVersion.is?(">= 4.0") do
+    it "reports the class name of a core class the box monkey patched" do
+      skip "https://bugs.ruby-lang.org/issues/22339" if asan_build?
+
+      require "open3"
+
+      spec_dir = File.expand_path("../../..", __dir__)
+      script = <<~RUBY
+        require "datadog"
+        require "datadog/profiling/collectors/stack"
+        require "datadog/profiling/pprof/pprof_pb"
+        require "zstd-ruby"
+
+        box = Ruby::Box.new
+        box.require("#{__dir__}/helper/ruby_box_sampler.rb")
+
+        recorder = Datadog::Profiling::StackRecorder.for_testing
+        box::BoxedSampler.sample(
+          Datadog::Profiling::Collectors::Stack::Testing,
+          recorder,
+          #{metric_values.inspect},
+          #{labels.inspect},
+        )
+
+        profile = Perftools::Profiles::Profile.decode(Zstd.decompress(recorder.serialize!._native_bytes))
+        profile.sample.first.location_id.each do |location_id|
+          location = profile.location.find { |it| it.id == location_id }
+          function = profile.function.find { |it| it.id == location.line.first.function_id }
+          puts profile.string_table[function.name]
+        end
+      RUBY
+
+      stdout, stderr, status = Open3.capture3(
+        {"RUBY_BOX" => "1"},
+        RbConfig.ruby,
+        "-I",
+        spec_dir,
+        "-e",
+        script,
+      )
+
+      expect(status.success?).to be(true), "Sampling inside a Ruby::Box failed. stderr: #{stderr}"
+      expect(stdout.lines).to include("String#method_patched_in_box\n")
+    end
+  end
+
   context "when sampling a thread with a stack that is deeper than the configured max_frames" do
-    let(:max_frames) { 5 }
-    let(:target_stack_depth) { 100 }
+    let(:max_frames) { 400 }
+    let(:target_stack_depth) { 500 }
     let(:thread_with_deep_stack) { DeepStackSimulator.thread_with_stack_depth(target_stack_depth) }
 
     let(:in_gc) { false }
@@ -943,16 +1181,16 @@ RSpec.describe Datadog::Profiling::Collectors::Stack do
 
     context "when adjusted for missing frames" do
       let(:reference_stack) { super()[-(max_frames - 1)..-1] }
-      include_examples "matches the Ruby backtrace API in range", (-4..-1)
+      include_examples "matches the Ruby backtrace API in range", (-399..-1)
     end
 
     it "gathers max_frames frames from the root of the thread and replaces the topmost frame with a placeholder" do
-      expect(gathered_stack).to contain_exactly(
-        have_attributes(label: "Truncated Frames", path: "", lineno: 0),
-        have_attributes(label: "DeepStackSimulator#deep_stack_4"),
-        have_attributes(label: "DeepStackSimulator#deep_stack_3"),
-        have_attributes(label: "DeepStackSimulator.thread_with_stack_depth (block)"),
-        have_attributes(label: "DatadogThreadDebugger#initialize (block)"),
+      expect(gathered_stack).to match(
+        [
+          have_attributes(label: "Truncated Frames", path: "", lineno: 0),
+          *399.downto(2).map { |depth| have_attributes(label: "DeepStackSimulator#deep_stack_#{depth}") },
+          have_attributes(label: "DeepStackSimulator.thread_with_stack_depth (block)"),
+        ],
       )
     end
 
@@ -1016,7 +1254,7 @@ RSpec.describe Datadog::Profiling::Collectors::Stack do
           write_finish_pipe.close
           read_finish_pipe.read
           read_finish_pipe.close
-        end
+        end,
       )
     end
 
@@ -1066,16 +1304,16 @@ RSpec.describe Datadog::Profiling::Collectors::Stack do
   context "when max_frames is too small" do
     it "raises an ArgumentError" do
       expect do
-        sample(Thread.current, Datadog::Profiling::StackRecorder.for_testing, metric_values, labels, max_frames: 4)
-      end.to raise_error(ArgumentError)
+        sample(Thread.current, Datadog::Profiling::StackRecorder.for_testing, metric_values, labels, max_frames: 399)
+      end.to raise_error(ArgumentError, "Invalid max_frames: value must be >= 400")
     end
   end
 
   context "when max_frames is too large" do
     it "raises an ArgumentError" do
       expect do
-        sample(Thread.current, Datadog::Profiling::StackRecorder.for_testing, metric_values, labels, max_frames: 10_001)
-      end.to raise_error(ArgumentError)
+        sample(Thread.current, Datadog::Profiling::StackRecorder.for_testing, metric_values, labels, max_frames: 601)
+      end.to raise_error(ArgumentError, "Invalid max_frames: value must be <= 600")
     end
   end
 
@@ -1229,14 +1467,8 @@ class DeepStackSimulator
   def self.thread_with_stack_depth(depth)
     ready_queue = Queue.new
 
-    # In spec_helper.rb we have a DatadogThreadDebugger which is used to help us debug specs that leak threads.
-    # Since in this helper we want to have precise control over how many frames are on the stack of a given thread,
-    # we need to take into account that the DatadogThreadDebugger adds one more frame to the stack.
-    first_method =
-      (defined?(DatadogThreadDebugger) && Thread.include?(DatadogThreadDebugger)) ? :deep_stack_3 : :deep_stack_2
-
-    thread = Thread.new { DeepStackSimulator.new(target_depth: depth, ready_queue: ready_queue).send(first_method) }
-    thread.name = "Deep stack #{depth}" if thread.respond_to?(:name=)
+    thread = Thread.new { DeepStackSimulator.new(target_depth: depth, ready_queue: ready_queue).deep_stack_2 }
+    thread.name = "Deep stack #{depth}"
     ready_queue.pop
 
     thread
@@ -1269,7 +1501,7 @@ class DeepStackSimulator
       ),
         binding,
         __FILE__,
-        __LINE__ - 12
+        __LINE__ - 12,
       )
       # rubocop:enable Security/Eval
     end

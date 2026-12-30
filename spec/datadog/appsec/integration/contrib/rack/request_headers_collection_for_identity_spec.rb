@@ -8,7 +8,7 @@ require "datadog/tracing"
 require "datadog/appsec"
 require "datadog/kit/appsec/events"
 
-RSpec.describe "Rack-request headers collection for identity.set_user" do
+RSpec.describe "Rack-request headers collection for identity events" do
   include Rack::Test::Methods
 
   before do
@@ -36,7 +36,7 @@ RSpec.describe "Rack-request headers collection for identity.set_user" do
     allow_any_instance_of(Datadog::Tracing::Transport::Traces::Transport).to receive(:native_events_supported?)
       .and_return(true)
 
-    Datadog::AppSec::Monitor::Gateway::Watcher.watch_user_id
+    Datadog::AppSec::Monitor::Gateway::Watcher.watch_identity_events
     Datadog::AppSec::Contrib::Rack::Gateway::Watcher.watch_request_finish
   end
 
@@ -61,11 +61,11 @@ RSpec.describe "Rack-request headers collection for identity.set_user" do
         run(
           lambda do |_env|
             Datadog::Kit::AppSec::Events.track_login_success(
-              Datadog::Tracing.active_trace, Datadog::Tracing.active_span, user: {id: "42"}
+              Datadog::Tracing.active_trace, Datadog::Tracing.active_span, user: {id: "42"},
             )
 
             [200, {"Content-Type" => "text/html"}, ["OK"]]
-          end
+          end,
         )
       end
 
@@ -79,7 +79,7 @@ RSpec.describe "Rack-request headers collection for identity.set_user" do
 
   subject(:response) { last_response }
 
-  context "when identity.set_user event was pushed" do
+  context "when identity event was pushed" do
     before do
       headers = {
         "HTTP_UNKNOWNHEADER" => "something",
@@ -93,12 +93,12 @@ RSpec.describe "Rack-request headers collection for identity.set_user" do
 
       expect(http_service_entry_span.tags).not_to have_key("http.request.headers.unknownheader")
       expect(http_service_entry_span.tags).to include(
-        "http.request.headers.cf-connecting-ipv6" => "2001:db8:3333:4444:5555:6666:1.2.3.4"
+        "http.request.headers.cf-connecting-ipv6" => "2001:db8:3333:4444:5555:6666:1.2.3.4",
       )
     end
   end
 
-  context "when identity.set_user event was not pushed" do
+  context "when identity event was not pushed" do
     before do
       headers = {
         "HTTP_UNKNOWNHEADER" => "something",
@@ -119,7 +119,7 @@ RSpec.describe "Rack-request headers collection for identity.set_user" do
       expect(response).to be_ok
 
       expect(http_service_entry_span.tags).to include(
-        "http.request.headers.content-type" => "text/html"
+        "http.request.headers.content-type" => "text/html",
       )
     end
   end
@@ -134,7 +134,7 @@ RSpec.describe "Rack-request headers collection for identity.set_user" do
 
       expect(last_response).to be_ok
       expect(http_service_entry_span.tags).to include(
-        "http.request.headers.cf-connecting-ipv6" => "2001:db8:3333:4444:5555:6666:1.2.3.4"
+        "http.request.headers.cf-connecting-ipv6" => "2001:db8:3333:4444:5555:6666:1.2.3.4",
       )
 
       clear_traces!

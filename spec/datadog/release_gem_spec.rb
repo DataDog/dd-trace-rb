@@ -23,6 +23,8 @@ RSpec.describe "gem release process" do
            |\.rubocop_todo.yml
            |\.semgrepignore
            |\.simplecov
+           |\.simple-english.yml
+           |\.vale\.ini
            |\.yardopts
            |\.yamllint.yml
            |ext/\.gitignore
@@ -61,6 +63,8 @@ RSpec.describe "gem release process" do
             |spec
             |docs
             |\.claude
+            |\.llm-validation
+            |\.agents
             |\.cursor
             |\.github
             |\.gitlab
@@ -76,6 +80,8 @@ RSpec.describe "gem release process" do
             |vendor/rbs
             |suppressions
             |rubocop
+            |unreleased
+            |vale
           )/
         }x
 
@@ -84,7 +90,7 @@ RSpec.describe "gem release process" do
             `git ls-files -z`
               .split("\x0")
               .reject { |f| f.match(directories_excluded) }
-              .reject { |f| f.match(single_files_excluded) }
+              .reject { |f| f.match(single_files_excluded) },
           )
       end
     end

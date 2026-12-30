@@ -3,11 +3,15 @@
 require "datadog/tracing/transport/native"
 require "datadog/tracing/writer"
 require "datadog/tracing/span"
+require "datadog/tracing/span_link"
+require "datadog/tracing/trace_digest"
 require "datadog/tracing/trace_segment"
 require "datadog/tracing/transport/trace_formatter"
 require "datadog/core/utils/at_fork_monkey_patch"
 require "socket"
 require "json"
+require "msgpack"
+require "datadog/tracing/span_event"
 require "timeout"
 
 RSpec.describe Datadog::Tracing::Transport::Native::Transport do
@@ -23,11 +27,12 @@ RSpec.describe Datadog::Tracing::Transport::Native::Transport do
   # ---------------------------------------------------------------------------
 
   class NativeTransportMockAgent # rubocop:disable Lint/ConstantDefinitionInBlock
-    attr_reader :port
+    attr_reader :port, :requests
 
     def initialize(status: 200, body: '{"rate_by_service":{"service:,env:":1.0}}')
       @status = status
       @body = body
+      @requests = []
       @server = TCPServer.new("127.0.0.1", 0)
       @port = @server.addr[1]
       @thread = Thread.new { run }
@@ -68,7 +73,8 @@ RSpec.describe Datadog::Tracing::Transport::Native::Transport do
       end
 
       body_len = (headers["content-length"] || 0).to_i
-      client.read(body_len) if body_len > 0
+      body = (body_len > 0) ? client.read(body_len) : ""
+      @requests << {request_line: request_line.strip, headers: headers, body: body}
 
       client.print "HTTP/1.1 #{@status} OK\r\n"
       client.print "Content-Length: #{@body.bytesize}\r\n"
@@ -90,7 +96,7 @@ RSpec.describe Datadog::Tracing::Transport::Native::Transport do
   after { mock_agent.stop }
 
   let(:agent_settings) do
-    double("agent_settings", url: "http://127.0.0.1:#{mock_agent.port}")
+    double("agent_settings", url: "http://127.0.0.1:#{mock_agent.port}", timeout_seconds: 30)
   end
 
   # Track every transport built by these examples so we can deterministically
@@ -104,7 +110,10 @@ RSpec.describe Datadog::Tracing::Transport::Native::Transport do
     end
   end
 
-  after { built_transports.each { |t| NativeTransportForkIsolation.dispose(t) } }
+  after do
+    built_transports.each { |t| NativeTransportForkIsolation.dispose(t) }
+    Datadog.configuration.tracing.reset_options!
+  end
 
   let(:logger) { Logger.new(File::NULL) }
 
@@ -130,6 +139,62 @@ RSpec.describe Datadog::Tracing::Transport::Native::Transport do
   describe ".supported?" do
     it "returns true when native extension is loaded" do
       expect(native_module.supported?).to be true
+    end
+  end
+
+  describe "telemetry forwarding" do
+    let(:settings) { Datadog::Core::Configuration::Settings.new }
+    let(:telemetry_settings) { Datadog::Core::Configuration::AgentSettingsResolver.call(settings, logger: logger) }
+    let(:client) do
+      Datadog::Core::Telemetry::Component.new(settings: settings, agent_settings: telemetry_settings, logger: logger, enabled: true)
+    end
+
+    after { client.shutdown! }
+
+    it "serialises equivalent counts and raw byte samples through the Ruby client" do
+      transport.telemetry = client
+      2.times { expect(transport.send_traces([make_trace_segment("one", "two")]).first.ok?).to be true }
+      events = client.metrics_manager.flush!
+      metrics = events.find { |event| event.type == "generate-metrics" }.payload
+      expect(metrics[:namespace]).to eq("tracers")
+      values = metrics[:series].map do |series|
+        [series[:metric], series[:points].sum { |point| point[1] }, series[:tags].sort, series[:type], series[:common]]
+      end
+      expect(values).to contain_exactly(
+        ["trace_api.requests", 2, ["src_library:libdatadog"], "count", true],
+        ["trace_api.responses", 2, ["src_library:libdatadog", "status_code:200"], "count", true],
+        ["trace_chunks_sent", 2, ["src_library:libdatadog"], "count", true],
+        ["spans_enqueued_for_serialization", 4, [], "count", true],
+      )
+      bytes = mock_agent.requests.select { |r| r[:request_line].include?("/v0.4/traces") }.map { |r| r[:body].bytesize }
+      expect(events.find { |event| event.type == "distributions" }.payload).to eq(
+        namespace: "tracers",
+        series: [{metric: "trace_api.bytes", points: bytes, tags: ["src_library:libdatadog"], common: true}],
+      )
+      expect(client.metrics_manager.flush!).to eq([])
+    end
+
+    it "honours metrics disablement" do
+      settings.telemetry.metrics_enabled = false
+      transport.telemetry = client
+      expect(transport.send_traces([make_trace_segment("one")]).first.ok?).to be true
+      expect(client.metrics_manager.flush!).to eq([])
+    end
+
+    it "rebinds a retained tracer to the replacement telemetry component" do
+      tracer = Datadog::Tracing::Tracer.new(writer: Datadog::Tracing::Writer.new(transport: transport), logger: logger)
+      replacement = Datadog::Core::Telemetry::Component.new(settings: settings, agent_settings: telemetry_settings, logger: logger, enabled: true)
+      begin
+        Datadog::Tracing::Component.bind_transport_telemetry(tracer, client)
+        Datadog::Tracing::Component.bind_transport_telemetry(tracer, replacement)
+        client.shutdown!
+        expect(transport.send_traces([make_trace_segment("one")]).first.ok?).to be true
+        expect(client.metrics_manager.flush!).to eq([])
+        expect(replacement.metrics_manager.flush!).not_to be_empty
+      ensure
+        tracer.shutdown!
+        replacement.shutdown!
+      end
     end
   end
 
@@ -304,7 +369,7 @@ RSpec.describe Datadog::Tracing::Transport::Native::Transport do
         responses = transport.send_traces([make_trace_segment("web.request")])
 
         expect(responses).to contain_exactly(
-          an_instance_of(Datadog::Tracing::Transport::Native::InternalErrorResponse)
+          an_instance_of(Datadog::Tracing::Transport::Native::InternalErrorResponse),
         )
       end
     end
@@ -466,6 +531,104 @@ RSpec.describe Datadog::Tracing::Transport::Native::Transport do
       end
     end
 
+    context "with span events" do
+      let(:agent_info) { Datadog.send(:components).agent_info }
+
+      def trace_with_event
+        trace = make_trace_segment("web.request")
+        trace.spans.first.events << Datadog::Tracing::SpanEvent.new(
+          "manual",
+          time_unix_nano: 123,
+          attributes: {"count" => 2},
+        )
+        trace
+      end
+
+      def sent_span
+        request = mock_agent.requests.reverse.find { |entry| entry[:request_line].include?("/v0.4/traces") }
+        MessagePack.unpack(request.fetch(:body)).dig(0, 0)
+      end
+
+      it "uses typed events when the explicit override enables them" do
+        Datadog.configuration.tracing.native_span_events = true
+        expect(agent_info).to_not receive(:fetch)
+        trace = trace_with_event
+        trace.spans.first.meta["events"] = "existing"
+
+        expect(transport.send_traces([trace]).first).to be_ok
+
+        expect(sent_span.fetch("span_events").first).to include(
+          "name" => "manual",
+          "time_unix_nano" => 123,
+        )
+        expect(sent_span.dig("meta", "events")).to eq("existing")
+      end
+
+      it "uses only legacy meta when the explicit override disables typed events" do
+        Datadog.configuration.tracing.native_span_events = false
+        expect(agent_info).to_not receive(:fetch)
+
+        expect(transport.send_traces([trace_with_event]).first).to be_ok
+
+        expect(sent_span).to_not have_key("span_events")
+        expect(JSON.parse(sent_span.dig("meta", "events"))).to eq([
+          {"name" => "manual", "time_unix_nano" => 123, "attributes" => {"count" => 2}},
+        ])
+      end
+
+      it "uses legacy meta when agent support is unknown" do
+        allow(agent_info).to receive(:fetch).and_return(instance_double(Datadog::Core::Remote::Transport::HTTP::Negotiation::Response, span_events: nil))
+
+        expect(transport.send_traces([trace_with_event]).first).to be_ok
+
+        expect(sent_span).to_not have_key("span_events")
+        expect(sent_span.dig("meta", "events")).to be_a(String)
+      end
+
+      it "uses typed events when the agent advertises support" do
+        allow(agent_info).to receive(:fetch).and_return(instance_double(Datadog::Core::Remote::Transport::HTTP::Negotiation::Response, span_events: true))
+
+        expect(transport.send_traces([trace_with_event]).first).to be_ok
+
+        expect(sent_span).to have_key("span_events")
+        expect(sent_span.fetch("meta", {})).to_not have_key("events")
+      end
+
+      it "uses legacy meta when the capability fetch fails" do
+        allow(agent_info).to receive(:fetch).and_return(nil)
+
+        expect(transport.send_traces([trace_with_event]).first).to be_ok
+
+        expect(sent_span).to_not have_key("span_events")
+        expect(sent_span.dig("meta", "events")).to be_a(String)
+      end
+
+      it "uses legacy meta when components are not yet initialized" do
+        allow(Datadog).to receive(:send).and_call_original
+        allow(Datadog).to receive(:send).with(:components, allow_initialization: false).and_return(nil)
+        expect(agent_info).to_not receive(:fetch)
+
+        expect(transport.send_traces([trace_with_event]).first).to be_ok
+
+        expect(sent_span).to_not have_key("span_events")
+        expect(sent_span.dig("meta", "events")).to be_a(String)
+      end
+
+      it "retries after a failed capability fetch" do
+        allow(agent_info).to receive(:fetch).and_invoke(
+          proc {},
+          proc { instance_double(Datadog::Core::Remote::Transport::HTTP::Negotiation::Response, span_events: true) },
+        )
+
+        expect(transport.send_traces([trace_with_event]).first).to be_ok
+        expect(sent_span).to_not have_key("span_events")
+
+        expect(transport.send_traces([trace_with_event]).first).to be_ok
+        expect(sent_span).to have_key("span_events")
+        expect(agent_info).to have_received(:fetch).twice
+      end
+    end
+
     context "when an exception occurs" do
       it "returns an InternalErrorResponse" do
         allow_any_instance_of(transport_class)
@@ -502,7 +665,7 @@ RSpec.describe Datadog::Tracing::Transport::Native::Transport do
         responses = transport.send_traces(mixed)
 
         expect(responses).to contain_exactly(
-          an_instance_of(native_module::InternalErrorResponse)
+          an_instance_of(native_module::InternalErrorResponse),
         )
       end
 
@@ -517,30 +680,51 @@ RSpec.describe Datadog::Tracing::Transport::Native::Transport do
         responses = transport.send_traces(mixed)
 
         expect(responses).to contain_exactly(
-          an_instance_of(native_module::InternalErrorResponse)
+          an_instance_of(native_module::InternalErrorResponse),
         )
+      end
+
+      it "fails the whole batch when a span link contains invalid UTF-8" do
+        trace = make_trace_segment("web.request")
+        trace.spans.first.links << Datadog::Tracing::SpanLink.new(
+          Datadog::Tracing::TraceDigest.new(trace_id: 1, span_id: 2),
+          attributes: {"invalid" => "\xff".b},
+        )
+
+        responses = transport.send_traces([trace])
+
+        expect(responses).to contain_exactly(
+          an_instance_of(native_module::InternalErrorResponse),
+        )
+        expect(responses.first.trace_count).to eq(0)
       end
     end
 
-    context "with span fields the native exporter does not yet support" do
+    context "with span fields handled specially by the native exporter" do
       def trace_with(&block)
         trace = make_trace_segment("web.request")
         block.call(trace.spans.first)
         trace
       end
 
-      it "warns when a span carries span events" do
-        trace = trace_with { |span| span.events << double("span event") }
+      it "does not warn when a span carries span events" do
+        Datadog.configuration.tracing.native_span_events = false
+        trace = trace_with do |span|
+          span.events << Datadog::Tracing::SpanEvent.new("event", time_unix_nano: 123)
+        end
 
-        expect(logger).to receive(:warn).once
+        expect(logger).to_not receive(:warn)
 
         expect(transport.send_traces([trace]).first.ok?).to be true
       end
 
-      it "warns when a span carries span links" do
-        trace = trace_with { |span| span.links << double("span link") }
+      it "does not warn when a span carries span links" do
+        link = Datadog::Tracing::SpanLink.new(
+          Datadog::Tracing::TraceDigest.new(trace_id: 1, span_id: 2),
+        )
+        trace = trace_with { |span| span.links << link }
 
-        expect(logger).to receive(:warn).once
+        expect(logger).to_not receive(:warn)
 
         expect(transport.send_traces([trace]).first.ok?).to be true
       end
@@ -559,14 +743,6 @@ RSpec.describe Datadog::Tracing::Transport::Native::Transport do
         expect(logger).to_not receive(:warn)
 
         transport.send_traces([trace])
-      end
-
-      it "warns only once across multiple sends" do
-        expect(logger).to receive(:warn).once
-
-        2.times do
-          transport.send_traces([trace_with { |span| span.events << double("span event") }])
-        end
       end
     end
   end

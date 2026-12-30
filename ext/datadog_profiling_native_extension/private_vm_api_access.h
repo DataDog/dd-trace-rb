@@ -2,15 +2,9 @@
 
 #include <stdbool.h>
 
-// The private_vm_api_access.c includes private VM headers (via datadog-ruby_core_source) which replace and conflict
-// with any other Ruby headers; so we use PRIVATE_VM_API_ACCESS_SKIP_RUBY_INCLUDES to be able to include
-// private_vm_api_access.h on that file without also dragging the incompatible includes
-#ifndef PRIVATE_VM_API_ACCESS_SKIP_RUBY_INCLUDES
-  #include <ruby/thread_native.h>
-  #include <ruby/vm.h>
-  typedef struct RubyCME rb_callable_method_entry_t;
-  typedef struct RubyISEQ rb_iseq_t;
-#endif
+#include <ruby/thread_native.h> // for rb_nativethread_id_t
+typedef struct rb_callable_method_entry_struct rb_callable_method_entry_t;
+typedef struct rb_iseq_struct rb_iseq_t;
 
 #include "extconf.h"
 
@@ -34,23 +28,31 @@ typedef struct {
       int line;
     } ruby_frame;
   } as;
+  // Length of the frame name cached for this slot in `sampling_buffer`, or 0 when there's none.
+  // ddtrace_rb_profile_frames() clears it when it replaces this frame, so a non-zero length always describes the
+  // cme and iseq currently here.
+  uint8_t cached_name_len;
   bool is_ruby_frame : 1;
   bool same_frame : 1;
 } frame_info;
 
 rb_nativethread_id_t pthread_id_for(VALUE thread);
-bool is_current_thread_holding_the_gvl(void);
-current_gvl_owner gvl_owner(void);
+// Must be called from the main ractor while holding the GVL
+void private_vm_api_access_init(void);
+void private_vm_api_access_self_test(void);
+current_gvl_owner main_ractor_gvl_owner(void);
+bool is_current_thread_in_main_ractor_and_holding_the_gvl(void);
 uint64_t native_thread_id_for(VALUE thread);
 void ddtrace_thread_list(VALUE result_array);
 bool is_thread_alive(VALUE thread);
 VALUE thread_name_for(VALUE thread);
+void self_test_thread_struct(void);
 
 int ddtrace_rb_profile_frames(VALUE thread, int start, int limit, frame_info *stack_buffer);
 
 size_t sizeof_rb_iseq_t(void);
 size_t sizeof_rb_callable_method_entry_t(void);
-VALUE ddtrace_iseq_base_label(const rb_iseq_t *iseq);
+VALUE ddtrace_alloc_free_rb_iseq_base_label(const rb_iseq_t *iseq);
 VALUE ddtrace_iseq_path(const rb_iseq_t *iseq);
 
 // Returns true if the current thread belongs to the main Ractor or if Ruby has no Ractor support
@@ -70,6 +72,8 @@ void self_test_mn_enabled(void);
 
 // Provides more specific information on what kind an imemo is
 const char *imemo_kind(VALUE imemo);
+
+int imemo_mask(void);
 
 #ifdef NO_POSTPONED_TRIGGER
   void *objspace_ptr_for_gc_finalize_deferred_workaround(void);
@@ -96,8 +100,14 @@ VALUE ddtrace_alloc_free_rb_mod_name(VALUE mod);
 // if the module does not have a permanent name (e.g. `#<Module:0x0123>::Foo`).
 VALUE ddtrace_permanent_mod_name(VALUE mod);
 
-ssize_t ddtrace_location_label(const rb_callable_method_entry_t *cme, const rb_iseq_t *iseq, char *buf, size_t buf_size);
-VALUE ddtrace_location_base_label(const rb_callable_method_entry_t *cme, const rb_iseq_t *iseq);
+// Suffix ddtrace_location_label() adds to blocks, e.g. "Foo#bar (block)"
+#define DDTRACE_BLOCK_SUFFIX " (block)"
+
+// Ruby 4.1 may allocate to recover a block's original scope after GC.
+// Set allow_allocation to true when it's safe to allocate (e.g. in the miteruby serializer).
+// The existing profiler should use false.
+ssize_t ddtrace_location_label(const rb_callable_method_entry_t *cme, const rb_iseq_t *iseq, char *buf, size_t buf_size, bool allow_allocation);
+VALUE ddtrace_location_base_label(const rb_callable_method_entry_t *cme, const rb_iseq_t *iseq, bool allow_allocation);
 void* ddtrace_cme_cfunc_func(const rb_callable_method_entry_t *cme);
 const char *ddtrace_cme_original_method_name(const rb_callable_method_entry_t *cme);
 

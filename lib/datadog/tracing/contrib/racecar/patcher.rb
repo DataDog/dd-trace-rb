@@ -12,13 +12,11 @@ module Datadog
         module Patcher
           include Contrib::Patcher
 
-          module_function
-
-          def target_version
+          def self.target_version
             Integration.version
           end
 
-          def patch
+          def self.patch
             # Subscribe to Racecar events
             Events.subscribe!
 
@@ -27,7 +25,7 @@ module Datadog
             patch_producer
           end
 
-          def patch_consumer
+          def self.patch_consumer
             if defined?(::Racecar::Runner) && ::Racecar::Runner.private_method_defined?(:process)
               # Racecar 2.x (rdkafka): the runner dispatches each message through
               # `Runner#process`/`#process_batch`, where the rdkafka messages and
@@ -43,7 +41,7 @@ module Datadog
             end
           end
 
-          def patch_producer
+          def self.patch_producer
             require_relative "instrumentation/producer"
 
             ::Racecar::Consumer.prepend(Instrumentation::Producer::Consumer) if defined?(::Racecar::Consumer)

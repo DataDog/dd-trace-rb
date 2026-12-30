@@ -25,19 +25,27 @@ module Datadog
       # Steep: https://github.com/soutaro/steep/issues/363
       PROBE_TYPES = { # steep:ignore IncompatibleAssignment
         "LOG_PROBE" => :log,
+        "METRIC_PROBE" => :metric,
       }.freeze
 
-      module_function
+      METRIC_KIND_STRINGS = { # steep:ignore IncompatibleAssignment
+        "COUNT" => :count,
+        "GAUGE" => :gauge,
+        "HISTOGRAM" => :histogram,
+        "DISTRIBUTION" => :distribution,
+      }.freeze
 
       CAPTURE_EXPRESSION_NAME_PATTERN = /\A[a-zA-Z0-9_?]+\z/
 
+      # A metric method probe without evaluateAt evaluates at exit, as Ruby
+      # log probes do. The Live Debugger sends EXIT.
       EVALUATE_AT_STRINGS = {
         "ENTRY" => :entry,
         "EXIT" => :exit,
         "DEFAULT" => :exit,
       }.freeze
 
-      def build_from_remote_config(config, logger:)
+      def self.build_from_remote_config(config, logger:)
         # The validations here are not yet comprehensive.
         type = config.fetch("type")
         type_symbol = PROBE_TYPES[type] or raise ArgumentError, "Unrecognized probe type: #{type}"
@@ -54,6 +62,19 @@ module Datadog
           logger.debug do
             "di: probe #{config["id"]}: captureSnapshot=true wins over captureExpressions (n=#{capture_expressions.size})"
           end
+        end
+        # Steep cannot infer the types of these locals across the conditional
+        # multiple assignment below, so they carry explicit annotations.
+        # @type var metric_kind: (:count | :gauge | :histogram | :distribution)?
+        # @type var metric_name: String?
+        # @type var metric_value: DI::EL::Expression?
+        # @type var tags: Array[String]
+        metric_kind = nil
+        metric_name = nil
+        metric_value = nil
+        tags = []
+        if type_symbol == :metric
+          metric_kind, metric_name, metric_value, tags = build_metric_fields(config)
         end
         Probe.new(
           id: config.fetch("id"),
@@ -77,12 +98,16 @@ module Datadog
           evaluate_at: parse_evaluate_at(config["evaluateAt"], config["id"], logger),
           rate_limit: config["sampling"]&.[]("snapshotsPerSecond"),
           condition: cond,
+          metric_kind: metric_kind,
+          metric_name: metric_name,
+          metric_value: metric_value,
+          tags: tags,
         )
       rescue KeyError => exc
         raise ArgumentError, "Malformed remote configuration entry for probe: #{exc.class}: #{exc.message}: #{config}"
       end
 
-      def build_capture_expressions(raw)
+      def self.build_capture_expressions(raw)
         return [] if raw.nil?
         unless Array === raw
           raise ArgumentError, "captureExpressions must be an array, got: #{raw.class}"
@@ -107,7 +132,39 @@ module Datadog
         end
       end
 
-      def dedup_capture_expressions(capture_expressions, probe_id, logger)
+      # Parses the metric fields of a METRIC_PROBE payload. The metric name
+      # and tag array are validated by the Probe constructor; the kind is
+      # mapped here because the payload carries it as a string, and the
+      # value expression is compiled here like the condition is.
+      #
+      # @param config [Hash] remote configuration probe specification
+      # @return [Array] metric kind, metric name, compiled value expression
+      #   or nil, and tag array
+      def self.build_metric_fields(config)
+        kind = METRIC_KIND_STRINGS[config["kind"]] or raise ArgumentError, "Unknown or missing metric kind: #{config["kind"].inspect} for metric probe: #{config["id"]}"
+
+        value = if value_spec = config["value"]
+          # The json of the literal false is a valid expression.
+          unless value_spec["dsl"] && !value_spec["json"].nil?
+            raise ArgumentError, "Malformed value specification for probe: #{config}"
+          end
+          compiled, regexps = EL::Compiler.new.compile(value_spec["json"])
+          EL::Expression.new(value_spec["dsl"], compiled, regexps: regexps)
+        end
+
+        raw_tags = config["tags"]
+        tags = if raw_tags.nil?
+          []
+        elsif Array === raw_tags
+          raw_tags
+        else
+          raise ArgumentError, "Metric probe #{config["id"]} tags must be an array, got: #{raw_tags.class}"
+        end
+
+        [kind, config["metricName"], value, tags]
+      end
+
+      def self.dedup_capture_expressions(capture_expressions, probe_id, logger)
         return capture_expressions if capture_expressions.size < 2
         by_name = {}
         capture_expressions.each do |capture_expression|
@@ -120,7 +177,7 @@ module Datadog
         by_name.values
       end
 
-      def build_capture_limits(raw)
+      def self.build_capture_limits(raw)
         return nil if raw.nil?
         unless Hash === raw
           raise ArgumentError, "capture-expression entry capture must be a hash, got: #{raw.class}"
@@ -133,7 +190,7 @@ module Datadog
         )
       end
 
-      def parse_evaluate_at(raw, probe_id, logger)
+      def self.parse_evaluate_at(raw, probe_id, logger)
         return :exit if raw.nil?
         EVALUATE_AT_STRINGS[raw] || begin
           logger.debug do
@@ -143,7 +200,7 @@ module Datadog
         end
       end
 
-      def build_template_segments(segments)
+      def self.build_template_segments(segments)
         segments&.map do |segment|
           if Hash === segment
             if str = segment["str"]

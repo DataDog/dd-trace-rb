@@ -44,12 +44,12 @@ RSpec.describe Datadog::Tracing::Diagnostics::EnvironmentLogger do
         json = JSON.parse(msg.partition("- TRACING -")[2].strip)
         expect(json).to match(
           "enabled" => true,
-          "agent_url" => start_with("http://#{agent_hostname}:#{agent_port}?timeout="),
+          "agent_url" => start_with("http://#{agent_hostname}:#{agent_port}"),
           "analytics_enabled" => false,
           "sample_rate" => nil,
           "sampling_rules" => nil,
           "integrations_loaded" => nil,
-          "partial_flushing_enabled" => false,
+          "partial_flushing_enabled" => true,
         )
       end
     end
@@ -135,12 +135,12 @@ RSpec.describe Datadog::Tracing::Diagnostics::EnvironmentLogger do
       it "with a default tracer" do
         is_expected.to match(
           enabled: true,
-          agent_url: start_with("http://#{agent_hostname}:#{agent_port}?timeout="),
+          agent_url: start_with("http://#{agent_hostname}:#{agent_port}"),
           analytics_enabled: false,
           sample_rate: nil,
           sampling_rules: nil,
           integrations_loaded: nil,
-          partial_flushing_enabled: false,
+          partial_flushing_enabled: true,
         )
       end
 
@@ -154,12 +154,18 @@ RSpec.describe Datadog::Tracing::Diagnostics::EnvironmentLogger do
         before do
           expect(Datadog.configuration.tracing).to receive(:writer).and_return(
             Datadog::Tracing::SyncWriter.new(
-              transport: Datadog::Tracing::Transport::IO.default
-            )
+              transport: Datadog::Tracing::Transport::IO.default,
+            ),
           )
         end
 
         it { is_expected.to include agent_url: nil }
+      end
+
+      context "with Ruby HTTP transport" do
+        before { Datadog.configuration.tracing.native_transport = false }
+
+        it { is_expected.to include agent_url: start_with("http://#{agent_hostname}:#{agent_port}?timeout=") }
       end
 
       context "with unix socket transport" do
@@ -195,10 +201,10 @@ RSpec.describe Datadog::Tracing::Diagnostics::EnvironmentLogger do
           is_expected.to include integrations_loaded: end_with("@#{RUBY_VERSION}")
         end
 
-        context "with partial flushing enabled" do
-          before { expect(Datadog.configuration.tracing.partial_flush).to receive(:enabled).and_return(true) }
+        context "with partial flushing disabled" do
+          before { expect(Datadog.configuration.tracing.partial_flush).to receive(:enabled).and_return(false) }
 
-          it { is_expected.to include partial_flushing_enabled: true }
+          it { is_expected.to include partial_flushing_enabled: false }
         end
       end
     end
@@ -223,7 +229,7 @@ RSpec.describe Datadog::Tracing::Diagnostics::EnvironmentLogger do
 
       it "with a default tracer" do
         is_expected.to match(
-          agent_error: nil
+          agent_error: nil,
         )
       end
 

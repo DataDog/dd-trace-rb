@@ -19,7 +19,7 @@ RSpec.describe Datadog::Tracing::Contrib::Extensions do
         "Configurable",
         Module.new do
           include Datadog::Tracing::Contrib::Configurable
-        end
+        end,
       )
     end
 
@@ -75,7 +75,7 @@ RSpec.describe Datadog::Tracing::Contrib::Extensions do
             context "when given environment variable DD_TRACE_PEER_SERVICE_MAPPING" do
               around do |example|
                 ClimateControl.modify(
-                  "DD_TRACE_PEER_SERVICE_MAPPING" => env_var
+                  "DD_TRACE_PEER_SERVICE_MAPPING" => env_var,
                 ) do
                   example.run
                 end
@@ -125,7 +125,7 @@ RSpec.describe Datadog::Tracing::Contrib::Extensions do
             context "when given environment variable DD_TRACE_REMOVE_INTEGRATION_SERVICE_NAMES_ENABLED" do
               around do |example|
                 ClimateControl.modify(
-                  "DD_TRACE_REMOVE_INTEGRATION_SERVICE_NAMES_ENABLED" => env_var
+                  "DD_TRACE_REMOVE_INTEGRATION_SERVICE_NAMES_ENABLED" => env_var,
                 ) do
                   example.run
                 end
@@ -153,7 +153,7 @@ RSpec.describe Datadog::Tracing::Contrib::Extensions do
           context "when the integration doesn't exist" do
             it do
               expect { settings[:foobar] }.to raise_error(
-                Datadog::Tracing::Contrib::Extensions::Configuration::Settings::InvalidIntegrationError
+                Datadog::Tracing::Contrib::Extensions::Configuration::Settings::InvalidIntegrationError,
               )
             end
           end
@@ -250,7 +250,7 @@ RSpec.describe Datadog::Tracing::Contrib::Extensions do
                     def self.patch
                       true
                     end
-                  end
+                  end,
                 )
               end
             end
@@ -266,8 +266,64 @@ RSpec.describe Datadog::Tracing::Contrib::Extensions do
               it do
                 expect(integration).to receive(:configure).with(:default, {}).and_call_original
                 expect { |b| settings.send(:instrument, integration_name, options, &b) }.to yield_with_args(
-                  a_kind_of(Datadog::Tracing::Contrib::Configuration::Settings)
+                  a_kind_of(Datadog::Tracing::Contrib::Configuration::Settings),
                 )
+              end
+            end
+          end
+
+          context "when the integration's default configuration is disabled" do
+            include_context "registry with integration"
+
+            context "before it was instrumented" do
+              before { integration.default_configuration.enabled = false }
+
+              it "enables it when given enabled: true" do
+                expect { settings.send(:instrument, integration_name, enabled: true) }
+                  .to change { integration.default_configuration.enabled }.from(false).to(true)
+
+                expect(settings.instrumented_integrations).to include(integration_name => integration)
+                expect(settings.integrations_pending_activation).to include(integration)
+              end
+
+              it "does not configure or instrument it without an explicit enabled option" do
+                expect(integration).to_not receive(:configure)
+
+                settings.send(:instrument, integration_name, service_name: "other")
+
+                expect(settings.instrumented_integrations).to_not include(integration_name)
+                expect(integration.default_configuration.enabled).to be false
+              end
+
+              it "does not configure or instrument it when enabled: true is scoped to a describes matcher" do
+                expect(integration).to_not receive(:configure)
+
+                settings.send(:instrument, integration_name, describes: /api\.example/, enabled: true)
+
+                expect(settings.instrumented_integrations).to_not include(integration_name)
+                expect(settings.integrations_pending_activation).to_not include(integration)
+                expect(integration.configurations.keys).to eq([:default])
+                expect(integration.default_configuration.enabled).to be false
+              end
+            end
+
+            context "after it was instrumented" do
+              before do
+                settings.send(:instrument, integration_name)
+                settings.send(:instrument, integration_name, enabled: false)
+              end
+
+              it "enables it when given enabled: true" do
+                expect { settings.send(:instrument, integration_name, enabled: true) }
+                  .to change { integration.default_configuration.enabled }.from(false).to(true)
+              end
+
+              it "stays disabled when given other options" do
+                expect(integration).to_not receive(:configure)
+
+                settings.send(:instrument, integration_name, service_name: "other")
+
+                expect(integration.default_configuration.enabled).to be false
               end
             end
           end
