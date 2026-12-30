@@ -37,6 +37,10 @@ module Datadog
             raise NotImplementedError
           end
 
+          def rule_triggered?
+            match? && (events.any? || actions.any?)
+          end
+
           def error?
             raise NotImplementedError
           end
@@ -66,9 +70,10 @@ module Datadog
 
         # A result that indicates an internal security library error
         class Error
-          attr_reader :events, :actions, :attributes, :duration_ns, :duration_ext_ns
+          attr_reader :events, :actions, :attributes, :duration_ns, :duration_ext_ns, :error_code
 
-          def initialize(duration_ext_ns:, input_truncated:)
+          def initialize(error_code:, duration_ext_ns:, input_truncated:)
+            @error_code = error_code
             @events = []
             @actions = {}.freeze
             @attributes = {}.freeze
@@ -95,6 +100,10 @@ module Datadog
 
           def error?
             true
+          end
+
+          def rule_triggered?
+            false
           end
         end
       end

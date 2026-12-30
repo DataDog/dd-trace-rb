@@ -6,9 +6,7 @@ module Datadog
 
         def run: () -> void
 
-        private
-
-        def setup_at_fork_hooks: () -> void
+        private def self.restart_profiler: () -> void
       end
     end
   end

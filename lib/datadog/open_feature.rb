@@ -31,6 +31,18 @@ module Datadog
       end
     end
 
+    # Returns the replacement component after Datadog.configure shut down the one a provider waited on.
+    # Never builds components: after Datadog.shutdown! there is no replacement to wait for.
+    def self.reactivate_provider(provider)
+      Datadog.send(:safely_synchronize) do
+        return if provider.send(:shutdown?)
+        return unless @adopted_providers&.key?(provider)
+
+        components = Datadog.send(:components, allow_initialization: false)
+        components&.send(:open_feature_activation)&.activate(provider)
+      end
+    end
+
     def self.deactivate_provider(provider)
       Datadog.send(:safely_synchronize) do
         @adopted_providers&.delete(provider)
