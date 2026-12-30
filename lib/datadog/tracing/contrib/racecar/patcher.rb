@@ -34,7 +34,7 @@ module Datadog
               # their headers are available for per-message DSM checkpoints.
               require_relative "instrumentation/consumer"
               ::Racecar::Runner.prepend(Instrumentation::Consumer)
-              ::Racecar::ConsumerSet.prepend(Instrumentation::Consumer::OffsetStore) if defined?(::Racecar::ConsumerSet)
+              ::Racecar::ConsumerSet.prepend(Instrumentation::Consumer::ConsumerSet) if defined?(::Racecar::ConsumerSet)
             elsif ::Racecar::Runner.method_defined?(:consumer) && legacy_messages_have_headers?
               # Racecar 1.x (ruby-kafka): the runner consumes directly through the
               # `Kafka::Consumer` that it exposes.

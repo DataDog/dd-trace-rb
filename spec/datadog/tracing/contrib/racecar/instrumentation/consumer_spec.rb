@@ -284,19 +284,40 @@ RSpec.describe Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer do
       skip_if_libdatadog_not_supported
     end
 
+    # Stands in for Racecar::ConsumerSet, which stores offsets through its current
+    # rdkafka consumer and handles rdkafka's :state error for revoked partitions.
     let(:consumer_set_class) do
       Class.new do
-        def store_offset(_message)
-          :stored
+        def initialize(rdkafka_consumer)
+          @rdkafka_consumer = rdkafka_consumer
         end
 
-        prepend Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer::OffsetStore
+        def current
+          @rdkafka_consumer
+        end
+
+        def store_offset(message)
+          current.store_offset(message)
+        rescue Rdkafka::RdkafkaError => e
+          raise unless e.code == :state
+        end
+
+        prepend Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer::ConsumerSet
       end
     end
 
+    let(:rdkafka_consumer_class) do
+      Class.new do
+        def store_offset(_message, _metadata = nil)
+          :stored
+        end
+      end
+    end
+
+    let(:consumer_set) { consumer_set_class.new(rdkafka_consumer_class.new) }
     let(:message) { build_message(topic: "test_topic", partition: 2, offset: 300) }
 
-    subject(:store_offset) { consumer_set_class.new.store_offset(message) }
+    subject(:store_offset) { consumer_set.store_offset(message) }
 
     it "tracks the stored offset for consumer lag" do
       expect(Datadog::DataStreams).to receive(:track_kafka_consume).with("test_topic", 2, 300)
@@ -308,21 +329,26 @@ RSpec.describe Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer do
       expect(store_offset).to eq(:stored)
     end
 
-    context "when storing the offset raises" do
-      let(:consumer_set_class) do
-        Class.new do
-          def store_offset(_message)
-            raise "store failed"
-          end
+    it "instruments only the consumer set's rdkafka consumer" do
+      consumer_set.current
 
-          prepend Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer::OffsetStore
+      expect(rdkafka_consumer_class.new)
+        .not_to be_a(Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer::RdkafkaConsumer)
+    end
+
+    context "when rdkafka rejects the offset of a revoked partition" do
+      let(:rdkafka_consumer_class) do
+        Class.new do
+          def store_offset(_message, _metadata = nil)
+            raise Rdkafka::RdkafkaError.new(-172)
+          end
         end
       end
 
       it "does not track the offset" do
         expect(Datadog::DataStreams).not_to receive(:track_kafka_consume)
 
-        expect { store_offset }.to raise_error("store failed")
+        store_offset
       end
     end
 

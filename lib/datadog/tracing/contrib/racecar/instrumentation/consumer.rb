@@ -80,10 +80,25 @@ module Datadog
               end
             end
 
-            # Instrumentation for `Racecar::ConsumerSet#store_offset`, which Racecar
-            # calls once a message or batch is processed and its output delivered.
-            module OffsetStore
-              def store_offset(message)
+            # Instrumentation for `Racecar::ConsumerSet`, whose `#store_offset` stores
+            # the offset of a processed message or batch through its current rdkafka
+            # consumer.
+            module ConsumerSet
+              # Instruments the rdkafka consumer that this consumer set returns, leaving
+              # other rdkafka consumers in the process untouched.
+              def current
+                rdkafka_consumer = super
+                rdkafka_consumer.extend(RdkafkaConsumer) if rdkafka_consumer && !rdkafka_consumer.is_a?(RdkafkaConsumer)
+                rdkafka_consumer
+              end
+            end
+
+            # Instrumentation for the rdkafka consumers of a Racecar 2.x consumer set.
+            # `Racecar::ConsumerSet#store_offset` handles some rdkafka errors and returns
+            # nil for both success and those errors, so a stored offset is tracked here,
+            # once rdkafka stored it.
+            module RdkafkaConsumer
+              def store_offset(message, *)
                 result = super
                 Consumer.track_stored_offset(message)
                 result

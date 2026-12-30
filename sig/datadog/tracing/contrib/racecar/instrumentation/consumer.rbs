@@ -32,8 +32,12 @@ module Datadog
               def process_batch: (Array[Rdkafka::Consumer::Message] messages) -> void
             end
 
-            module OffsetStore
-              def store_offset: (Rdkafka::Consumer::Message message) -> void
+            module ConsumerSet
+              def current: () -> untyped
+            end
+
+            module RdkafkaConsumer
+              def store_offset: (Rdkafka::Consumer::Message message, *untyped) -> void
             end
 
             module LegacyRunner

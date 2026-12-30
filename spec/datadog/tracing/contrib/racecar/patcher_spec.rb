@@ -289,9 +289,9 @@ RSpec.describe "Racecar patcher" do
           .to include(Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer::InstanceMethods)
       end
 
-      it "instruments the consumer set's offset storage" do
+      it "instruments the consumer set" do
         expect(::Racecar::ConsumerSet.ancestors)
-          .to include(Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer::OffsetStore)
+          .to include(Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer::ConsumerSet)
       end
     end
 
