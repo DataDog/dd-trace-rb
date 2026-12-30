@@ -1,0 +1,6 @@
+{
+  "type": "Fixed",
+  "product": "Dynamic Instrumentation",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6907",
+  "message": "Fix `FrozenError` in probe status and autocomplete symbol uploads when Ruby runs with `--enable=frozen-string-literal`, and the matching deprecation warnings on Ruby 3.4 and later."
+}
