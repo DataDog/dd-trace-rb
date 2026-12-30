@@ -524,6 +524,29 @@ RSpec.describe Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer do
 
         expect(Datadog::DataStreams).to have_received(:set_consume_checkpoint).twice
       end
+
+      it "sets a consume checkpoint for each message of a batch" do
+        extracted = []
+        allow(Datadog::DataStreams).to receive(:set_consume_checkpoint) do |**_kwargs, &block|
+          extracted << block&.call(propagation_key)
+        end
+
+        kafka_consumer.each_batch(max_wait_time: 1) { |_batch| }
+
+        expect(extracted).to eq(["ctx-a", "ctx-b"])
+      end
+    end
+
+    context "when the Kafka integration instruments the consumer's class after the runner exposed it" do
+      it "sets one consume checkpoint per message" do
+        allow(Datadog::DataStreams).to receive(:set_consume_checkpoint)
+        instrumented_consumer = kafka_consumer
+        kafka_consumer_class.prepend(Datadog::Tracing::Contrib::Kafka::Instrumentation::Consumer)
+
+        instrumented_consumer.each_message(max_wait_time: 1) { |_message| }
+
+        expect(Datadog::DataStreams).to have_received(:set_consume_checkpoint).twice
+      end
     end
   end
 end

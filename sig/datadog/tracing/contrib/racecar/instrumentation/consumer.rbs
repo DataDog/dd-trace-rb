@@ -24,8 +24,6 @@ module Datadog
 
             def self.track_stored_offset: (_ConsumedMessage message) -> void
 
-            def self.kafka_integration_instruments?: (untyped kafka_consumer) -> bool
-
             def self.tracking_batch_offsets: [T] (Array[_ConsumedMessage] messages) { () -> T } -> T
 
             def self.header_value: (Rdkafka::Consumer::Message::headers? headers, String key) -> String?
@@ -51,6 +49,8 @@ module Datadog
             end
 
             module LegacyKafkaConsumer
+              include Contrib::Kafka::Instrumentation::Consumer::ExternallyCheckpointed
+
               def each_message: (**untyped kwargs) { (_ConsumedMessage message) -> void } -> void
 
               def each_batch: (**untyped kwargs) { (_ConsumedBatch batch) -> void } -> void

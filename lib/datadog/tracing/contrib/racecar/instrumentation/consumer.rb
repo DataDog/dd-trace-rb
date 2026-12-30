@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../ext"
+require_relative "../../kafka/instrumentation/consumer"
 
 module Datadog
   module Tracing
@@ -47,13 +48,6 @@ module Datadog
               end
             rescue => e
               Datadog.logger.debug { "Error tracking DSM consume offset: #{e.class}: #{e.message}" }
-            end
-
-            # Whether the Kafka integration's DSM consumer instrumentation applies to a
-            # ruby-kafka consumer.
-            def self.kafka_integration_instruments?(kafka_consumer)
-              !!(defined?(Contrib::Kafka::Instrumentation::Consumer::InstanceMethods) &&
-                kafka_consumer.is_a?(Contrib::Kafka::Instrumentation::Consumer::InstanceMethods))
             end
 
             # Runs the block with `messages` as the batch being processed, whose offsets
@@ -137,22 +131,20 @@ module Datadog
             # consumes through ruby-kafka.
             module LegacyRunner
               # Instruments the ruby-kafka consumer that this runner created, leaving
-              # other `Kafka::Consumer` instances in the process untouched. A consumer
-              # that the Kafka integration already instruments records its checkpoints
-              # through that integration.
+              # other `Kafka::Consumer` instances in the process untouched.
               def consumer
                 kafka_consumer = super
-                if kafka_consumer &&
-                    !kafka_consumer.is_a?(LegacyKafkaConsumer) &&
-                    !Consumer.kafka_integration_instruments?(kafka_consumer)
-                  kafka_consumer.extend(LegacyKafkaConsumer)
-                end
+                kafka_consumer.extend(LegacyKafkaConsumer) if kafka_consumer && !kafka_consumer.is_a?(LegacyKafkaConsumer)
                 kafka_consumer
               end
             end
 
-            # Instrumentation for the ruby-kafka consumer of a Racecar 1.x runner.
+            # Instrumentation for the ruby-kafka consumer of a Racecar 1.x runner. It
+            # sets the consume checkpoints of that consumer, also when the Kafka
+            # integration instruments `Kafka::Consumer`.
             module LegacyKafkaConsumer
+              include Contrib::Kafka::Instrumentation::Consumer::ExternallyCheckpointed
+
               def each_message(**kwargs)
                 super do |message|
                   Datadog::DataStreams.preserving_pathway_context do

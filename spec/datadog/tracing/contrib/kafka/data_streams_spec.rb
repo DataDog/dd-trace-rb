@@ -285,6 +285,47 @@ RSpec.describe "Kafka Data Streams instrumentation" do
     end
   end
 
+  describe "consumer whose checkpoints another integration sets" do
+    before do
+      skip_if_libdatadog_not_supported
+    end
+
+    let(:test_consumer_class) do
+      Class.new do
+        attr_accessor :test_messages
+
+        def each_message(**_kwargs)
+          @test_messages.each { |message| yield(message) }
+        end
+
+        def each_batch(**_kwargs)
+          @test_messages.each { |batch| yield(batch) }
+        end
+
+        prepend Datadog::Tracing::Contrib::Kafka::Instrumentation::Consumer
+      end
+    end
+
+    let(:message) { OpenStruct.new(topic: "test_topic", headers: {}) }
+
+    let(:consumer) do
+      consumer = test_consumer_class.new
+      consumer.test_messages = [message]
+      consumer.extend(Datadog::Tracing::Contrib::Kafka::Instrumentation::Consumer::ExternallyCheckpointed)
+    end
+
+    it "yields messages and batches without setting checkpoints" do
+      allow(Datadog::DataStreams).to receive(:set_consume_checkpoint)
+
+      yielded = []
+      consumer.each_message { |msg| yielded << msg }
+      consumer.each_batch { |batch| yielded << batch }
+
+      expect(yielded).to eq([message, message])
+      expect(Datadog::DataStreams).not_to have_received(:set_consume_checkpoint)
+    end
+  end
+
   # Regression: the wrappers must not add `**kwargs`. On Ruby 2.5 and Ruby 2.6 an
   # empty `**kwargs` forwarded through `super` becomes a positional hash and raises ArgumentError.
   describe "argument forwarding to wrapped ruby-kafka methods" do
