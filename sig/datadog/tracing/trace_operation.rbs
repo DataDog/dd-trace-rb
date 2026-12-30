@@ -102,6 +102,8 @@ module Datadog
 
       def reconsider_rule_sample?: () -> bool
 
+      def started?: () -> bool
+
       def full?: () -> untyped
       def finished_span_count: () -> untyped
       def finished?: () -> untyped
