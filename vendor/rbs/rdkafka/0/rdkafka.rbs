@@ -1,6 +1,12 @@
 module Rdkafka
   class Consumer
     class Message
+      type headers = string_keyed_headers | symbol_keyed_headers
+
+      type string_keyed_headers = Hash[String, String]
+
+      type symbol_keyed_headers = Hash[Symbol, String]
+
       attr_reader topic: ::String
 
       attr_reader partition: ::Integer
@@ -13,7 +19,7 @@ module Rdkafka
 
       attr_reader timestamp: ::Time?
 
-      attr_reader headers: ::Hash[::String, ::String]
+      attr_reader headers: headers
     end
   end
 end

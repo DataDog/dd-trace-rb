@@ -6,8 +6,7 @@ module Datadog
           module Consumer
             def self.set_consume_checkpoint: (Rdkafka::Consumer::Message message) -> void
 
-            # `headers` is typed defensively: rdkafka < 0.13 returned Symbol keys.
-            def self.header_value: (::Hash[(::String | ::Symbol), ::String]? headers, ::String key) -> ::String?
+            def self.header_value: (Rdkafka::Consumer::Message::headers? headers, ::String key) -> ::String?
 
             def self.prepended: (Module base) -> void
 
