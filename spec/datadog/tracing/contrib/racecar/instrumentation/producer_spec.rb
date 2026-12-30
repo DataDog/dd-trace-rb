@@ -85,6 +85,17 @@ RSpec.describe Datadog::Tracing::Contrib::Racecar::Instrumentation::Producer do
       expect(headers[propagation_key]).to be_a(String)
     end
 
+    context "with frozen caller-provided headers" do
+      it "injects pathway context into a copy of the headers" do
+        consumer = consumer_class.new
+        consumer.produce_test(headers: {"custom" => "value"}.freeze)
+
+        headers = consumer.captured[:headers]
+        expect(headers).to include("custom" => "value")
+        expect(headers[propagation_key]).to be_a(String)
+      end
+    end
+
     context "when Data Streams Monitoring is disabled" do
       let(:data_streams_enabled) { false }
 

@@ -10,23 +10,24 @@ module Datadog
           # Instrumentation that injects Data Streams Monitoring pathway context
           # into the headers of messages produced by Racecar.
           module Producer
-            # Injects the DSM pathway context into a message's headers, returning
-            # the (possibly newly created) headers hash to pass downstream.
+            # Returns the headers to produce a message to `topic` with: when DSM
+            # is enabled, a copy of `headers` carrying the DSM pathway context.
             def self.inject_pathway_context(topic, headers)
-              headers ||= {}
-              return headers unless Datadog::DataStreams.enabled?
+              return headers || {} unless Datadog::DataStreams.enabled?
 
+              # Callers may pass frozen headers, such as those of a consumed rdkafka message.
+              injected_headers = headers ? headers.dup : {}
               begin
                 Datadog::DataStreams.set_produce_checkpoint(
                   type: Ext::TAG_MESSAGING_SYSTEM,
                   destination: topic,
                   auto_instrumentation: true,
-                ) { |key, value| headers[key] = value }
+                ) { |key, value| injected_headers[key] = value }
               rescue => e
                 Datadog.logger.debug { "Error setting DSM produce checkpoint: #{e.class}: #{e.message}" }
               end
 
-              headers
+              injected_headers
             end
 
             # Instrumentation for `Racecar::Consumer#produce`.
