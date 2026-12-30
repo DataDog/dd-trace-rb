@@ -6,14 +6,14 @@ module Datadog
           module Consumer
             def self.set_consume_checkpoint: (Rdkafka::Consumer::Message message) -> void
 
-            def self.header_value: (Rdkafka::Consumer::Message::headers? headers, ::String key) -> ::String?
+            def self.header_value: (Rdkafka::Consumer::Message::headers? headers, String key) -> String?
 
             def self.prepended: (Module base) -> void
 
             module InstanceMethods
               def process: (Rdkafka::Consumer::Message message) -> void
 
-              def process_batch: (::Array[Rdkafka::Consumer::Message] messages) -> void
+              def process_batch: (Array[Rdkafka::Consumer::Message] messages) -> void
             end
           end
         end
