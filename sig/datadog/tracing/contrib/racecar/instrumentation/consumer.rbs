@@ -57,7 +57,7 @@ module Datadog
             end
 
             module MessageProcessorWithOptionalArguments
-              def process: (_ConsumedMessage message, *untyped) -> void
+              def process: (_ConsumedMessage message, *untyped arguments) ?{ (*untyped) -> untyped } -> void
             end
 
             module BatchProcessor
@@ -65,7 +65,7 @@ module Datadog
             end
 
             module BatchProcessorWithOptionalArguments
-              def process_batch: (_ConsumedBatch | Array[_ConsumedMessage] batch, *untyped) -> void
+              def process_batch: (_ConsumedBatch | Array[_ConsumedMessage] batch, *untyped arguments) ?{ (*untyped) -> untyped } -> void
             end
 
             module ConsumerSet

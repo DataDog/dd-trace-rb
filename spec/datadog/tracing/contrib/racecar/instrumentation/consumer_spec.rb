@@ -271,6 +271,35 @@ RSpec.describe Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer do
       end
     end
 
+    context "with an application consumer whose callbacks take optional keywords" do
+      let(:processor_class) do
+        Class.new do
+          attr_reader :metadata
+
+          def process(_message, metadata: nil)
+            @metadata = metadata
+          end
+
+          def process_batch(_messages, metadata: nil)
+            @metadata = metadata
+          end
+        end
+      end
+      let(:message) { build_message(headers: {}) }
+
+      it "passes keywords that the application gives to process through" do
+        runner.processor.process(message, metadata: :message_metadata)
+
+        expect(processor.metadata).to eq(:message_metadata)
+      end
+
+      it "passes keywords that the application gives to process_batch through" do
+        runner.processor.process_batch([message], metadata: :batch_metadata)
+
+        expect(processor.metadata).to eq(:batch_metadata)
+      end
+    end
+
     context "with an application consumer whose process method takes two arguments" do
       let(:processor_class) do
         Class.new do

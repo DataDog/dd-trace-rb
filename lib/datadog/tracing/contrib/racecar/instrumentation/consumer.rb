@@ -198,11 +198,14 @@ module Datadog
             # Instrumentation for a single-message callback that takes optional
             # arguments after the message, which Racecar 1.x and early 2.x accept.
             module MessageProcessorWithOptionalArguments
-              def process(message, *)
+              def process(message, *arguments, &block)
                 Consumer.set_message_checkpoint(message)
 
                 super
               end
+              # Ruby 2.7 and later pass keywords through `arguments` to the callback only
+              # when the method is marked; Ruby 2.5 and 2.6 pass them as a trailing Hash.
+              ruby2_keywords(:process) if respond_to?(:ruby2_keywords, true)
             end
 
             # Instrumentation for an application's Racecar consumer that processes
@@ -216,9 +219,10 @@ module Datadog
             # Instrumentation for a batch callback that takes optional arguments after
             # the batch, which Racecar 1.x and early 2.x accept.
             module BatchProcessorWithOptionalArguments
-              def process_batch(batch, *)
-                Consumer.checkpointing_batch(batch) { super }
+              def process_batch(batch, *arguments, &block)
+                Consumer.checkpointing_batch(batch) { super(batch, *arguments, &block) }
               end
+              ruby2_keywords(:process_batch) if respond_to?(:ruby2_keywords, true)
             end
 
             # Instrumentation for `Racecar::ConsumerSet`, whose `#store_offset` stores
