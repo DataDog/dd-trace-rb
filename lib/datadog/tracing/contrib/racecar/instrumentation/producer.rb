@@ -13,9 +13,9 @@ module Datadog
             # Injects the DSM pathway context into a message's headers, returning
             # the (possibly newly created) headers hash to pass downstream.
             def self.inject_pathway_context(topic, headers)
+              headers ||= {}
               return headers unless Datadog::DataStreams.enabled?
 
-              headers ||= {}
               begin
                 Datadog::DataStreams.set_produce_checkpoint(
                   type: Ext::TAG_MESSAGING_SYSTEM,

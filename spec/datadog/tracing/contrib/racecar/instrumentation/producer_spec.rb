@@ -88,12 +88,13 @@ RSpec.describe Datadog::Tracing::Contrib::Racecar::Instrumentation::Producer do
     context "when Data Streams Monitoring is disabled" do
       let(:data_streams_enabled) { false }
 
-      it "does not inject DSM headers when producing" do
-        consumer = consumer_class.new
-        consumer.produce_test
+      context "without caller-provided headers" do
+        it "produces the message with an empty headers hash" do
+          consumer = consumer_class.new
+          consumer.produce_test
 
-        headers = consumer.captured[:headers]
-        expect(headers).to be_nil.or(satisfy { |h| !h.key?(propagation_key) })
+          expect(consumer.captured[:headers]).to eq({})
+        end
       end
     end
   end
