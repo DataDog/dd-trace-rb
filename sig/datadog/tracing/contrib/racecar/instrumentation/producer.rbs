@@ -6,6 +6,8 @@ module Datadog
           module Producer
             type headers = Hash[String | Symbol, String | Array[String]]
 
+            PROCESSING_SPAN_NAMES: Array[String]
+
             def self.inject_pathway_context: (String topic, headers? headers) -> headers
 
             def self.preserving_span_pathway_tag: [T] () { () -> T } -> T

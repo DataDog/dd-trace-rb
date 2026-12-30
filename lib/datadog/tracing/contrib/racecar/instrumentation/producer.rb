@@ -11,6 +11,9 @@ module Datadog
           # Instrumentation that injects Data Streams Monitoring pathway context
           # into the headers of messages produced by Racecar.
           module Producer
+            PROCESSING_SPAN_NAMES = [Ext::SPAN_MESSAGE, Ext::SPAN_BATCH].freeze
+            private_constant :PROCESSING_SPAN_NAMES
+
             # Returns the headers to produce a message to `topic` with: when DSM
             # is enabled, a copy of `headers` carrying the DSM pathway context.
             def self.inject_pathway_context(topic, headers)
@@ -34,17 +37,20 @@ module Datadog
               injected_headers
             end
 
-            # Runs the block, then restores the pathway tag of the active span. Racecar
-            # has no produce span: a produce runs inside Racecar's processing span, whose
-            # tag links it to the consume checkpoint and which the produce checkpoint
-            # would otherwise overwrite.
+            # Runs the block, then restores the pathway tag of the active span when it is
+            # a Racecar message or batch processing span. Racecar has no produce span: a
+            # consumer produces inside the processing span, whose tag links it to the
+            # consume checkpoint and which the produce checkpoint would overwrite. Other
+            # spans keep the tag of their latest checkpoint.
             def self.preserving_span_pathway_tag
               span = Datadog::Tracing.active_span
-              pathway_tag = span&.get_tag(Datadog::DataStreams::Processor::PATHWAY_HASH_TAG)
+              return yield unless span && PROCESSING_SPAN_NAMES.include?(span.name)
+
+              pathway_tag = span.get_tag(Datadog::DataStreams::Processor::PATHWAY_HASH_TAG)
               begin
                 yield
               ensure
-                span.set_tag(Datadog::DataStreams::Processor::PATHWAY_HASH_TAG, pathway_tag) if span && pathway_tag
+                span.set_tag(Datadog::DataStreams::Processor::PATHWAY_HASH_TAG, pathway_tag) if pathway_tag
               end
             end
 

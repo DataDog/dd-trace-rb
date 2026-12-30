@@ -99,6 +99,19 @@ RSpec.describe Datadog::Tracing::Contrib::Racecar::Instrumentation::Producer do
       end
     end
 
+    context "inside a span other than Racecar's processing spans" do
+      it "tags the span with the latest produce checkpoint's pathway" do
+        Datadog::Tracing.trace("web.request") do |span|
+          described_class.inject_pathway_context("first_topic", nil)
+          first_pathway_tag = span.get_tag("pathway.hash")
+
+          described_class.inject_pathway_context("second_topic", nil)
+
+          expect(span.get_tag("pathway.hash")).not_to eq(first_pathway_tag)
+        end
+      end
+    end
+
     context "with caller-provided headers that cannot be copied" do
       let(:caller_headers) do
         Class.new(Hash) do
