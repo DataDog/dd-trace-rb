@@ -11,6 +11,8 @@ module Datadog
 
             private
 
+            def datadog_tracing_enabled?: () -> bool
+
             def command_args?: () -> untyped
 
             def service_name: () -> untyped

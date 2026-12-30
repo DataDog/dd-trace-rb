@@ -8,6 +8,7 @@ require "datadog/tracing/contrib/ethon/multi_patch"
 require "datadog/tracing/contrib/ethon/shared_examples"
 require "datadog/tracing/contrib/support/spec_helper"
 require "datadog/tracing/contrib/support/http"
+require "datadog/tracing/contrib/describes_enabled_examples"
 
 RSpec.describe "Ethon integration tests" do
   skip_unless_integration_testing_enabled
@@ -110,5 +111,43 @@ RSpec.describe "Ethon integration tests" do
     end
 
     it_behaves_like "instrumented request"
+  end
+
+  context "when deciding whether to trace a request" do
+    include_context "integration context"
+
+    let(:traced_span_name) { "ethon.request" }
+    let(:matching_describes) { /localhost/ }
+    let(:other_describes) { /other\.example/ }
+
+    context "with Easy HTTP request" do
+      subject(:span_names) do
+        easy = Ethon::Easy.new
+        easy.http_request(url, "GET", params: query, timeout_ms: timeout * 1000)
+        easy.perform
+        fetch_spans.map(&:name)
+      end
+
+      it_behaves_like "enabled setting of describes configurations", :ethon
+    end
+
+    context "with Multi request" do
+      subject(:span_names) do
+        multi = Ethon::Multi.new
+        easy = Ethon::Easy.new
+        easy.http_request(url, "GET", params: query, timeout_ms: timeout * 1000)
+        multi.add(easy)
+        multi.perform
+        fetch_spans.map(&:name)
+      end
+
+      it_behaves_like "enabled setting of describes configurations", :ethon
+
+      context "when a matching describes configuration sets enabled: false" do
+        before { Datadog.configure { |c| c.tracing.instrument :ethon, describes: matching_describes, enabled: false } }
+
+        it("does not create the Multi span") { is_expected.to be_empty }
+      end
+    end
   end
 end

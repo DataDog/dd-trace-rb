@@ -23,6 +23,8 @@ module Datadog
 
             def do_get_block(req, proxy, conn, &block)
               host = req.header.request_uri.host
+              return super unless Datadog.configuration.tracing.integration_enabled?(:httpclient, host)
+
               request_options = datadog_configuration(host)
               client_config = Datadog.configuration_for(self)
 

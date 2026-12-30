@@ -14,6 +14,8 @@ module Datadog
 
             def self.span_name: () -> untyped
 
+            def self.trace?: (String _event, Hash[Symbol, untyped] payload) -> bool
+
             def self.process: (untyped span, untyped event, untyped _id, untyped payload) -> untyped
           end
         end

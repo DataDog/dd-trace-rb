@@ -5,6 +5,8 @@ module Datadog
         class Middleware < ::Excon::Middleware::Base
           include Contrib::HttpAnnotationHelper
 
+          @middleware_options: Hash[untyped, untyped]
+
           def initialize: (untyped stack, ?Hash[untyped, untyped] options) -> void
 
           def request_call: (untyped datum) -> untyped
@@ -16,6 +18,10 @@ module Datadog
           def self.around_default_stack: () -> untyped
 
           private
+
+          attr_reader middleware_options: Hash[untyped, untyped]
+
+          def tracing_enabled?: (String? host) -> bool
 
           def analytics_enabled?: () -> untyped
 

@@ -40,14 +40,14 @@ module Datadog
 
             def perform
               load_datadog_configuration_for(url)
-              return super unless Tracing.enabled?
+              return super unless Tracing.enabled? && datadog_tracing_enabled?
 
               datadog_before_request
               super
             end
 
             def complete
-              return super unless Tracing.enabled?
+              return super unless datadog_span_started?
 
               begin
                 response_options = mirror.options
@@ -126,6 +126,11 @@ module Datadog
 
             def datadog_span_started?
               instance_variable_defined?(:@datadog_span) && !@datadog_span.nil?
+            end
+
+            # Returns whether the request to the current URL is traced.
+            def datadog_tracing_enabled?
+              Datadog.configuration.tracing.integration_enabled?(:ethon, url)
             end
 
             private

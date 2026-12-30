@@ -28,6 +28,17 @@ RSpec.describe "ActiveRecord instantiation instrumentation" do
     Datadog.registry[:active_record].reset_configuration!
   end
 
+  context "when the active_record integration is disabled after patching and a model is instantiated" do
+    before do
+      Datadog.configure { |c| c.tracing.instrument :active_record, enabled: false }
+      article
+    end
+
+    it "does not trace the instantiation" do
+      expect(spans.map(&:name)).not_to include("active_record.instantiation")
+    end
+  end
+
   context "when a model is instantiated" do
     before { article }
 

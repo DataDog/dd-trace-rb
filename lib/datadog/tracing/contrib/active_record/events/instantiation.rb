@@ -30,6 +30,12 @@ module Datadog
               Ext::SPAN_INSTANTIATION
             end
 
+            # Returns whether instantiation is traced. The event carries no connection,
+            # so the default configuration decides.
+            def self.trace?(_event, _payload)
+              Datadog.configuration.tracing.integration_enabled?(:active_record, :default)
+            end
+
             def self.on_start(span, event, _id, payload)
               span.resource = payload.fetch(:class_name)
               span.type = Ext::SPAN_TYPE_INSTANTIATION

@@ -21,7 +21,7 @@ module Datadog
               handles = super
               return handles unless handles && Tracing.enabled?
 
-              if datadog_multi_performing?
+              if datadog_multi_performing? && easy.datadog_tracing_enabled?
                 # Start Easy span in case Multi is already performing
                 easy.datadog_before_request(continue_from: datadog_multi_trace_digest)
               end
@@ -31,7 +31,9 @@ module Datadog
             def perform
               if Tracing.enabled?
                 easy_handles.each do |easy|
-                  easy.datadog_before_request(continue_from: datadog_multi_trace_digest) unless easy.datadog_span_started?
+                  next if easy.datadog_span_started? || !easy.datadog_tracing_enabled?
+
+                  easy.datadog_before_request(continue_from: datadog_multi_trace_digest)
                 end
               end
               super

@@ -5,6 +5,7 @@ require "datadog/tracing/contrib/environment_service_name_examples"
 require "datadog/tracing/contrib/span_attribute_schema_examples"
 require "datadog/tracing/contrib/peer_service_configuration_examples"
 require "datadog/tracing/contrib/svc_src_examples"
+require "datadog/tracing/contrib/describes_enabled_examples"
 
 require "datadog"
 require "mongo"
@@ -161,6 +162,19 @@ RSpec.describe "Mongo::Client instrumentation" do
         client[collection].insert_one(name: "FKA Twigs")
         expect(spans).to be_empty
       end
+    end
+
+    context "when deciding whether to trace an operation" do
+      subject(:span_names) do
+        client[collection].insert_one(name: "FKA Twigs")
+        spans.map(&:name)
+      end
+
+      let(:traced_span_name) { "mongo.cmd" }
+      let(:matching_describes) { /#{Regexp.escape(host)}/ }
+      let(:other_describes) { /other\.example/ }
+
+      it_behaves_like "enabled setting of describes configurations", :mongo
     end
   end
 

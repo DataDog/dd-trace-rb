@@ -18,6 +18,7 @@ module Datadog
           # rubocop:disable Metrics/AbcSize
           def started(event)
             return unless Tracing.enabled?
+            return unless Datadog.configuration.tracing.integration_enabled?(:mongo, event.address.seed)
 
             service = Datadog.configuration_for(event.address, :service_name) \
                       || Datadog.configuration.tracing[:mongo, event.address.seed][:service_name]

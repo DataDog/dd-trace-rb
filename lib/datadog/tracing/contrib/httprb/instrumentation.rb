@@ -23,6 +23,8 @@ module Datadog
 
             def perform(req, options)
               host = req.uri.host if req.respond_to?(:uri) && req.uri
+              return super unless Datadog.configuration.tracing.integration_enabled?(:httprb, host)
+
               request_options = datadog_configuration(host)
               client_config = Datadog.configuration_for(self)
 

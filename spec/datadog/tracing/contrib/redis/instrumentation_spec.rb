@@ -2,6 +2,7 @@ require "datadog/tracing/contrib/support/spec_helper"
 
 require "redis"
 require "datadog"
+require "datadog/tracing/contrib/describes_enabled_examples"
 
 RSpec.describe "Redis instrumentation test" do
   skip_unless_integration_testing_enabled
@@ -49,6 +50,23 @@ RSpec.describe "Redis instrumentation test" do
       @port = opts.fetch(:port)
       @db = opts.fetch(:db)
     end
+  end
+
+  describe "when deciding whether to trace a command" do
+    subject(:span_names) do
+      client.set("abc", 123)
+      spans.map(&:name)
+    end
+
+    let(:redis_url) { "redis://#{test_host}:#{test_port}/#{test_database}" }
+    let(:client) { Redis.new(url: redis_url) }
+    let(:traced_span_name) { "redis.command" }
+    let(:matching_describes) { {url: redis_url} }
+    let(:other_describes) { {url: "redis://#{test_host}:#{test_port}/0"} }
+
+    before { Datadog.configure { |c| c.tracing.instrument :redis } }
+
+    it_behaves_like "enabled setting of describes configurations", :redis
   end
 
   describe "when multiplexed configuration is provided via url" do

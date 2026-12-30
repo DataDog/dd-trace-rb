@@ -1,6 +1,7 @@
 require "datadog/tracing/contrib/support/spec_helper"
 require "datadog"
 require "datadog/tracing/contrib/integration_examples"
+require "datadog/tracing/contrib/describes_enabled_examples"
 
 require "spec/datadog/tracing/contrib/rails/support/deprecation"
 
@@ -96,6 +97,19 @@ RSpec.describe "ActiveRecord multi-database implementation" do
   end
 
   after { Datadog.registry[:active_record].reset_configuration! }
+
+  context "when deciding whether to trace a query" do
+    subject(:span_names) do
+      widget_class.count
+      spans.map(&:name)
+    end
+
+    let(:traced_span_name) { "sqlite.query" }
+    let(:matching_describes) { "sqlite3::memory:" }
+    let(:other_describes) { mysql_connection_string }
+
+    it_behaves_like "enabled setting of describes configurations", :active_record
+  end
 
   context "when databases are configured with" do
     let(:gadget_db_service_name) { "gadget-db" }

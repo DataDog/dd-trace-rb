@@ -20,14 +20,23 @@ module Datadog
           # InstanceMethods - implementing instrumentation
           module InstanceMethods
             def call(*args, &block)
+              return super unless datadog_tracing_enabled?
+
               TraceMiddleware.call(self, args[0], service_name, command_args?) { super }
             end
 
             def call_pipeline(*args, &block)
+              return super unless datadog_tracing_enabled?
+
               TraceMiddleware.call_pipelined(self, args[0].commands, service_name, command_args?) { super }
             end
 
             private
+
+            # Returns whether commands on this client's connection are traced.
+            def datadog_tracing_enabled?
+              Datadog.configuration.tracing.integration_enabled?(:redis, options)
+            end
 
             def command_args?
               pinned = Datadog.configuration_for(self, :command_args)
