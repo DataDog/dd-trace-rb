@@ -239,6 +239,15 @@ RSpec.describe Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer do
 
         expect(processor.processed).to eq([message])
       end
+
+      it "leaves it uninstrumented without an instrumentation error" do
+        debug_messages = []
+        allow(Datadog.logger).to receive(:debug) { |*args, &block| debug_messages << (block ? block.call : args.first) }
+
+        consume
+
+        expect(debug_messages.grep(/Error instrumenting Racecar consumer/)).to be_empty
+      end
     end
 
     context "with an application consumer whose process method takes optional arguments (Racecar 1.x)" do

@@ -85,6 +85,10 @@ module Datadog
             # The extension keeps whether a method's arity is one, which Racecar 2.x
             # checks.
             def self.instrument_processor(racecar_consumer)
+              # The application supplies the consumer instance, which may be frozen;
+              # Racecar's runner reads it several times per message.
+              return if racecar_consumer.frozen?
+
               instrument_processing_method(racecar_consumer, :process, MessageProcessor, MessageProcessorWithOptionalArguments)
               instrument_processing_method(
                 racecar_consumer,
@@ -93,7 +97,6 @@ module Datadog
                 BatchProcessorWithOptionalArguments,
               )
             rescue => e
-              # The application supplies the consumer instance, which may be frozen.
               Datadog.logger.debug { "Error instrumenting Racecar consumer for DSM: #{e.class}: #{e.message}" }
             end
 
