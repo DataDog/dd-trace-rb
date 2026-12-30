@@ -35,8 +35,8 @@ RSpec.describe Datadog::Tracing::Contrib::Aws::RDSEndpoint do
     subject(:parse) { described_class.parse(hostname) }
 
     # One endpoint per AWS partition, each under the DNS suffix that partition actually
-    # serves. The suffixes and the Region shapes come from the `aws-partitions` data:
-    # `rds.` plus the partition's `dnsSuffix`, with a Region matching its `regionRegex`.
+    # serves. The suffixes come from the `aws-partitions` data: `rds.` plus the
+    # partition's `dnsSuffix`.
     context "with an endpoint in each AWS partition" do
       {
         # aws
@@ -188,8 +188,6 @@ RSpec.describe Datadog::Tracing::Contrib::Aws::RDSEndpoint do
           # the shard group name follows the same naming rules
           "1orders.shardgrp-cdbfa1b2c3d4.us-east-1.rds.amazonaws.com",
           "orders--sg.shardgrp-cdbfa1b2c3d4.us-east-1.rds.amazonaws.com",
-          # the Region still has to belong to the partition of its DNS suffix
-          "orders-sg.shardgrp-cdbfa1b2c3d4.us-iso-east-1.rds.amazonaws.com",
         ].each do |host|
           context "with #{host}" do
             let(:hostname) { host }
@@ -225,34 +223,27 @@ RSpec.describe Datadog::Tracing::Contrib::Aws::RDSEndpoint do
       end
     end
 
-    # A partition's DNS suffix serves only that partition's Regions. A hostname where the
-    # two disagree does not exist, so it is not an RDS endpoint and must not be tagged as
-    # one -- in particular, an ISO-style Region is never served under `amazonaws.com`.
-    context "with a Region that does not belong to the partition of its DNS suffix" do
+    # The Region is matched by its shape, so a Region AWS adds later, with a prefix or in a
+    # partition that does not exist yet, is still read without a code change.
+    context "with a Region prefix that does not exist yet" do
+      {
+        "orders-db.cdbfa1b2c3d4.xx-east-1.rds.amazonaws.com" => "xx-east-1",
+        "orders-db.cdbfa1b2c3d4.xx-central-2.rds.amazonaws.com" => "xx-central-2",
+        "eusc-db.cdbfa1b2c3d4.eusc-fr-east-1.rds.amazonaws.eu" => "eusc-fr-east-1",
+        "orders.cluster-cdbfa1b2c3d4.xx-west-1.rds.amazonaws.com" => "xx-west-1",
+      }.each do |host, region|
+        context "with #{host}" do
+          let(:hostname) { host }
+
+          it { is_expected.to include(region: region) }
+        end
+      end
+    end
+
+    context "with the Region after `rds` outside the China partition" do
       [
-        "iso-db.cdbfa1b2c3d4.us-iso-east-1.rds.amazonaws.com",
-        "isob-db.cdbfa1b2c3d4.us-isob-east-1.rds.amazonaws.com",
-        "isoe-db.cdbfa1b2c3d4.eu-isoe-west-1.rds.amazonaws.com",
-        "isof-db.cdbfa1b2c3d4.us-isof-south-1.rds.amazonaws.com",
-        "eusc-db.cdbfa1b2c3d4.eusc-de-east-1.rds.amazonaws.com",
-        "cn-db.cdbfa1b2c3d4.cn-north-1.rds.amazonaws.com",
-        "orders-db.cdbfa1b2c3d4.us-east-1.rds.amazonaws.com.cn",
-        "gov-db.cdbfa1b2c3d4.us-gov-west-1.rds.amazonaws.com.cn",
-        "orders-db.cdbfa1b2c3d4.us-east-1.rds.c2s.ic.gov",
-        "iso-db.cdbfa1b2c3d4.us-iso-east-1.rds.sc2s.sgov.gov",
-        "isob-db.cdbfa1b2c3d4.us-isob-east-1.rds.c2s.ic.gov",
-        "isoe-db.cdbfa1b2c3d4.us-iso-east-1.rds.cloud.adc-e.uk",
-        "isof-db.cdbfa1b2c3d4.us-isob-east-1.rds.csp.hci.ic.gov",
-        "orders-db.cdbfa1b2c3d4.us-east-1.rds.amazonaws.eu",
-        # aws-eusc only serves `eusc-de-*`
-        "eusc-db.cdbfa1b2c3d4.eusc-fr-east-1.rds.amazonaws.eu",
-        # the commercial partition has no such Region prefix
-        "orders-db.cdbfa1b2c3d4.xx-east-1.rds.amazonaws.com",
-        "orders-db.cdbfa1b2c3d4.cn-north-1.rds.amazonaws.eu",
-        # only the China partition puts the Region after `rds`
         "orders-db.cdbfa1b2c3d4.rds.us-east-1.amazonaws.com",
         "cn-db.cdbfa1b2c3d4.rds.cn-north-1.amazonaws.com",
-        "orders-db.cdbfa1b2c3d4.rds.us-east-1.amazonaws.com.cn",
         "iso-db.cdbfa1b2c3d4.rds.us-iso-east-1.c2s.ic.gov",
       ].each do |host|
         context "with #{host}" do
