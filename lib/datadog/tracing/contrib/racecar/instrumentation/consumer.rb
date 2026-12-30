@@ -37,12 +37,17 @@ module Datadog
             # Symbol (<= 0.12). Fall back to a stringified-key match rather than
             # interning the lookup key, since symbols from dynamic input were not
             # garbage collected on older Rubies.
+            # rdkafka >= 0.22 returns the values of a repeated header as an Array
+            # (KIP-82); the last value is used, as with Kafka's Headers#lastHeader.
             def self.header_value(headers, key)
               return unless headers
-              return headers[key] if headers.key?(key)
 
-              pair = headers.find { |header_key, _| header_key.to_s == key }
-              pair&.last
+              value = if headers.key?(key)
+                headers[key]
+              else
+                headers.find { |header_key, _| header_key.to_s == key }&.last
+              end
+              value.is_a?(Array) ? value.last : value
             end
 
             def self.prepended(base)

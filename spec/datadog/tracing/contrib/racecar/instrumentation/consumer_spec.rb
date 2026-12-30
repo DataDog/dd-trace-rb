@@ -78,6 +78,15 @@ RSpec.describe Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer do
 
     subject(:consume) { runner.process(message) }
 
+    def extract_pathway_context
+      extracted = nil
+      allow(Datadog::DataStreams).to receive(:set_consume_checkpoint) do |**_kwargs, &block|
+        extracted = block.call(propagation_key)
+      end
+      consume
+      extracted
+    end
+
     context "with a pathway context in the message headers" do
       let(:message) do
         build_message(headers: {propagation_key => "upstream-context"})
@@ -91,14 +100,7 @@ RSpec.describe Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer do
       end
 
       it "extracts the upstream pathway context from the message headers" do
-        extracted = nil
-        allow(Datadog::DataStreams).to receive(:set_consume_checkpoint) do |**_kwargs, &block|
-          extracted = block.call(propagation_key)
-        end
-
-        consume
-
-        expect(extracted).to eq("upstream-context")
+        expect(extract_pathway_context).to eq("upstream-context")
       end
 
       it "tracks the consumed offset for consumer lag" do
@@ -120,14 +122,17 @@ RSpec.describe Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer do
       end
 
       it "extracts the upstream pathway context regardless of key type" do
-        extracted = nil
-        allow(Datadog::DataStreams).to receive(:set_consume_checkpoint) do |**_kwargs, &block|
-          extracted = block.call(propagation_key)
-        end
+        expect(extract_pathway_context).to eq("upstream-context")
+      end
+    end
 
-        consume
+    context "with a repeated pathway context header (rdkafka >= 0.22)" do
+      let(:message) do
+        build_message(headers: {propagation_key => ["first-context", "last-context"]})
+      end
 
-        expect(extracted).to eq("upstream-context")
+      it "extracts the last value of the repeated header" do
+        expect(extract_pathway_context).to eq("last-context")
       end
     end
 

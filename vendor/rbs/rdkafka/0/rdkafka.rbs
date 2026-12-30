@@ -3,7 +3,7 @@ module Rdkafka
     class Message
       type headers = string_keyed_headers | symbol_keyed_headers
 
-      type string_keyed_headers = Hash[String, String]
+      type string_keyed_headers = Hash[String, String | Array[String]]
 
       type symbol_keyed_headers = Hash[Symbol, String]
 
