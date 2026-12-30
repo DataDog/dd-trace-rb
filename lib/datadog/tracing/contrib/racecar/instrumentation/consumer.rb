@@ -122,7 +122,7 @@ module Datadog
             end
 
             # Sets the consume checkpoint of every message in a batch, then runs the
-            # block with the pathway context of each message's checkpoint recorded for
+            # block with the pathway context of each message's checkpoint captured for
             # `set_message_checkpoint`. Racecar 2.x passes an Array of messages; earlier
             # versions pass a ruby-kafka batch.
             def self.checkpointing_batch(batch)
@@ -133,7 +133,7 @@ module Datadog
               pathway_contexts = {}.compare_by_identity
               messages.each do |message|
                 set_consume_checkpoint(message)
-                pathway_contexts[message] = Datadog::DataStreams.pathway_context
+                pathway_contexts[message] = Datadog::DataStreams.capture_pathway_context
               end
 
               previous_pathway_contexts = Thread.current[BATCH_PATHWAY_CONTEXTS_KEY]
@@ -148,14 +148,13 @@ module Datadog
             # Sets the consume checkpoint of a message processed on its own. For a
             # message of the batch being processed, as when a batch callback calls the
             # single-message callback, it restores the pathway context of that
-            # message's batch checkpoint instead, so the message is counted once.
+            # message's batch checkpoint instead, so the message is counted once,
+            # unless the DSM processor that recorded the checkpoint was replaced.
             def self.set_message_checkpoint(message)
-              batch_pathway_context = Thread.current[BATCH_PATHWAY_CONTEXTS_KEY]&.[](message)
-              if batch_pathway_context
-                Datadog::DataStreams.pathway_context = batch_pathway_context
-              else
-                set_consume_checkpoint(message)
-              end
+              captured_pathway_context = Thread.current[BATCH_PATHWAY_CONTEXTS_KEY]&.[](message)
+              return if captured_pathway_context && Datadog::DataStreams.restore_pathway_context(captured_pathway_context)
+
+              set_consume_checkpoint(message)
             end
 
             def self.prepended(base)

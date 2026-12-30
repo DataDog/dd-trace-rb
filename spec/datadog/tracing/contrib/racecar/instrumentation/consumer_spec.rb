@@ -417,6 +417,25 @@ RSpec.describe Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer do
         expect(Datadog::DataStreams).to have_received(:set_consume_checkpoint).twice
       end
 
+      context "when the DSM processor is replaced before the batch callback calls process" do
+        let(:processor_class) do
+          Class.new(super()) do
+            def process_batch(messages)
+              Datadog.configure { |c| c.data_streams.enabled = true }
+              super
+            end
+          end
+        end
+
+        it "sets a consume checkpoint for each message processed after the replacement" do
+          allow(Datadog::DataStreams).to receive(:set_consume_checkpoint).and_call_original
+
+          consume_batch
+
+          expect(Datadog::DataStreams).to have_received(:set_consume_checkpoint).exactly(4).times
+        end
+      end
+
       it "processes each message with the pathway context of its own checkpoint" do
         consume_batch
 

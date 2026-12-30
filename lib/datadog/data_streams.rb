@@ -91,21 +91,44 @@ module Datadog
         processor&.pathway_context = context
       end
 
+      # Captures the calling fiber's pathway context together with the processor
+      # that owns it, for {.restore_pathway_context}.
+      #
+      # @return [Array(Processor, PathwayContext), nil] nil when DSM is disabled
+      # @!visibility private
+      def capture_pathway_context
+        current_processor = processor
+        [current_processor, current_processor.pathway_context] if current_processor
+      end
+
+      # Restores a pathway context captured by {.capture_pathway_context}. Remote
+      # Config may replace the processor after the capture; a context captured from
+      # a replaced processor belongs to it and is not restored.
+      #
+      # @param captured [Array(Processor, PathwayContext)]
+      # @return [Boolean] whether the context was restored
+      # @!visibility private
+      def restore_pathway_context(captured)
+        captured_processor, context = captured
+        return false unless processor.equal?(captured_processor)
+
+        captured_processor.pathway_context = context
+        true
+      end
+
       # Runs the block, then restores the calling fiber's pathway context to the one
-      # active before the block. Remote Config may replace the processor while the
-      # block runs; the saved context belongs to the old processor and is dropped.
+      # active before the block, unless the processor was replaced meanwhile.
       #
       # @return [Object] the block's result
       # @!visibility private
       def preserving_pathway_context
-        saved_processor = processor
-        return yield unless saved_processor
+        captured = capture_pathway_context
+        return yield unless captured
 
-        context = saved_processor.pathway_context
         begin
           yield
         ensure
-          saved_processor.pathway_context = context if processor.equal?(saved_processor)
+          restore_pathway_context(captured)
         end
       end
 

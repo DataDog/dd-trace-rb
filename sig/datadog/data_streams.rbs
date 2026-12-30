@@ -14,6 +14,10 @@ module Datadog
 
     def self.pathway_context=: (PathwayContext? context) -> PathwayContext?
 
+    def self.capture_pathway_context: () -> [Processor, PathwayContext?]?
+
+    def self.restore_pathway_context: ([Processor, PathwayContext?] captured) -> bool
+
     def self.preserving_pathway_context: [T] () { () -> T } -> T
 
     def self.enabled?: () -> bool
