@@ -8,7 +8,7 @@ module Datadog
       module Racecar
         module Instrumentation
           # Instrumentation that sets Data Streams Monitoring consume checkpoints
-          # for messages consumed by Racecar.
+          # and consumer lag offsets for messages consumed by Racecar.
           #
           # This wraps `Racecar::Runner#process` and `#process_batch`, where the
           # individual rdkafka messages (with their headers) are available. A
@@ -17,7 +17,7 @@ module Datadog
           # sources is represented as distinct edges.
           module Consumer
             # Extracts the DSM pathway context from a single message and records
-            # a consume checkpoint plus the consumed offset for lag tracking.
+            # a consume checkpoint.
             def self.set_consume_checkpoint(message)
               return unless Datadog::DataStreams.enabled?
 
@@ -27,10 +27,17 @@ module Datadog
                 source: message.topic,
                 auto_instrumentation: true,
               ) { |key| header_value(headers, key) }
+            rescue => e
+              Datadog.logger.debug { "Error setting DSM consume checkpoint: #{e.class}: #{e.message}" }
+            end
+
+            # Records the offset Racecar stored for a message, for consumer lag.
+            def self.track_stored_offset(message)
+              return unless Datadog::DataStreams.enabled?
 
               Datadog::DataStreams.track_kafka_consume(message.topic, message.partition, message.offset)
             rescue => e
-              Datadog.logger.debug { "Error setting DSM consume checkpoint: #{e.class}: #{e.message}" }
+              Datadog.logger.debug { "Error tracking DSM consume offset: #{e.class}: #{e.message}" }
             end
 
             # Runs the block, then restores the calling fiber's DSM pathway context,
@@ -87,6 +94,16 @@ module Datadog
 
                   super
                 end
+              end
+            end
+
+            # Instrumentation for `Racecar::ConsumerSet#store_offset`, which Racecar
+            # calls once a message or batch is processed and its output delivered.
+            module OffsetStore
+              def store_offset(message)
+                result = super
+                Consumer.track_stored_offset(message)
+                result
               end
             end
           end

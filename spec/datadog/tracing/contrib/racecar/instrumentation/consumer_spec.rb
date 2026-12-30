@@ -115,12 +115,6 @@ RSpec.describe Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer do
         expect(extract_pathway_context).to eq("upstream-context")
       end
 
-      it "tracks the consumed offset for consumer lag" do
-        expect(Datadog::DataStreams).to receive(:track_kafka_consume).with("test_topic", 0, 100)
-
-        consume
-      end
-
       it "still processes the message" do
         consume
 
@@ -269,13 +263,6 @@ RSpec.describe Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer do
       expect(extracted).to eq(["ctx-a", "ctx-b"])
     end
 
-    it "tracks the consumed offset for every message" do
-      expect(Datadog::DataStreams).to receive(:track_kafka_consume).with("source_a", 0, 100)
-      expect(Datadog::DataStreams).to receive(:track_kafka_consume).with("source_b", 1, 200)
-
-      consume_batch
-    end
-
     context "with a pathway context active before processing" do
       before { Datadog::DataStreams.pathway_context = context_before_processing }
 
@@ -290,6 +277,64 @@ RSpec.describe Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer do
       consume_batch
 
       expect(runner.processed).to eq(messages)
+    end
+  end
+
+  describe "storing a processed message's offset" do
+    before do
+      skip_if_libdatadog_not_supported
+    end
+
+    let(:consumer_set_class) do
+      Class.new do
+        def store_offset(_message)
+          :stored
+        end
+
+        prepend Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer::OffsetStore
+      end
+    end
+
+    let(:message) { build_message(topic: "test_topic", partition: 2, offset: 300) }
+
+    subject(:store_offset) { consumer_set_class.new.store_offset(message) }
+
+    it "tracks the stored offset for consumer lag" do
+      expect(Datadog::DataStreams).to receive(:track_kafka_consume).with("test_topic", 2, 300)
+
+      store_offset
+    end
+
+    it "returns the result of storing the offset" do
+      expect(store_offset).to eq(:stored)
+    end
+
+    context "when storing the offset raises" do
+      let(:consumer_set_class) do
+        Class.new do
+          def store_offset(_message)
+            raise "store failed"
+          end
+
+          prepend Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer::OffsetStore
+        end
+      end
+
+      it "does not track the offset" do
+        expect(Datadog::DataStreams).not_to receive(:track_kafka_consume)
+
+        expect { store_offset }.to raise_error("store failed")
+      end
+    end
+
+    context "when Data Streams Monitoring is disabled" do
+      let(:data_streams_enabled) { false }
+
+      it "does not track the offset" do
+        expect(Datadog::DataStreams).not_to receive(:track_kafka_consume)
+
+        store_offset
+      end
     end
   end
 end

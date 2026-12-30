@@ -6,6 +6,8 @@ module Datadog
           module Consumer
             def self.set_consume_checkpoint: (Rdkafka::Consumer::Message message) -> void
 
+            def self.track_stored_offset: (Rdkafka::Consumer::Message message) -> void
+
             def self.preserving_pathway_context: [T] () { () -> T } -> T
 
             def self.header_value: (Rdkafka::Consumer::Message::headers? headers, String key) -> String?
@@ -16,6 +18,10 @@ module Datadog
               def process: (Rdkafka::Consumer::Message message) -> void
 
               def process_batch: (Array[Rdkafka::Consumer::Message] messages) -> void
+            end
+
+            module OffsetStore
+              def store_offset: (Rdkafka::Consumer::Message message) -> void
             end
           end
         end

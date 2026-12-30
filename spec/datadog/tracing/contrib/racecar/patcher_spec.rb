@@ -289,6 +289,11 @@ RSpec.describe "Racecar patcher" do
         expect(::Racecar::Runner.ancestors)
           .to include(Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer::InstanceMethods)
       end
+
+      it "instruments the consumer set's offset storage" do
+        expect(::Racecar::ConsumerSet.ancestors)
+          .to include(Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer::OffsetStore)
+      end
     end
 
     context "on a ruby-kafka-based Racecar (no Runner#process)" do
