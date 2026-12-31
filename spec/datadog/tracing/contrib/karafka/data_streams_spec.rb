@@ -71,7 +71,7 @@ RSpec.describe "Karafka Data Streams Integration" do
 
       # Create Karafka message with the pathway context in headers
       messages = build_karafka_messages([
-        {topic: "orders", partition: 0, offset: 100, headers: {"dd-pathway-ctx-base64" => producer_ctx_b64}}
+        {topic: "orders", partition: 0, offset: 100, headers: {"dd-pathway-ctx-base64" => producer_ctx_b64}},
       ], "orders")
 
       # When we call .each, auto-instrumentation automatically:
@@ -83,7 +83,7 @@ RSpec.describe "Karafka Data Streams Integration" do
         expect(message.headers["dd-pathway-ctx-base64"]).to eq(producer_ctx_b64)
 
         # Verify auto-instrumentation has processed it
-        current_ctx = processor.instance_variable_get(:@pathway_context)
+        current_ctx = processor.pathway_context
         expect(current_ctx).to be_a(Datadog::DataStreams::PathwayContext)
         expect(current_ctx.hash).not_to eq(producer_ctx.hash) # Consume checkpoint has different hash
         expect(current_ctx.pathway_start).to be_within(0.001).of(producer_ctx.pathway_start) # Same pathway (within 1ms due to serialization precision loss)
@@ -94,13 +94,13 @@ RSpec.describe "Karafka Data Streams Integration" do
       processor = Datadog::DataStreams.send(:processor)
 
       messages = build_karafka_messages([
-        {topic: "orders", partition: 0, offset: 100, headers: {}}
+        {topic: "orders", partition: 0, offset: 100, headers: {}},
       ], "orders")
 
       # Auto-instrumentation should still create a consume checkpoint even without headers
       messages.each { |_message| }
 
-      new_ctx = processor.instance_variable_get(:@pathway_context)
+      new_ctx = processor.pathway_context
       expect(new_ctx).to be_a(Datadog::DataStreams::PathwayContext)
       expect(new_ctx.hash).to be > 0
     end
@@ -111,7 +111,7 @@ RSpec.describe "Karafka Data Streams Integration" do
       messages = build_karafka_messages([
         {topic: "orders", partition: 0, offset: 100},
         {topic: "orders", partition: 0, offset: 101},
-        {topic: "orders", partition: 0, offset: 102}
+        {topic: "orders", partition: 0, offset: 102},
       ], "orders")
 
       message_count = 0
@@ -141,12 +141,12 @@ RSpec.describe "Karafka Data Streams Integration" do
 
       # Service B: Consumes from Service A (auto-instrumentation processes it)
       messages_from_a = build_karafka_messages([
-        {topic: "orders-topic", partition: 0, offset: 100, headers: {"dd-pathway-ctx-base64" => ctx_a_b64}}
+        {topic: "orders-topic", partition: 0, offset: 100, headers: {"dd-pathway-ctx-base64" => ctx_a_b64}},
       ], "orders-topic")
 
       messages_from_a.each { |_msg| } # Auto-instrumentation runs here
 
-      ctx_b_consume = processor.instance_variable_get(:@pathway_context)
+      ctx_b_consume = processor.pathway_context
       expect(ctx_b_consume.hash).not_to eq(ctx_a.hash) # Consume creates new checkpoint
       expect(ctx_b_consume.pathway_start).to be_within(0.001).of(ctx_a.pathway_start) # Same pathway (within 1ms due to serialization precision loss)
 
@@ -159,12 +159,12 @@ RSpec.describe "Karafka Data Streams Integration" do
 
       # Service C: Consumes from Service B (auto-instrumentation processes it)
       messages_from_b = build_karafka_messages([
-        {topic: "processed-orders", partition: 0, offset: 200, headers: {"dd-pathway-ctx-base64" => ctx_b_produce_b64}}
+        {topic: "processed-orders", partition: 0, offset: 200, headers: {"dd-pathway-ctx-base64" => ctx_b_produce_b64}},
       ], "processed-orders")
 
       messages_from_b.each { |_msg| } # Auto-instrumentation runs here
 
-      ctx_c = processor.instance_variable_get(:@pathway_context)
+      ctx_c = processor.pathway_context
       expect(ctx_c).to be_a(Datadog::DataStreams::PathwayContext)
       expect(ctx_c.hash).to be > 0
       expect(ctx_c.pathway_start).to be_within(0.001).of(ctx_a.pathway_start) # Still same original pathway (within 1ms due to serialization precision loss)
@@ -185,7 +185,7 @@ RSpec.describe "Karafka Data Streams Integration" do
 
     it "skips DSM processing" do
       messages = build_karafka_messages([
-        {topic: "orders", partition: 0, offset: 100, headers: {"dd-pathway-ctx-base64" => "some-context"}}
+        {topic: "orders", partition: 0, offset: 100, headers: {"dd-pathway-ctx-base64" => "some-context"}},
       ], "orders")
 
       # Should not raise error even though DSM is disabled

@@ -13,6 +13,7 @@ end
 require "racecar/cli"
 require "active_support"
 require "datadog"
+require "datadog/tracing/contrib/racecar/instrumentation/consumer"
 RSpec.describe "Racecar patcher" do
   let(:configuration_options) { {} }
 
@@ -108,7 +109,7 @@ RSpec.describe "Racecar patcher" do
         consumer_class: consumer,
         topic: topic,
         partition: partition,
-        offset: offset
+        offset: offset,
       }
     end
 
@@ -136,6 +137,16 @@ RSpec.describe "Racecar patcher" do
           expect(span.get_tag("span.kind")).to eq("consumer")
           expect(span.get_tag("messaging.system")).to eq("kafka")
         end
+      end
+    end
+
+    context "with brokers configured" do
+      before { allow(Racecar.config).to receive(:brokers).and_return(["kafka-1:9092", "kafka-2:9092"]) }
+
+      it "sets the bootstrap servers tag from the brokers config" do
+        ActiveSupport::Notifications.instrument("process_message.racecar", payload)
+
+        expect(span.get_tag("messaging.kafka.bootstrap.servers")).to eq("kafka-1:9092,kafka-2:9092")
       end
     end
 
@@ -193,7 +204,7 @@ RSpec.describe "Racecar patcher" do
         topic: topic,
         partition: partition,
         message_count: message_count,
-        first_offset: offset
+        first_offset: offset,
       }
     end
 
@@ -264,6 +275,137 @@ RSpec.describe "Racecar patcher" do
 
     it_behaves_like "measured span for integration", true do
       before { ActiveSupport::Notifications.instrument("process_batch.racecar", payload) }
+    end
+  end
+
+  describe ".patch_consumer" do
+    subject(:patch_consumer) { Datadog::Tracing::Contrib::Racecar::Patcher.patch_consumer }
+
+    context "on a rdkafka-based Racecar (Runner#process available)" do
+      # The integration is patched in the outer `before` hook, so the runner is
+      # already instrumented by the time this runs.
+      it "instruments the runner with the Racecar consumer instrumentation" do
+        expect(::Racecar::Runner.ancestors)
+          .to include(Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer::InstanceMethods)
+      end
+
+      it "instruments the runner's application consumer" do
+        expect(::Racecar::Runner.ancestors)
+          .to include(Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer::RunnerProcessor)
+      end
+
+      it "instruments the consumer set" do
+        expect(::Racecar::ConsumerSet.ancestors)
+          .to include(Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer::ConsumerSet)
+      end
+    end
+
+    context "on a ruby-kafka-based Racecar (Runner#consumer exposes the Kafka::Consumer)" do
+      before do
+        allow(::Racecar::Runner).to receive(:private_method_defined?).with(:process).and_return(false)
+        allow(::Racecar::Runner).to receive(:method_defined?).and_call_original
+        allow(::Racecar::Runner).to receive(:method_defined?).with(:consumer).and_return(true)
+        stub_const("Kafka::Consumer", Class.new)
+      end
+
+      context "with ruby-kafka message headers" do
+        before do
+          stub_const(
+            "Kafka::FetchedMessage",
+            Class.new do
+              def headers
+              end
+            end,
+          )
+        end
+
+        it "instruments the runner with the legacy runner and processor instrumentation" do
+          expect(::Racecar::Runner).to receive(:prepend)
+            .with(Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer::LegacyRunner)
+          expect(::Racecar::Runner).to receive(:prepend)
+            .with(Datadog::Tracing::Contrib::Racecar::Instrumentation::Consumer::RunnerProcessor)
+
+          patch_consumer
+        end
+
+        it "leaves Kafka::Consumer unpatched" do
+          allow(::Racecar::Runner).to receive(:prepend)
+          expect(::Kafka::Consumer).not_to receive(:prepend)
+
+          patch_consumer
+        end
+      end
+
+      context "without ruby-kafka message headers (ruby-kafka < 0.7)" do
+        before { stub_const("Kafka::FetchedMessage", Class.new) }
+
+        it "leaves the runner unpatched" do
+          expect(::Racecar::Runner).not_to receive(:prepend)
+
+          patch_consumer
+        end
+      end
+    end
+  end
+
+  describe ".patch_producer" do
+    subject(:patch_producer) { Datadog::Tracing::Contrib::Racecar::Patcher.patch_producer }
+
+    context "when Racecar::Consumer#produce accepts headers" do
+      # The integration is patched in the outer `before` hook.
+      it "instruments Racecar::Consumer#produce" do
+        expect(::Racecar::Consumer.ancestors)
+          .to include(Datadog::Tracing::Contrib::Racecar::Instrumentation::Producer::Consumer::InstanceMethods)
+      end
+    end
+
+    context "when Racecar::Consumer#produce forwards its options to ruby-kafka" do
+      before do
+        stub_const(
+          "Racecar::Consumer",
+          Class.new do
+            def configure(producer:)
+            end
+
+            protected
+
+            def produce(value, **options)
+            end
+          end,
+        )
+        stub_const("Kafka::Producer", kafka_producer_class)
+      end
+
+      context "with a ruby-kafka producer that accepts headers (ruby-kafka >= 0.7)" do
+        let(:kafka_producer_class) do
+          Class.new do
+            def produce(value, topic:, key: nil, headers: {})
+            end
+          end
+        end
+
+        it "instruments the ruby-kafka producer configured into Racecar::Consumer" do
+          expect(::Racecar::Consumer).to receive(:prepend)
+            .with(Datadog::Tracing::Contrib::Racecar::Instrumentation::Producer::LegacyConfiguration)
+
+          patch_producer
+        end
+      end
+
+      context "with a ruby-kafka producer without headers (ruby-kafka < 0.7)" do
+        let(:kafka_producer_class) do
+          Class.new do
+            def produce(value, topic:, key: nil)
+            end
+          end
+        end
+
+        it "leaves Racecar::Consumer#produce uninstrumented" do
+          expect(::Racecar::Consumer).not_to receive(:prepend)
+
+          patch_producer
+        end
+      end
     end
   end
 end

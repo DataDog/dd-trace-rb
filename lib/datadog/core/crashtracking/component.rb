@@ -37,14 +37,18 @@ module Datadog
             agent_base_url: agent_base_url,
             ld_library_path: ld_library_path,
             path_to_crashtracking_receiver_binary: path_to_crashtracking_receiver_binary,
-            logger: logger
+            logger: logger,
           ).tap(&:start)
         end
 
         # Reports unhandled exceptions to the crash tracker if available and appropriate.
         # This is called from the at_exit hook to report unhandled exceptions.
         def self.report_unhandled_exception(exception)
-          return unless exception && !exception.is_a?(SystemExit) && !exception.is_a?(NoMemoryError)
+          return unless exception &&
+            !exception.is_a?(SystemExit) &&
+            !exception.is_a?(SignalException) &&
+            !exception.is_a?(NoMemoryError) &&
+            !exception.is_a?(SystemStackError)
 
           begin
             crashtracker = Datadog.send(:components, allow_initialization: false)&.crashtracker

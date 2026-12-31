@@ -5,8 +5,6 @@ on: # yamllint disable-line rule:truthy
     branches:
       - master
   pull_request:
-    branches:
-      - master
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/master' && github.run_id || github.ref }}
@@ -20,7 +18,7 @@ jobs:
     name: build
     runs-on: ubuntu-24.04
     container:
-      image: ghcr.io/datadog/images-rb/engines/ruby:4.0-gnu-gcc-g47f47df86aeb379fb8b31dc6ad91a91bb3c97516
+      image: ghcr.io/datadog/images-rb/engines/ruby:4.0-gnu-gcc-gca814228e82dee2b57282a45339014d6e2dfebfe
       env:
         BUNDLE_GEMFILE: gemfiles/ruby-4.0.gemfile
         BUNDLE_FROZEN: "true"
@@ -33,14 +31,14 @@ jobs:
           persist-credentials: false
       - name: Prepare bundle cache
         id: bundle-cache
-        uses: ./.github/actions/bundle-cache
+        uses: $/.github/actions/bundle-cache
 
   standard:
     name: standard/lint
     runs-on: ubuntu-24.04
     needs: ['build']
     container:
-      image: ghcr.io/datadog/images-rb/engines/ruby:4.0-gnu-gcc-g47f47df86aeb379fb8b31dc6ad91a91bb3c97516
+      image: ghcr.io/datadog/images-rb/engines/ruby:4.0-gnu-gcc-gca814228e82dee2b57282a45339014d6e2dfebfe
       env:
         BUNDLE_GEMFILE: gemfiles/ruby-4.0.gemfile
         BUNDLE_FROZEN: "true"
@@ -49,11 +47,10 @@ jobs:
         with:
           persist-credentials: false
       - name: Restore bundle cache
-        uses: ./.github/actions/bundle-restore
+        uses: $/.github/actions/bundle-restore
         with:
           lockfile: ${{ needs.build.outputs.lockfile }}
           cache-key: ${{ needs.build.outputs.cache-key }}
-      - run: bundle exec rubocop -D
       - run: bundle exec rake standard
 
   rubocop:
@@ -61,7 +58,7 @@ jobs:
     runs-on: ubuntu-24.04
     needs: ['build']
     container:
-      image: ghcr.io/datadog/images-rb/engines/ruby:4.0-gnu-gcc-g47f47df86aeb379fb8b31dc6ad91a91bb3c97516
+      image: ghcr.io/datadog/images-rb/engines/ruby:4.0-gnu-gcc-gca814228e82dee2b57282a45339014d6e2dfebfe
       env:
         BUNDLE_GEMFILE: gemfiles/ruby-4.0.gemfile
         BUNDLE_FROZEN: "true"
@@ -70,18 +67,18 @@ jobs:
         with:
           persist-credentials: false
       - name: Restore bundle cache
-        uses: ./.github/actions/bundle-restore
+        uses: $/.github/actions/bundle-restore
         with:
           lockfile: ${{ needs.build.outputs.lockfile }}
           cache-key: ${{ needs.build.outputs.cache-key }}
       - run: bundle exec rake rubocop
 
-  steep:
-    name: steep/typecheck
+  steep-check:
+    name: steep/check
     runs-on: ubuntu-24.04
     needs: ['build']
     container:
-      image: ghcr.io/datadog/images-rb/engines/ruby:4.0-gnu-gcc-g47f47df86aeb379fb8b31dc6ad91a91bb3c97516
+      image: ghcr.io/datadog/images-rb/engines/ruby:4.0-gnu-gcc-gca814228e82dee2b57282a45339014d6e2dfebfe
       env:
         BUNDLE_GEMFILE: gemfiles/ruby-4.0.gemfile
         BUNDLE_FROZEN: "true"
@@ -90,7 +87,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Restore bundle cache
-        uses: ./.github/actions/bundle-restore
+        uses: $/.github/actions/bundle-restore
         with:
           lockfile: ${{ needs.build.outputs.lockfile }}
           cache-key: ${{ needs.build.outputs.cache-key }}
@@ -99,20 +96,14 @@ jobs:
       - name: Check for missing signature files
         run: bundle exec rake rbs:missing
       - name: Check types
-        run: bundle exec rake steep:check
-      - name: Record stats
-        run: bundle exec rake steep:stats[md] >> "$GITHUB_STEP_SUMMARY"
+        run: bundle exec rake 'steep:check[--jobs=4]'
 
-  bundler-audit:
-    name: bundler-audit
-    # TODO: re-enable once the pre-existing high/critical CVE backlog across
-    # the 368 eligible lockfiles is triaged (either fixed or reviewed into
-    # .bundler-audit.yml). Until then this job would fail on every PR.
-    if: false
+  steep-stats:
+    name: steep/stats
     runs-on: ubuntu-24.04
     needs: ['build']
     container:
-      image: ghcr.io/datadog/images-rb/engines/ruby:4.0-gnu-gcc-g47f47df86aeb379fb8b31dc6ad91a91bb3c97516
+      image: ghcr.io/datadog/images-rb/engines/ruby:4.0-gnu-gcc-gca814228e82dee2b57282a45339014d6e2dfebfe
       env:
         BUNDLE_GEMFILE: gemfiles/ruby-4.0.gemfile
         BUNDLE_FROZEN: "true"
@@ -121,18 +112,129 @@ jobs:
         with:
           persist-credentials: false
       - name: Restore bundle cache
-        uses: ./.github/actions/bundle-restore
+        uses: $/.github/actions/bundle-restore
         with:
           lockfile: ${{ needs.build.outputs.lockfile }}
           cache-key: ${{ needs.build.outputs.cache-key }}
-      - run: bundle exec rake dependency:audit
+      - name: Record stats
+        run: bundle exec rake 'steep:stats[md,--jobs=4]' >> "$GITHUB_STEP_SUMMARY"
+
+  bundler-audit:
+    name: bundler-audit
+    runs-on: ubuntu-24.04
+    # Release prep: master pushes and bump_to_version_* release PRs ship
+    # lockfiles that predate the advisory database refresh, so a newly
+    # published CVE there would only block the release without a fix path.
+    # Skipped; findings are handled at the next regular dependency refresh.
+    if: >-
+      !(
+        (github.event_name == 'push' && github.ref == 'refs/heads/master') ||
+        (github.event_name == 'pull_request' && startsWith(github.head_ref, 'bump_to_version_'))
+      )
+    container:
+      image: ghcr.io/datadog/images-rb/engines/ruby:4.0-gnu-gcc-gca814228e82dee2b57282a45339014d6e2dfebfe
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install and run dependency audit
+        run: .github/scripts/check/dependency_audit.sh
+
+  simple-english:
+    name: simple-english
+    runs-on: ubuntu-24.04
+    container:
+      image: ghcr.io/datadog/images-rb/engines/ruby:4.0-gnu-gcc-gca814228e82dee2b57282a45339014d6e2dfebfe
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Lint docs and agent skills
+        uses: TonyCTHsu/simple-english@7148d29423c2e4b3e8ee2a03cf48ca54a8eaeb1e # v0.13.1
+        with:
+          files: |
+            docs/DependencyAudit.md
+            .agents/skills
+          version: 0.13.0
+
+  # Excluded from Green CI metrics: this workflow is static linting, and
+  # bundler-audit is a guard against newly published CVEs, not a test.
+  green-ci-exclude-metrics:
+    name: green-ci/exclude-metrics
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write
+    container:
+      image: datadog/ci:v5.7.0 # MANUAL-PIN: datadog/ci
+    steps:
+      - name: Get Datadog credentials via datadog-wif
+        id: dd-wif
+        uses: DataDog/datadog-workload-identity-federation-github-action/intake@c99aa70b13689969f606ae732c7f9eaaeb44cd70 # v1.1.0
+        with:
+          org_uuid: 8dee7c38-00cb-11ea-a77b-8b5a08d3b091 # Datadog HQ (org 2)
+          site: datadoghq.com
+          exchange_retries: "5"
+      - name: Exclude from Green CI process
+        env:
+          DD_API_KEY: ${{ steps.dd-wif.outputs.api_key }}
+        run: datadog-ci tag --level pipeline --tags green_ci.excluded:true
+
+  changelog:
+    name: changelog/check
+    runs-on: ubuntu-24.04
+    env:
+      BUNDLE_GEMFILE: gemfiles/ruby-4.0.gemfile
+      BUNDLE_FROZEN: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          ruby-version: "4.0.1"
+          bundler-cache: true
+
+      - name: Check CHANGELOG.md is only changed by release PRs
+        if: github.event_name == 'pull_request'
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: .github/scripts/check_changelog_release_only.sh
+
+      - name: Validate changelog fragment schema
+        run: bundle exec rake unreleased:lint
+
+      - name: Install vale
+        env:
+          VALE_VERSION: "3.20.0" # MANUAL-PIN: vale
+          VALE_SHA256: f59e7030c5d4ace6cf915497d0d076a1699d61e876142765963237e6867c9712
+        run: .github/scripts/vale/install.sh
+
+      - name: Install vale style packages
+        env:
+          WRITE_GOOD_VERSION: "0.4.1" # MANUAL-PIN: write-good
+          WRITE_GOOD_SHA256: 2960ef10861ddc7dc76292a4967eb3789bf05ca24f862042f6d15f53332887f0
+          PROSELINT_VERSION: "0.3.4" # MANUAL-PIN: proselint
+          PROSELINT_SHA256: 48b1fb481ba44f6505d44346b283f6cdc74efd234f913bbdb09bf34420fab81c
+          HARPER_VERSION: "0.1.0" # MANUAL-PIN: harper
+          HARPER_SHA256: bfab282e7abd8906f8656c240ccd4d873679878ed8e0c42d683ad7e2798c436c
+        run: .github/scripts/vale/install_styles.sh
+
+      - name: Lint changelog fragment messages
+        run: bundle exec rake unreleased:vale
+
+      - name: Render changelog fragments
+        run: bundle exec rake unreleased:render >> "$GITHUB_STEP_SUMMARY"
 
   checksum-coverage:
     name: checksum-coverage
     runs-on: ubuntu-24.04
     needs: ['build']
     container:
-      image: ghcr.io/datadog/images-rb/engines/ruby:4.0-gnu-gcc-g47f47df86aeb379fb8b31dc6ad91a91bb3c97516
+      image: ghcr.io/datadog/images-rb/engines/ruby:4.0-gnu-gcc-gca814228e82dee2b57282a45339014d6e2dfebfe
       env:
         BUNDLE_GEMFILE: gemfiles/ruby-4.0.gemfile
         BUNDLE_FROZEN: "true"
@@ -141,7 +243,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Restore bundle cache
-        uses: ./.github/actions/bundle-restore
+        uses: $/.github/actions/bundle-restore
         with:
           lockfile: ${{ needs.build.outputs.lockfile }}
           cache-key: ${{ needs.build.outputs.cache-key }}
@@ -150,7 +252,7 @@ jobs:
   semgrep:
     name: semgrep/ci
     runs-on: ubuntu-24.04
-    container: semgrep/semgrep:1.169.0 # PENDING: Possible to be rate limited.
+    container: semgrep/semgrep:1.169.0 # MANUAL-PIN: semgrep. PENDING: Possible to be rate limited.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -175,14 +277,14 @@ jobs:
           persist-credentials: false
       - name: Get GitHub Token via dd-octo-sts
         id: generate-token
-        uses: DataDog/dd-octo-sts-action@96a25462dbcb10ebf0bfd6e2ccc917d2ab235b9a # v1.0.4
+        uses: DataDog/dd-octo-sts-action@c85802a58e202b7e764b5441e4378c76043c8108 # v1.0.5
         with:
           scope: DataDog/dd-trace-rb
           policy: self.check
       - name: Run zizmor
-        uses: zizmorcore/zizmor-action@6fc4b006235f201fdab3722e17240ab420d580e5 # v0.6.1
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
         with:
-          version: 1.26.1
+          version: 1.31.1 # MANUAL-PIN: zizmor (needs a zizmor-action release that knows this version)
           min-severity: low
           advanced-security: false
           token: ${{ steps.generate-token.outputs.token }}
@@ -196,7 +298,7 @@ jobs:
           persist-credentials: false
       - name: Run actionlint
         env:
-          ACTIONLINT_IMAGE: rhysd/actionlint@sha256:96d4a8c87dbbfb3bdd324f8fdc285fc3df5261e2decc619a4dd7e8ee52bbfd46 # 1.7.8
+          ACTIONLINT_IMAGE: rhysd/actionlint@sha256:96d4a8c87dbbfb3bdd324f8fdc285fc3df5261e2decc619a4dd7e8ee52bbfd46 # MANUAL-PIN: actionlint 1.7.8
         run: |
           docker run --rm \
             --volume "$GITHUB_WORKSPACE:/repo:ro" \
@@ -211,14 +313,29 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: pip install yamllint
+      - run: pip install yamllint==1.38.0 # MANUAL-PIN: yamllint
       - name: Run yamllint
         run: yamllint --strict .
+
+  system-tests-ref-merged:
+    name: system-tests-ref/merged
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check system-tests pins are merged
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/check_system_tests_ref_merged.sh
 
   complete:
     name: Static Analysis (complete)
     needs:
-      - 'steep'
+      - 'steep-check'
+      - 'steep-stats'
       - 'standard'
       - 'rubocop'
       - 'semgrep'
@@ -226,9 +343,11 @@ jobs:
       - 'actionlint'
       - 'yaml-lint'
       - 'checksum-coverage'
-      # TODO: add 'bundler-audit' back to this list
-      # once those jobs are no longer disabled (see their `if: false` above)
-      # — a skipped dependency would otherwise make this aggregate job skip too.
+      - 'bundler-audit'
+      - 'simple-english'
+      - 'green-ci-exclude-metrics'
+      - 'changelog'
+      - 'system-tests-ref-merged'
     runs-on: ubuntu-24.04
     steps:
       - run: echo "Done"

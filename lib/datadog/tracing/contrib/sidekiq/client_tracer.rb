@@ -2,6 +2,7 @@
 
 require_relative "../../metadata/ext"
 require_relative "../analytics"
+require_relative "data_streams"
 require_relative "distributed/propagation"
 require_relative "ext"
 require_relative "utils"
@@ -21,13 +22,18 @@ module Datadog
           # Client middleware arguments are documented here:
           #   https://github.com/mperham/sidekiq/wiki/Middleware#client-middleware
           def call(worker_class, job, queue, redis_pool)
+            unless Datadog::Tracing.enabled?
+              DataStreams.produce(job)
+              return yield
+            end
+
             resource = job_resource(job)
 
             Datadog::Tracing.trace(Ext::SPAN_PUSH, service: @sidekiq_service) do |span, trace_op|
               span.set_tag(Datadog::Tracing::Metadata::Ext::TAG_SVC_SRC, Ext::TAG_COMPONENT)
               if Tracing::Distributed::PropagationPolicy.enabled?(
                 global_config: configuration,
-                trace: trace_op
+                trace: trace_op,
               )
                 Sidekiq.inject(trace_op, job)
               end
@@ -41,7 +47,7 @@ module Datadog
 
               span.set_tag(
                 Datadog::Tracing::Metadata::Ext::TAG_KIND,
-                Datadog::Tracing::Metadata::Ext::SpanKind::TAG_PRODUCER
+                Datadog::Tracing::Metadata::Ext::SpanKind::TAG_PRODUCER,
               )
 
               # Set analytics sample rate
@@ -51,6 +57,8 @@ module Datadog
               span.set_tag(Ext::TAG_JOB_ID, job["jid"])
               span.set_tag(Ext::TAG_JOB_QUEUE, job["queue"])
               span.set_tag(Ext::TAG_JOB_WRAPPER, job["class"]) if job["wrapped"]
+
+              DataStreams.produce(job)
 
               yield
             end

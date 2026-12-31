@@ -17,7 +17,7 @@ RSpec.describe Datadog::Core::Runtime::Metrics do
       it do
         expect(runtime_metrics.send(:service_tags)).to include(
           "#{Datadog::Core::Runtime::Ext::Metrics::TAG_SERVICE}:service-a",
-          "#{Datadog::Core::Runtime::Ext::Metrics::TAG_SERVICE}:service-b"
+          "#{Datadog::Core::Runtime::Ext::Metrics::TAG_SERVICE}:service-b",
         )
       end
     end
@@ -116,9 +116,26 @@ RSpec.describe Datadog::Core::Runtime::Metrics do
 
     shared_examples_for "a flush of all runtime metrics" do
       context "including ClassCount" do
-        it_behaves_like "runtime metric flush",
-          Datadog::Core::Environment::ClassCount,
-          Datadog::Core::Runtime::Ext::Metrics::METRIC_CLASS_COUNT
+        context "when :class_count_enabled is true" do
+          let(:options) { super().merge(class_count_enabled: true) }
+
+          it_behaves_like "runtime metric flush",
+            Datadog::Core::Environment::ClassCount,
+            Datadog::Core::Runtime::Ext::Metrics::METRIC_CLASS_COUNT
+        end
+
+        context "by default" do
+          before { allow(runtime_metrics).to receive(:gauge) }
+
+          it "does not count classes" do
+            expect(Datadog::Core::Environment::ClassCount).to_not receive(:value)
+
+            flush
+
+            expect(runtime_metrics).to_not have_received(:gauge)
+              .with(Datadog::Core::Runtime::Ext::Metrics::METRIC_CLASS_COUNT, anything)
+          end
+        end
       end
 
       context "including ThreadCount" do

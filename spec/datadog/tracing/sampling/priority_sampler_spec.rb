@@ -203,7 +203,7 @@ RSpec.describe Datadog::Tracing::Sampling::PrioritySampler do
       Datadog::Tracing::TraceOperation.new(
         id: 1,
         resource: "Rails::HealthController#show",
-        sampling_priority: Datadog::Tracing::Sampling::Ext::Priority::AUTO_KEEP
+        sampling_priority: Datadog::Tracing::Sampling::Ext::Priority::AUTO_KEEP,
       )
     end
 
@@ -211,7 +211,7 @@ RSpec.describe Datadog::Tracing::Sampling::PrioritySampler do
       trace.agent_sample_rate = 0.5
       trace.set_tag(
         Datadog::Tracing::Metadata::Ext::Distributed::TAG_DECISION_MAKER,
-        Datadog::Tracing::Sampling::Ext::Decision::DEFAULT
+        Datadog::Tracing::Sampling::Ext::Decision::DEFAULT,
       )
     end
 
@@ -219,7 +219,7 @@ RSpec.describe Datadog::Tracing::Sampling::PrioritySampler do
       let(:post_sampler) do
         Datadog::Tracing::Sampling::RuleSampler.new(
           [Datadog::Tracing::Sampling::SimpleRule.new(resource: "Rails::HealthController#show", sample_rate: 0.0)],
-          rate_limit: nil
+          rate_limit: nil,
         )
       end
 
@@ -232,13 +232,23 @@ RSpec.describe Datadog::Tracing::Sampling::PrioritySampler do
         expect(trace.agent_sample_rate).to be_nil
         expect(trace.get_tag("_dd.p.dm")).to be_nil
       end
+
+      context "when a previous pass left a rate limiter rate" do
+        before { trace.rate_limiter_rate = 0.5 }
+
+        it "clears the stale rate limiter rate so the probabilistic drop is not mistaken for a limiter drop" do
+          reconsider_sample_resource!
+
+          expect(trace.rate_limiter_rate).to be_nil
+        end
+      end
     end
 
     context "when a matching resource rule keeps the trace" do
       let(:post_sampler) do
         Datadog::Tracing::Sampling::RuleSampler.new(
           [Datadog::Tracing::Sampling::SimpleRule.new(resource: "Rails::HealthController#show", sample_rate: 1.0)],
-          rate_limit: nil
+          rate_limit: nil,
         )
       end
 
@@ -256,7 +266,7 @@ RSpec.describe Datadog::Tracing::Sampling::PrioritySampler do
       let(:post_sampler) do
         Datadog::Tracing::Sampling::RuleSampler.new(
           [Datadog::Tracing::Sampling::SimpleRule.new(resource: "OtherController#show", sample_rate: 0.0)],
-          rate_limit: nil
+          rate_limit: nil,
         )
       end
 
@@ -295,7 +305,7 @@ RSpec.describe Datadog::Tracing::Sampling::PrioritySampler do
       -1 => false,
       0 => false,
       1 => true,
-      2 => true
+      2 => true,
     }.each do |priority_sampling, sampled|
       context "with priority_sampling #{priority_sampling}" do
         let(:priority_sampling) { priority_sampling }

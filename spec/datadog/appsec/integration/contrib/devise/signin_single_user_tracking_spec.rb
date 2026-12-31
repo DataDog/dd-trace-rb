@@ -204,7 +204,7 @@ RSpec.describe "Devise auto login and signup events tracking" do
         "appsec.events.users.login.success.usr.login" => "john.doe@example.com",
         "_dd.appsec.events.users.login.success.auto.mode" => "identification",
         "_dd.appsec.usr.login" => "john.doe@example.com",
-        "_dd.appsec.usr.id" => "1"
+        "_dd.appsec.usr.id" => "1",
       )
     end
   end
@@ -229,7 +229,7 @@ RSpec.describe "Devise auto login and signup events tracking" do
         "appsec.events.users.login.success.track" => "true",
         "appsec.events.users.login.success.usr.login" => "john.doe@example.com",
         "_dd.appsec.events.users.login.success.auto.mode" => "identification",
-        "_dd.appsec.usr.login" => "john.doe@example.com"
+        "_dd.appsec.usr.login" => "john.doe@example.com",
       )
 
       expect(http_service_entry_span.tags).not_to have_key("usr.id")
@@ -257,7 +257,7 @@ RSpec.describe "Devise auto login and signup events tracking" do
         "appsec.events.users.login.success.usr.login" => "john.doe@example.com",
         "_dd.appsec.events.users.login.success.auto.mode" => "identification",
         "_dd.appsec.usr.login" => "john.doe@example.com",
-        "_dd.appsec.usr.id" => "1"
+        "_dd.appsec.usr.id" => "1",
       )
     end
   end
@@ -269,7 +269,7 @@ RSpec.describe "Devise auto login and signup events tracking" do
         email: "john.doe@example.com",
         password: "123456",
         remembered_at: Time.now,
-        remember_created_at: Time.now - 60
+        remember_created_at: Time.now - 60,
       )
 
       signed_cookies = ActionDispatch::Request.new(Rails.application.env_config.deep_dup).cookie_jar
@@ -328,7 +328,7 @@ RSpec.describe "Devise auto login and signup events tracking" do
             Datadog::Tracing.active_trace,
             Datadog::Tracing.active_span,
             user: {id: "42"},
-            "usr.login": "hello@gmail.com"
+            "usr.login": "hello@gmail.com",
           )
 
           super
@@ -349,7 +349,7 @@ RSpec.describe "Devise auto login and signup events tracking" do
         "_dd.appsec.events.users.login.success.sdk" => "true",
         "_dd.appsec.events.users.login.success.auto.mode" => "identification",
         "_dd.appsec.usr.login" => "john.doe@example.com",
-        "_dd.appsec.usr.id" => "1"
+        "_dd.appsec.usr.id" => "1",
       )
     end
   end
@@ -368,8 +368,26 @@ RSpec.describe "Devise auto login and signup events tracking" do
         "appsec.events.users.login.failure.usr.exists" => "false",
         "appsec.events.users.login.failure.usr.login" => "john.doe@example.com",
         "_dd.appsec.usr.login" => "john.doe@example.com",
-        "_dd.appsec.events.users.login.failure.auto.mode" => "identification"
+        "_dd.appsec.events.users.login.failure.auto.mode" => "identification",
       )
+    end
+  end
+
+  context "when user fails to log in" do
+    before { Datadog::AppSec::Monitor::Gateway::Watcher.watch_identity_events(gateway) }
+
+    it "evaluates the login failure business logic address" do
+      evaluated_data = []
+      allow_any_instance_of(Datadog::AppSec::Context).to receive(:run_waf)
+        .and_wrap_original do |original, data, *args|
+          evaluated_data << data
+          original.call(data, *args)
+        end
+
+      post("/users/sign_in", {user: {email: "john.doe@example.com", password: "123456"}})
+
+      expect(response).to be_unprocessable
+      expect(evaluated_data).to include({"server.business_logic.users.login.failure" => "invalid"})
     end
   end
 
@@ -416,7 +434,7 @@ RSpec.describe "Devise auto login and signup events tracking" do
         "appsec.events.users.login.failure.usr.id" => "1",
         "_dd.appsec.usr.id" => "1",
         "_dd.appsec.usr.login" => "john.doe@example.com",
-        "_dd.appsec.events.users.login.failure.auto.mode" => "identification"
+        "_dd.appsec.events.users.login.failure.auto.mode" => "identification",
       )
     end
   end
@@ -463,7 +481,7 @@ RSpec.describe "Devise auto login and signup events tracking" do
             Datadog::Tracing.active_span,
             user_exists: true,
             user_id: "42",
-            "usr.login": "hello@gmail.com"
+            "usr.login": "hello@gmail.com",
           )
 
           super
@@ -485,7 +503,7 @@ RSpec.describe "Devise auto login and signup events tracking" do
         "_dd.appsec.usr.id" => "1",
         "_dd.appsec.usr.login" => "john.doe@example.com",
         "_dd.appsec.events.users.login.failure.sdk" => "true",
-        "_dd.appsec.events.users.login.failure.auto.mode" => "identification"
+        "_dd.appsec.events.users.login.failure.auto.mode" => "identification",
       )
     end
   end

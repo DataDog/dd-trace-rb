@@ -22,7 +22,7 @@ RSpec.describe Datadog::AppSec::Remote do
       it "returns capabilities" do
         expect(described_class.capabilities).to eq([
           4, 128, 16, 32, 64, 8, 256, 512, 1024, 65_536, 131_072, 8_388_608, 2_097_152, 2_147_483_648,
-          4_294_967_296, 8_589_934_592, 17_179_869_184, 34_359_738_368, 8_796_093_022_208
+          4_294_967_296, 8_589_934_592, 17_179_869_184, 34_359_738_368, 8_796_093_022_208,
         ])
       end
     end
@@ -82,7 +82,7 @@ RSpec.describe Datadog::AppSec::Remote do
           {
             version: "2.2",
             metadata: {
-              rules_version: "1.5.2"
+              rules_version: "1.5.2",
             },
             rules: [
               {
@@ -90,27 +90,27 @@ RSpec.describe Datadog::AppSec::Remote do
                 name: "Block IP Addresses",
                 tags: {
                   type: "block_ip",
-                  category: "security_response"
+                  category: "security_response",
                 },
                 conditions: [
                   {
                     parameters: {
                       inputs: [
                         {
-                          address: "http.client_ip"
-                        }
+                          address: "http.client_ip",
+                        },
                       ],
-                      data: "blocked_ips"
+                      data: "blocked_ips",
                     },
-                    operator: "ip_match"
-                  }
+                    operator: "ip_match",
+                  },
                 ],
                 transformers: [],
                 on_match: [
-                  "block"
-                ]
-              }
-            ]
+                  "block",
+                ],
+              },
+            ],
           }.to_json
         end
 
@@ -123,8 +123,8 @@ RSpec.describe Datadog::AppSec::Remote do
                 "v" => 1,
               },
               "hashes" => {"sha256" => Digest::SHA256.hexdigest(rules.to_json)},
-              "length" => rules.to_s.length
-            }
+              "length" => rules.to_s.length,
+            },
           )
         end
 
@@ -133,7 +133,7 @@ RSpec.describe Datadog::AppSec::Remote do
             {
               path: "datadog/603646/ASM_DD/latest/config",
               content: rules,
-            }
+            },
           )
         end
 
@@ -164,12 +164,46 @@ RSpec.describe Datadog::AppSec::Remote do
 
         it "propagates changes to AppSec" do
           expect(Datadog::AppSec.security_engine).to receive(:add_or_update_config).with(
-            JSON.parse(rules), path: content.path.to_s
-          )
+            JSON.parse(rules), path: content.path.to_s,
+          ).and_return(true)
 
           expect(Datadog::AppSec).to receive(:reconfigure!)
 
           receiver.call(repository, transaction)
+        end
+
+        context "when the submitted configuration is rejected" do
+          let(:rules) { '"invalid"' }
+
+          before do
+            allow(Datadog::AppSec).to receive(:telemetry).and_return(telemetry)
+            allow(telemetry).to receive(:report)
+            allow(telemetry).to receive(:error)
+          end
+
+          it "marks content errored despite a successful default fallback" do
+            receiver.call(repository, transaction)
+
+            expect(content.apply_state).to eq(Datadog::Core::Remote::Configuration::Content::ApplyState::ERROR)
+            expect(content.apply_error).to include(content.path.to_s)
+          end
+        end
+
+        context "when the submitted configuration cannot be converted" do
+          let(:rules) { {rules: Array.new(65_536)}.to_json }
+
+          before do
+            allow(Datadog::AppSec).to receive(:telemetry).and_return(telemetry)
+            allow(telemetry).to receive(:report)
+            allow(telemetry).to receive(:error)
+          end
+
+          it "marks content errored despite a successful default fallback" do
+            receiver.call(repository, transaction)
+
+            expect(content.apply_state).to eq(Datadog::Core::Remote::Configuration::Content::ApplyState::ERROR)
+            expect(content.apply_error).to include(content.path.to_s)
+          end
         end
 
         it "sets apply_state to ACKNOWLEDGED on content" do
@@ -178,12 +212,26 @@ RSpec.describe Datadog::AppSec::Remote do
           expect(content.apply_state).to eq(Datadog::Core::Remote::Configuration::Content::ApplyState::ACKNOWLEDGED)
         end
 
+        context "the initial reconcile (Dispatcher#reconcile on the client's first targets-bearing sync)" do
+          let(:dispatcher) { Datadog::Core::Remote::Dispatcher.new([receiver]) }
+
+          it "leaves the AppSec receiver uncalled, preserving the initialized ruleset version" do
+            initialized_ruleset_version = appsec_component.security_engine.new_runner.ruleset_version
+
+            expect(Datadog::AppSec).not_to receive(:reconfigure!)
+
+            dispatcher.reconcile(Datadog::Core::Remote::Configuration::Repository::ChangeSet.new, repository)
+
+            expect(appsec_component.security_engine.new_runner.ruleset_version).to eq(initialized_ruleset_version)
+          end
+        end
+
         context "when the ASM_DD ruleset path changes" do
           let(:rules_v2) do
             {
               version: "2.2",
               metadata: {
-                rules_version: "2.0.0"
+                rules_version: "2.0.0",
               },
               rules: [
                 {
@@ -192,7 +240,7 @@ RSpec.describe Datadog::AppSec::Remote do
                   tags: {
                     type: "sql_injection",
                     category: "exploit",
-                    module: "rasp"
+                    module: "rasp",
                   },
                   conditions: [
                     {
@@ -200,12 +248,12 @@ RSpec.describe Datadog::AppSec::Remote do
                       parameters: {
                         resource: [{address: "server.db.statement"}],
                         params: [{address: "server.request.query"}],
-                        db_type: [{address: "server.db.system"}]
-                      }
-                    }
+                        db_type: [{address: "server.db.system"}],
+                      },
+                    },
                   ],
-                  on_match: ["block-sqli"]
-                }
+                  on_match: ["block-sqli"],
+                },
               ],
               actions: [
                 {
@@ -214,10 +262,10 @@ RSpec.describe Datadog::AppSec::Remote do
                   parameters: {
                     status_code: "418",
                     grpc_status_code: "42",
-                    type: "auto"
-                  }
-                }
-              ]
+                    type: "auto",
+                  },
+                },
+              ],
             }.to_json
           end
 
@@ -226,7 +274,7 @@ RSpec.describe Datadog::AppSec::Remote do
               {
                 path: "datadog/603646/ASM_DD/v1/config",
                 content: rules,
-              }
+              },
             )
           end
 
@@ -235,7 +283,7 @@ RSpec.describe Datadog::AppSec::Remote do
               {
                 path: "datadog/603646/ASM_DD/v2/config",
                 content: rules_v2,
-              }
+              },
             )
           end
 
@@ -246,8 +294,8 @@ RSpec.describe Datadog::AppSec::Remote do
                   "v" => 1,
                 },
                 "hashes" => {"sha256" => Digest::SHA256.hexdigest(rules_v2)},
-                "length" => rules_v2.length
-              }
+                "length" => rules_v2.length,
+              },
             )
           end
 
@@ -282,7 +330,6 @@ RSpec.describe Datadog::AppSec::Remote do
             expect(call_order).to eq([
               [:remove, "datadog/603646/ASM_DD/v1/config"],
               [:add, "datadog/603646/ASM_DD/v2/config"],
-              [:remove, "ASM_DD/default"]
             ])
           end
         end

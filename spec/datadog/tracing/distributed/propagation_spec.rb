@@ -12,7 +12,7 @@ RSpec.shared_examples "Distributed tracing propagator" do
       propagation_style_inject: propagation_style_inject,
       propagation_style_extract: propagation_style_extract,
       propagation_extract_first: propagation_extract_first,
-      propagation_behavior_extract: propagation_behavior_extract
+      propagation_behavior_extract: propagation_behavior_extract,
     )
   end
 
@@ -134,7 +134,7 @@ RSpec.shared_examples "Distributed tracing propagator" do
           trace_id: trace_id,
           trace_origin: origin,
           trace_sampling_priority: sampling_priority,
-          baggage: baggage
+          baggage: baggage,
         )
       end
 
@@ -169,17 +169,47 @@ RSpec.shared_examples "Distributed tracing propagator" do
           origin: origin,
           parent_span_id: span_id,
           sampling_priority: sampling_priority,
-          baggage: baggage
+          baggage: baggage,
         )
       end
 
       it_behaves_like "trace injection"
+    end
+
+    context "with an unknown style configured" do
+      let(:propagation_style_inject) { ["unknown", "datadog"] }
+      let(:trace) { Datadog::Tracing::TraceDigest.new(trace_id: 1234567890, span_id: 9876543210) }
+
+      before { allow(Datadog.logger).to receive(:error) }
+
+      it "injects the known styles without logging an error" do
+        is_expected.to eq(true)
+        expect(data).to include("x-datadog-trace-id" => "1234567890")
+        expect(Datadog.logger).to_not have_received(:error)
+      end
     end
   end
 
   describe ".extract" do
     subject(:extract) { propagator.extract(data) }
     let(:trace_digest) { extract }
+
+    context "with an unknown style configured" do
+      let(:propagation_style_extract) { ["unknown", "datadog"] }
+      let(:data) do
+        {
+          prepare_key["x-datadog-trace-id"] => "123",
+          prepare_key["x-datadog-parent-id"] => "456",
+        }
+      end
+
+      before { allow(Datadog.logger).to receive(:error) }
+
+      it "extracts the known styles without logging an error" do
+        expect(trace_digest).to have_attributes(trace_id: 123, span_id: 456)
+        expect(Datadog.logger).to_not have_received(:error)
+      end
+    end
 
     context "given `nil`" do
       let(:data) { nil }
@@ -196,7 +226,7 @@ RSpec.shared_examples "Distributed tracing propagator" do
         let(:data) do
           {
             prepare_key["x-datadog-trace-id"] => "123",
-            prepare_key["x-datadog-parent-id"] => "456"
+            prepare_key["x-datadog-parent-id"] => "456",
           }
         end
 
@@ -214,7 +244,7 @@ RSpec.shared_examples "Distributed tracing propagator" do
             {
               prepare_key["x-datadog-trace-id"] => "7",
               prepare_key["x-datadog-parent-id"] => "8",
-              prepare_key["x-datadog-sampling-priority"] => "0"
+              prepare_key["x-datadog-sampling-priority"] => "0",
             }
           end
 
@@ -232,7 +262,7 @@ RSpec.shared_examples "Distributed tracing propagator" do
                 prepare_key["x-datadog-trace-id"] => "7",
                 prepare_key["x-datadog-parent-id"] => "8",
                 prepare_key["x-datadog-sampling-priority"] => "0",
-                prepare_key["x-datadog-origin"] => "synthetics"
+                prepare_key["x-datadog-origin"] => "synthetics",
               }
             end
 
@@ -251,7 +281,7 @@ RSpec.shared_examples "Distributed tracing propagator" do
             {
               prepare_key["x-datadog-trace-id"] => "7",
               prepare_key["x-datadog-parent-id"] => "8",
-              prepare_key["x-datadog-origin"] => "synthetics"
+              prepare_key["x-datadog-origin"] => "synthetics",
             }
           end
 
@@ -377,6 +407,17 @@ RSpec.shared_examples "Distributed tracing propagator" do
             end
           end
 
+          context "and an OpenTelemetry `ot=` tracestate member" do
+            let(:data) do
+              super().merge(prepare_key["tracestate"] => "dd=s:1,ot=rv:ef284ace7a91e1;th:e6666666666668")
+            end
+
+            it "merges the consistent probability sampling values from the tracecontext style" do
+              expect(trace_digest.trace_otel_random_value).to eq("ef284ace7a91e1")
+              expect(trace_digest.trace_otel_threshold).to eq("e6666666666668")
+            end
+          end
+
           context "and span_id is not matching" do
             let(:data) { super().merge(prepare_key["x-datadog-parent-id"] => "15") }
 
@@ -411,7 +452,7 @@ RSpec.shared_examples "Distributed tracing propagator" do
             prepare_key["x-b3-traceid"] => "00ef01",
             prepare_key["x-b3-spanid"] => "011ef0",
             prepare_key["b3"] => "00ef01-011ef0",
-            prepare_key["baggage"] => "key=value"
+            prepare_key["baggage"] => "key=value",
           }
         end
 
@@ -433,7 +474,7 @@ RSpec.shared_examples "Distributed tracing propagator" do
               prepare_key["x-b3-spanid"] => "011ef0",
               prepare_key["x-b3-sampled"] => "1",
               prepare_key["b3"] => "00ef01-011ef0-1",
-              prepare_key["baggage"] => "key=value"
+              prepare_key["baggage"] => "key=value",
             }
           end
 
@@ -453,7 +494,7 @@ RSpec.shared_examples "Distributed tracing propagator" do
             prepare_key["x-datadog-trace-id"] => "61185",
             prepare_key["x-datadog-parent-id"] => "73456",
             prepare_key["b3"] => "00ef01-011ef0",
-            prepare_key["baggage"] => "key=value"
+            prepare_key["baggage"] => "key=value",
           }
         end
 
@@ -472,7 +513,7 @@ RSpec.shared_examples "Distributed tracing propagator" do
               prepare_key["x-datadog-parent-id"] => "73456",
               prepare_key["x-datadog-sampling-priority"] => "1",
               prepare_key["b3"] => "00ef01-011ef0-1",
-              prepare_key["baggage"] => "key=value"
+              prepare_key["baggage"] => "key=value",
             }
           end
 
@@ -501,7 +542,7 @@ RSpec.shared_examples "Distributed tracing propagator" do
             prepare_key["x-datadog-trace-id"] => datadog_trace_id.to_s(10),
             prepare_key["x-datadog-parent-id"] => datadog_span_id.to_s(10),
             prepare_key["traceparent"] => traceparent,
-            prepare_key["baggage"] => "key=value"
+            prepare_key["baggage"] => "key=value",
           }
         end
 
@@ -578,7 +619,16 @@ RSpec.shared_examples "Distributed tracing propagator" do
             expect(link.trace_flags).to eq(1)
             expect(link.attributes).to eq(
               "reason" => "propagation_behavior_extract",
-              "context_headers" => "datadog"
+              "context_headers" => "datadog",
+            )
+            expect(link.to_hash).to eq(
+              trace_id: datadog_trace_id,
+              span_id: datadog_span_id,
+              attributes: {
+                "reason" => "propagation_behavior_extract",
+                "context_headers" => "datadog",
+              },
+              flags: 0x8000_0001,
             )
           end
 
@@ -617,8 +667,21 @@ RSpec.shared_examples "Distributed tracing propagator" do
             expect(link.trace_flags).to eq(tracecontext_trace_flags)
             expect(link.attributes).to eq(
               "reason" => "propagation_behavior_extract",
-              "context_headers" => "tracecontext"
+              "context_headers" => "tracecontext",
             )
+          end
+
+          context "with an inbound `ot=` member" do
+            let(:data) do
+              super().merge(
+                prepare_key["tracestate"] => "dd=s:1,ot=rv:ef284ace7a91e1;th:e6666666666668",
+              )
+            end
+
+            it "does not inherit the consistent probability sampling values into the fresh trace" do
+              expect(trace_digest.trace_otel_random_value).to be_nil
+              expect(trace_digest.trace_otel_threshold).to be_nil
+            end
           end
         end
 
@@ -639,7 +702,7 @@ RSpec.shared_examples "Distributed tracing propagator" do
               "tracecontext" => Datadog::Tracing::Distributed::TraceContext.new(fetcher: fetcher_class),
               "baggage" => Datadog::Tracing::Distributed::Baggage.new(
                 fetcher: fetcher_class,
-                baggage_tag_keys: ["user.id"]
+                baggage_tag_keys: ["user.id"],
               ),
             }
           end

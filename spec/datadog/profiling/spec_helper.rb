@@ -21,15 +21,6 @@ module ProfileHelpers
   def skip_if_profiling_not_supported
     skip_if_libdatadog_not_supported
 
-    # Profiling is not officially supported on macOS
-    # but it's still useful to allow it to be enabled for development.
-    if PlatformHelpers.mac? && ENV["DD_PROFILING_MACOS_TESTING"] != "true"
-      testcase.skip(
-        "Profiling is not supported on macOS. If you still want to run these specs, you can use " \
-        "DD_PROFILING_MACOS_TESTING=true to override this check."
-      )
-    end
-
     return if Datadog::Profiling.supported?
 
     # Ensure profiling was loaded correctly
@@ -67,7 +58,7 @@ module ProfileHelpers
     line_entry = location.line.first
     function = decoded_profile.function.find { |func| func.id == line_entry.function_id }
 
-    Frame.new(strings[function.name], strings[function.filename], line_entry.line).freeze
+    Frame.new(strings[function.name], strings[function.filename], line_entry.line)
   end
 
   def object_id_from(thread_id)

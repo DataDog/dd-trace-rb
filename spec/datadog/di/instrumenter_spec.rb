@@ -1,12 +1,32 @@
 require "datadog/di/spec_helper"
 require "datadog/di/instrumenter"
 require "datadog/di/code_tracker"
+require "datadog/di/capture_expression_evaluator"
 require "datadog/di/serializer"
 require "datadog/di/probe"
+require "datadog/di/capture_expression"
+require "datadog/di/correlation_sampler"
 require "datadog/di/proc_responder"
+require "datadog/di/logger"
+require "datadog/di/probe_manager"
+require "datadog/di/probe_notification_builder"
+require "datadog/di/probe_notifier_worker"
+require "datadog/di/probe_repository"
 require_relative "hook_line"
 require_relative "hook_method"
-require "logger"
+require "securerandom"
+
+# Defined at top level so #hook_method can resolve the class by name, with
+# the remove_const guard the suite's other fixture classes use.
+begin
+  Object.send(:remove_const, :InterleavedEvaluationTestClass)
+rescue NameError
+end
+class InterleavedEvaluationTestClass
+  def test_method(arg1, arg2)
+    arg1.length
+  end
+end
 
 # The examples below use a local code tracker when they set line probes,
 # for better test encapsulation and to avoid having to clear/reset global state.
@@ -17,17 +37,12 @@ RSpec.describe Datadog::DI::Instrumenter do
   let(:propagate_all_exceptions) { true }
 
   mock_settings_for_di do |settings|
-    allow(settings.dynamic_instrumentation).to receive(:enabled).and_return(true)
-    allow(settings.dynamic_instrumentation.internal).to receive(:untargeted_trace_points).and_return(false)
-    allow(settings.dynamic_instrumentation).to receive(:max_capture_depth).and_return(2)
-    allow(settings.dynamic_instrumentation).to receive(:max_capture_attribute_count).and_return(2)
-    allow(settings.dynamic_instrumentation).to receive(:max_capture_string_length).and_return(100)
-    allow(settings.dynamic_instrumentation).to receive(:max_capture_collection_size).and_return(100)
-    allow(settings.dynamic_instrumentation).to receive(:redacted_type_names).and_return([])
-    allow(settings.dynamic_instrumentation).to receive(:redacted_identifiers).and_return([])
-    allow(settings.dynamic_instrumentation).to receive(:redaction_excluded_identifiers).and_return([])
-    allow(settings.dynamic_instrumentation.internal).to receive(:propagate_all_exceptions).and_return(propagate_all_exceptions)
-    allow(settings.dynamic_instrumentation.internal).to receive(:max_processing_time).and_return(1)
+    stub_di_settings(settings.dynamic_instrumentation)
+    allow(settings.dynamic_instrumentation.internal).to receive_messages(
+      untargeted_trace_points: false,
+      propagate_all_exceptions: propagate_all_exceptions,
+      max_processing_time: 1,
+    )
   end
 
   let(:redactor) do
@@ -35,15 +50,34 @@ RSpec.describe Datadog::DI::Instrumenter do
   end
 
   let(:serializer) do
-    Datadog::DI::Serializer.new(settings, redactor)
+    Datadog::DI::Serializer.new(settings, redactor, logger: logger, guardrails_telemetry: guardrails_telemetry)
   end
 
-  let(:logger) do
-    instance_double(Logger)
+  di_logger_double
+
+  let(:guardrails_telemetry) do
+    Datadog::DI::GuardrailsTelemetry.new(telemetry: nil)
   end
+
+  let(:capture_expression_evaluator) do
+    Datadog::DI::CaptureExpressionEvaluator.new(settings: settings, serializer: serializer, logger: logger,
+      guardrails_telemetry: guardrails_telemetry, telemetry: nil)
+  end
+
+  let(:telemetry) { nil }
+
+  let(:correlation_sampler) { Datadog::DI::CorrelationSampler.new }
 
   let(:instrumenter) do
-    described_class.new(settings, serializer, logger, code_tracker: code_tracker)
+    described_class.new(settings, serializer, logger, code_tracker: code_tracker, telemetry: telemetry,
+      guardrails_telemetry: guardrails_telemetry,
+      capture_expression_evaluator: capture_expression_evaluator,
+      correlation_sampler: correlation_sampler,
+      metric_emitter: metric_emitter)
+  end
+
+  let(:metric_emitter) do
+    instance_double(Datadog::DI::MetricEmitter)
   end
 
   # We want to explicitly control when we pass code tracker to instrumenter
@@ -86,6 +120,44 @@ RSpec.describe Datadog::DI::Instrumenter do
 
     after do
       code_tracker.stop
+    end
+  end
+
+  # Provides the full probe lifecycle: a real ProbeManager wired to a
+  # real ProbeNotificationBuilder and CaptureExpressionEvaluator, with
+  # the worker collecting the emitted snapshot payloads into the
+  # snapshot_payloads array.
+  shared_context "with probe manager" do
+    let(:probe_notification_builder) do
+      Datadog::DI::ProbeNotificationBuilder.new(settings, serializer, logger,
+        capture_expression_evaluator: capture_expression_evaluator,
+        guardrails_telemetry: guardrails_telemetry, telemetry: telemetry)
+    end
+
+    let(:snapshot_payloads) { [] }
+
+    let(:probe_notifier_worker) do
+      instance_double(Datadog::DI::ProbeNotifierWorker).tap do |worker|
+        allow(worker).to receive(:add_status)
+        allow(worker).to receive(:add_snapshot) { |payload| snapshot_payloads << payload }
+      end
+    end
+
+    let(:probe_repository) do
+      Datadog::DI::ProbeRepository.new
+    end
+
+    let(:probe_manager) do
+      Datadog::DI::ProbeManager.new(settings, instrumenter, probe_notification_builder,
+        probe_notifier_worker, logger, probe_repository,
+        telemetry: telemetry)
+    end
+
+    before do
+      allow(settings).to receive_messages(
+        service: "rspec",
+        experimental_propagate_process_tags_enabled: false,
+      )
     end
   end
 
@@ -342,6 +414,32 @@ RSpec.describe Datadog::DI::Instrumenter do
         expect(observed_calls.first.serialized_entry_args).to eq(
           self: {
             type: "HookIvarTestClass",
+            fields: {
+              :@ivar => {type: "Integer", value: "2442"},
+            },
+          },
+        )
+      end
+    end
+
+    context "when the probed method is defined on a BasicObject subclass" do
+      let(:probe_args) do
+        {type_name: "HookBasicObjectTestClass", method_name: "hook_test_method",
+         capture_snapshot: true}
+      end
+
+      it "serializes a BasicObject receiver" do
+        hook_method(probe) do |payload|
+          observed_calls << payload
+        end
+
+        expect(HookBasicObjectTestClass.new.hook_test_method).to eq 42
+
+        expect(observed_calls.length).to eq 1
+        expect(observed_calls.first).to be_a(Datadog::DI::Context)
+        expect(observed_calls.first.serialized_entry_args).to eq(
+          self: {
+            type: "HookBasicObjectTestClass",
             fields: {
               :@ivar => {type: "Integer", value: "2442"},
             },
@@ -785,13 +883,13 @@ RSpec.describe Datadog::DI::Instrumenter do
 
       let(:probe) do
         Datadog::DI::Probe.new(**base_probe_args.merge(
-          type_name: "HookTestClass", method_name: "hook_test_method"
+          type_name: "HookTestClass", method_name: "hook_test_method",
         ))
       end
 
       let(:probe2) do
         Datadog::DI::Probe.new(**base_probe_args.merge(
-          type_name: "HookTestClass", method_name: "hook_test_method"
+          type_name: "HookTestClass", method_name: "hook_test_method",
         ))
       end
 
@@ -853,15 +951,13 @@ RSpec.describe Datadog::DI::Instrumenter do
       it_behaves_like "rejects the probe", "Datadog::Tracing::SpanOperation"
       it_behaves_like "rejects the probe", "Datadog::DI::Instrumenter"
 
-      # A leading "::" is Ruby's root-namespace prefix; the rejection regex
-      # accepts both "Datadog" and "::Datadog" forms, so users cannot bypass
+      # A leading "::" is Ruby's root-namespace prefix; the rejection
+      # treats "Datadog" and "::Datadog" alike, so users cannot bypass
       # the rejection by typing the root form.
       it_behaves_like "rejects the probe", "::Datadog"
       it_behaves_like "rejects the probe", "::Datadog::Tracing::SpanOperation"
 
-      # Top-level constants are constants of Object, so Object.const_get
-      # resolves "Object::Datadog::DI::Instrumenter" to the real class. The
-      # rejection regex strips any leading "Object::" segments so these
+      # The rejection strips any leading "Object::" segments so these
       # aliases cannot bypass it. Object:: is the only alias path to the
       # top-level Datadog ("Foo::Datadog" does not resolve through const_get).
       it_behaves_like "rejects the probe", "Object::Datadog"
@@ -903,9 +999,9 @@ RSpec.describe Datadog::DI::Instrumenter do
           {type_name: "::DatadogLike", method_name: "some_method"}
         end
 
-        # "::DatadogLike" does not match the rejection regex (no "::" or
-        # end-of-string follows "Datadog"), so it falls through to normal
-        # class resolution.
+        # "::DatadogLike" normalizes to "DatadogLike", which the rejection
+        # does not match (no "::" or end-of-string follows "Datadog"), so it
+        # falls through to normal class resolution.
         it "does not reject as Datadog namespace" do
           expect do
             hook_method(probe) do |payload|
@@ -919,9 +1015,9 @@ RSpec.describe Datadog::DI::Instrumenter do
           {type_name: "Object::DatadogLike", method_name: "some_method"}
         end
 
-        # The "Object::" stripping only applies before "Datadog" followed by
-        # "::" or end-of-string; "Object::DatadogLike" does not match, so it
-        # falls through to normal class resolution.
+        # "Object::DatadogLike" normalizes to "DatadogLike", which the
+        # rejection does not match (no "::" or end-of-string follows
+        # "Datadog"), so it falls through to normal class resolution.
         it "does not reject as Datadog namespace" do
           expect do
             hook_method(probe) do |payload|
@@ -934,9 +1030,8 @@ RSpec.describe Datadog::DI::Instrumenter do
     context "when targeting Kernel#lambda" do
       # The first group is the Kernel module named directly: a leading "::" is
       # Ruby's root-namespace prefix and any number of leading "Object::"
-      # segments resolve through Object.const_get to the same top-level Kernel
-      # module, so users cannot bypass the rejection by naming Kernel through
-      # one of these aliases.
+      # segments name the same top-level Kernel module, so users cannot
+      # bypass the rejection by naming Kernel through one of these aliases.
       #
       # The second group names other types that inherit Kernel#lambda without
       # overriding it: every class inherits it, so the target method resolves
@@ -1168,7 +1263,8 @@ RSpec.describe Datadog::DI::Instrumenter do
 
         it "does not report the call and reports evaluation failure" do
           expect(responder).not_to receive(:probe_executed_callback)
-          expect(responder).to receive(:probe_condition_evaluation_failed_callback)
+          expect(responder).to receive(:probe_expression_evaluation_failed_callback)
+            .with(instance_of(Datadog::DI::Context), condition, instance_of(NoMethodError))
           instrumenter.hook_method(probe, responder)
 
           target_call
@@ -1181,11 +1277,23 @@ RSpec.describe Datadog::DI::Instrumenter do
             Datadog::DI::EL::Expression.new(
               "(expression)",
               # We use "arg1" here, actual variable name is not currently available
-              "ref('arg1') == 41"
+              "ref(context, 'arg1') == 41",
             )
           end
 
           include_examples "reports the call"
+
+          it "consults per-probe rate limiting" do
+            expect(probe.rate_limiter).to receive(:allow?).and_return(true)
+
+            hook_method(probe) do |payload|
+              observed_calls << payload
+            end
+
+            target_call
+
+            expect(observed_calls.length).to eq 1
+          end
         end
 
         context "when condition is not met" do
@@ -1193,11 +1301,23 @@ RSpec.describe Datadog::DI::Instrumenter do
             Datadog::DI::EL::Expression.new(
               "(expression)",
               # We use "arg1" here, actual variable name is not currently available
-              "ref('arg1') == 42"
+              "ref(context, 'arg1') == 42",
             )
           end
 
           include_examples "does not report the call"
+
+          it "skips per-probe rate limiting" do
+            expect(probe.rate_limiter).not_to receive(:allow?)
+
+            hook_method(probe) do |payload|
+              observed_calls << payload
+            end
+
+            target_call
+
+            expect(observed_calls.count).to be_zero
+          end
         end
       end
 
@@ -1206,7 +1326,7 @@ RSpec.describe Datadog::DI::Instrumenter do
           let(:condition) do
             Datadog::DI::EL::Expression.new(
               "(expression)",
-              "ref('kwarg') == 42"
+              "ref(context, 'kwarg') == 42",
             )
           end
 
@@ -1217,7 +1337,7 @@ RSpec.describe Datadog::DI::Instrumenter do
           let(:condition) do
             Datadog::DI::EL::Expression.new(
               "(expression)",
-              "ref('kwarg') == 41"
+              "ref(context, 'kwarg') == 41",
             )
           end
 
@@ -1231,11 +1351,38 @@ RSpec.describe Datadog::DI::Instrumenter do
         let(:condition) do
           Datadog::DI::EL::Expression.new(
             "(expression)",
-            "unknown_function('kwarg') == 42"
+            "unknown_function('kwarg') == 42",
           )
         end
 
         include_examples "does not report the call and reports evaluation failure"
+      end
+
+      context "when the responder is a ProcResponder with a failed proc" do
+        let(:propagate_all_exceptions) { false }
+
+        let(:condition) do
+          Datadog::DI::EL::Expression.new(
+            "(expression)",
+            "unknown_function('kwarg') == 42",
+          )
+        end
+
+        it "invokes the failed proc with the context and exception" do
+          observed = []
+          responder = Datadog::DI::ProcResponder.new(
+            proc { |context| observed << [:executed, context] },
+            proc { |context, exc| observed << [:failed, context, exc] },
+          )
+          instrumenter.hook_method(probe, responder)
+
+          target_call
+
+          expect(observed.length).to eq 1
+          expect(observed.first[0]).to eq :failed
+          expect(observed.first[1]).to be_a(Datadog::DI::Context)
+          expect(observed.first[2]).to be_an(Exception)
+        end
       end
     end
 
@@ -1344,6 +1491,555 @@ RSpec.describe Datadog::DI::Instrumenter do
 
           expect(observed_calls).to be_empty
         end
+      end
+    end
+  end
+
+  describe "metric probe availability gate" do
+    let(:logger) do
+      instance_double(Datadog::DI::Logger).tap do |logger|
+        allow(logger).to receive(:trace)
+        allow(logger).to receive(:debug)
+      end
+    end
+
+    let(:metric_probe) do
+      Datadog::DI::Probe.new(
+        id: "1234", type: :metric,
+        type_name: "HookTestClass", method_name: "hook_test_method",
+        metric_kind: :count, metric_name: "probe.metric",
+      )
+    end
+
+    let(:responder) { Datadog::DI::ProcResponder.new(->(_context) {}) }
+
+    after do
+      instrumenter.unhook(metric_probe)
+    end
+
+    context "when the metric emitter is unavailable" do
+      let(:metric_emitter) { nil }
+
+      before do
+        allow(logger).to receive(:warn)
+      end
+
+      it "raises MetricEmissionUnavailable with the dependency reason and installs nothing" do
+        expect do
+          instrumenter.hook(metric_probe, responder)
+        end.to raise_error(
+          Datadog::DI::Error::MetricEmissionUnavailable,
+          "metric probes are unavailable: #{Datadog::DI::Instrumenter::METRIC_DEPENDENCY_REQUIRED_REASON}",
+        )
+
+        expect(metric_probe.instrumentation_module).to be nil
+      end
+
+      it "logs the reason at warn for the first rejected metric probe of the instrumenter" do
+        2.times do
+          expect do
+            instrumenter.hook(metric_probe, responder)
+          end.to raise_error(Datadog::DI::Error::MetricEmissionUnavailable)
+        end
+
+        expect(logger).to have_received(:warn)
+          .with("di: metric probes are unavailable: #{Datadog::DI::Instrumenter::METRIC_DEPENDENCY_REQUIRED_REASON}")
+          .once
+      end
+
+      it "logs the rejection at debug with the probe location" do
+        expect(logger).to receive(:debug) do |&block|
+          expect(block.call).to match(
+            /di: cannot install :metric probe at HookTestClass.hook_test_method \(1234\): metric probes are unavailable/,
+          )
+        end
+
+        expect do
+          instrumenter.hook(metric_probe, responder)
+        end.to raise_error(Datadog::DI::Error::MetricEmissionUnavailable)
+      end
+
+      it "does not raise for log probes" do
+        log_probe = Datadog::DI::Probe.new(
+          id: "1235", type: :log,
+          type_name: "HookTestClass", method_name: "hook_test_method",
+        )
+
+        begin
+          instrumenter.hook(log_probe, responder)
+
+          expect(log_probe.instrumentation_module).to_not be nil
+        ensure
+          instrumenter.unhook(log_probe)
+        end
+      end
+    end
+
+    context "when the metric emitter is available" do
+      it "hooks the metric probe like any method probe" do
+        instrumenter.hook(metric_probe, responder)
+
+        expect(metric_probe.instrumentation_module).to_not be nil
+      end
+    end
+  end
+
+  describe "metric probe execution" do
+    let(:debug_messages) { [] }
+
+    let(:logger) do
+      instance_double(Datadog::DI::Logger).tap do |logger|
+        allow(logger).to receive(:trace)
+        allow(logger).to receive(:debug) { |&block| debug_messages << block.call }
+      end
+    end
+
+    let(:recorded_probes) { [] }
+
+    let(:metric_responder) do
+      Datadog::DI::ProcResponder.new(
+        proc { |_context| fail "metric probes do not invoke the executed callback" },
+        proc { |_context, _exc| fail "metric probes do not invoke the evaluation failed callback" },
+        recorded_proc: proc { |probe| recorded_probes << probe },
+      )
+    end
+
+    let(:probe) do
+      Datadog::DI::Probe.new(
+        id: "metric-execution", type: :metric,
+        type_name: "HookTestClass", method_name: method_name,
+        metric_kind: metric_kind, metric_name: "test.metric",
+        metric_value: metric_value_expression,
+        evaluate_at: evaluate_at,
+        condition: condition_expression,
+      )
+    end
+
+    let(:method_name) { "hook_test_method" }
+
+    let(:metric_kind) { :count }
+
+    let(:metric_value_expression) { nil }
+
+    let(:evaluate_at) { :exit }
+
+    let(:condition_expression) { nil }
+
+    before do
+      allow(metric_emitter).to receive(:record).and_return(true)
+    end
+
+    after do
+      instrumenter.unhook(probe)
+    end
+
+    def hook_metric_probe(probe = self.probe)
+      instrumenter.hook_method(probe, metric_responder)
+    end
+
+    def compiled_ref_expression(reference)
+      compiled, = Datadog::DI::EL::Compiler.new.compile({"ref" => reference})
+      Datadog::DI::EL::Expression.new(reference, compiled)
+    end
+
+    shared_examples "method outcome unchanged" do
+      it "leaves the method result and exceptions unchanged" do
+        hook_metric_probe
+
+        expect(HookTestClass.new.hook_test_method).to eq 42
+
+        expect do
+          HookTestClass.new.exception_method
+        end.to raise_error(HookTestClass::TestException)
+      end
+    end
+
+    context "exit timing" do
+      include_examples "method outcome unchanged"
+
+      context "with no value expression" do
+        it "records 1 per hit for COUNT" do
+          hook_metric_probe
+
+          expect(HookTestClass.new.hook_test_method).to eq 42
+          expect(HookTestClass.new.hook_test_method).to eq 42
+
+          expect(metric_emitter).to have_received(:record).with(probe, 1).twice
+          expect(recorded_probes).to eq [probe, probe]
+        end
+
+        context "with GAUGE kind" do
+          let(:metric_kind) { :gauge }
+
+          it "records 1 per hit" do
+            hook_metric_probe
+
+            expect(HookTestClass.new.hook_test_method).to eq 42
+
+            expect(metric_emitter).to have_received(:record).with(probe, 1).once
+          end
+        end
+      end
+
+      context "with a return value expression" do
+        let(:metric_value_expression) { compiled_ref_expression("@return") }
+
+        it "records the evaluated return value" do
+          hook_metric_probe
+
+          expect(HookTestClass.new.hook_test_method).to eq 42
+
+          expect(metric_emitter).to have_received(:record).with(probe, 42)
+        end
+
+        it "evaluates the value expression without a CPU-time deadline" do
+          expect(metric_value_expression).to receive(:evaluate)
+            .with(an_instance_of(Datadog::DI::Context), evaluation_deadline: Float::INFINITY)
+            .and_call_original
+          hook_metric_probe
+
+          expect(HookTestClass.new.hook_test_method).to eq 42
+
+          expect(metric_emitter).to have_received(:record).with(probe, 42)
+        end
+      end
+
+      context "with a duration expression" do
+        let(:metric_value_expression) { compiled_ref_expression("@duration") }
+        let(:metric_kind) { :gauge }
+
+        it "records the method duration in milliseconds" do
+          hook_metric_probe
+
+          expect(HookTestClass.new.hook_test_method).to eq 42
+
+          expect(metric_emitter).to have_received(:record).with(probe, a_kind_of(Float))
+        end
+      end
+
+      context "when the method raises" do
+        let(:method_name) { "exception_method" }
+
+        it "records for the firing and re-raises the method's exception" do
+          hook_metric_probe
+
+          expect do
+            HookTestClass.new.exception_method
+          end.to raise_error(HookTestClass::TestException)
+
+          expect(metric_emitter).to have_received(:record).with(probe, 1)
+        end
+      end
+
+      context "with a condition" do
+        let(:condition_expression) { compiled_ref_expression("missing") }
+
+        it "records every hit without evaluating the condition" do
+          expect(condition_expression).to_not receive(:satisfied?)
+          hook_metric_probe
+
+          expect(HookTestClass.new.hook_test_method).to eq 42
+
+          expect(metric_emitter).to have_received(:record).with(probe, 1)
+          expect(recorded_probes).to eq [probe]
+        end
+      end
+    end
+
+    context "entry timing" do
+      let(:evaluate_at) { :entry }
+
+      include_examples "method outcome unchanged"
+
+      context "with a return value expression" do
+        let(:metric_value_expression) { compiled_ref_expression("@return") }
+
+        it "records nothing because the return value is not in the entry scope" do
+          hook_metric_probe
+
+          expect(HookTestClass.new.hook_test_method).to eq 42
+
+          expect(metric_emitter).to_not have_received(:record)
+          expect(debug_messages).to include(
+            a_string_starting_with(
+              "di: error evaluating metric probe value: metric-execution: " \
+              "Datadog::DI::Error::ExpressionEvaluationError: Metric value expression evaluated to non-numeric value: NilClass",
+            ),
+          )
+        end
+      end
+
+      context "with an argument value expression" do
+        let(:method_name) { "hook_test_method_with_arg" }
+        let(:metric_value_expression) { compiled_ref_expression("arg1") }
+
+        it "records the entry-time argument value" do
+          hook_metric_probe
+
+          expect(HookTestClass.new.hook_test_method_with_arg(21)).to eq 21
+
+          expect(metric_emitter).to have_received(:record).with(probe, 21)
+        end
+      end
+    end
+
+    context "value coercion" do
+      let(:method_name) { "hook_test_method_with_arg" }
+
+      let(:metric_value_expression) { compiled_ref_expression("arg1") }
+
+      context "Float value for COUNT" do
+        it "passes the float through unchanged" do
+          hook_metric_probe
+
+          expect(HookTestClass.new.hook_test_method_with_arg(1.5)).to eq 1.5
+
+          expect(metric_emitter).to have_received(:record).with(probe, 1.5)
+        end
+      end
+
+      [
+        ["true", true, "non-numeric value: TrueClass"],
+        ["false", false, "non-numeric value: FalseClass"],
+        ["a string", "42", "non-numeric value: String"],
+        ["NaN", Float::NAN, "a value that is not finite: Float"],
+        ["an infinite Float", Float::INFINITY, "a value that is not finite: Float"],
+        ["an Integer beyond the Float range", 10**400, "a value that is not finite: Integer"],
+      ].each do |description, value, message|
+        context "with #{description}" do
+          it "records nothing and logs the evaluation error at debug" do
+            hook_metric_probe
+
+            HookTestClass.new.hook_test_method_with_arg(value)
+
+            expect(metric_emitter).to_not have_received(:record)
+            expect(recorded_probes).to be_empty
+            expect(debug_messages).to include(
+              a_string_starting_with(
+                "di: error evaluating metric probe value: metric-execution: " \
+                "Datadog::DI::Error::ExpressionEvaluationError: Metric value expression evaluated to #{message} (",
+              ),
+            )
+          end
+        end
+      end
+
+      context "nil value from a missing reference" do
+        let(:metric_value_expression) { compiled_ref_expression("undefined_ref") }
+
+        let(:telemetry) { instance_double(Datadog::Core::Telemetry::Component, report: nil) }
+
+        it "records nothing and reports the evaluation error to telemetry" do
+          hook_metric_probe
+
+          expect(HookTestClass.new.hook_test_method_with_arg(21)).to eq 21
+
+          expect(metric_emitter).to_not have_received(:record)
+          expect(telemetry).to have_received(:report)
+            .with(an_instance_of(Datadog::DI::Error::ExpressionEvaluationError), description: "Error evaluating metric probe value")
+        end
+      end
+    end
+
+    context "when the emitter drops the value" do
+      before do
+        allow(metric_emitter).to receive(:record).and_return(false)
+      end
+
+      it "does not invoke the recorded callback" do
+        hook_metric_probe
+
+        expect(HookTestClass.new.hook_test_method).to eq 42
+
+        expect(metric_emitter).to have_received(:record).with(probe, 1)
+        expect(recorded_probes).to be_empty
+      end
+    end
+
+    context "when the recorded callback raises after the value evaluates" do
+      let(:propagate_all_exceptions) { false }
+
+      let(:method_name) { "hook_test_method_with_arg" }
+
+      let(:metric_value_expression) { compiled_ref_expression("arg1") }
+
+      let(:metric_responder) do
+        Datadog::DI::ProcResponder.new(
+          proc { |_context| fail "metric probes do not invoke the executed callback" },
+          recorded_proc: proc { |_probe| raise "recorded callback failure" },
+        )
+      end
+
+      it "reports the failure as an exception of the metric probe processing" do
+        hook_metric_probe
+
+        expect(HookTestClass.new.hook_test_method_with_arg(21)).to eq 21
+
+        expect(debug_messages).to include(
+          a_string_starting_with("di: unhandled exception in metric method probe: RuntimeError: recorded callback failure ("),
+        )
+        expect(debug_messages.grep(/error evaluating metric probe value/)).to be_empty
+      end
+
+      context "with entry timing" do
+        let(:evaluate_at) { :entry }
+
+        it "reports the failure and runs the method" do
+          hook_metric_probe
+
+          expect(HookTestClass.new.hook_test_method_with_arg(21)).to eq 21
+
+          expect(debug_messages).to include(
+            a_string_starting_with("di: unhandled exception in metric method probe: RuntimeError: recorded callback failure ("),
+          )
+        end
+      end
+
+      context "with telemetry" do
+        let(:telemetry) { instance_double(Datadog::Core::Telemetry::Component, report: nil) }
+
+        it "reports the exception to telemetry" do
+          hook_metric_probe
+
+          expect(HookTestClass.new.hook_test_method_with_arg(21)).to eq 21
+
+          expect(telemetry).to have_received(:report)
+            .with(an_instance_of(RuntimeError), description: "Unhandled exception in metric method probe")
+        end
+      end
+
+      context "when DI propagates all exceptions" do
+        let(:propagate_all_exceptions) { true }
+
+        it "raises the exception to the caller of the probed method" do
+          hook_metric_probe
+
+          expect do
+            HookTestClass.new.hook_test_method_with_arg(21)
+          end.to raise_error(RuntimeError, "recorded callback failure")
+        end
+      end
+    end
+
+    context "when the value expression raises an exception other than an evaluation error" do
+      let(:method_name) { "hook_test_method_with_arg" }
+
+      let(:metric_value_expression) { compiled_ref_expression("arg1") }
+
+      before do
+        allow(metric_value_expression).to receive(:evaluate).and_raise(RuntimeError, "evaluator failure")
+      end
+
+      context "when DI propagates all exceptions" do
+        let(:propagate_all_exceptions) { true }
+
+        it "raises the exception to the caller of the probed method" do
+          hook_metric_probe
+
+          expect do
+            HookTestClass.new.hook_test_method_with_arg(21)
+          end.to raise_error(RuntimeError, "evaluator failure")
+          expect(metric_emitter).to_not have_received(:record)
+        end
+      end
+
+      context "when DI does not propagate exceptions" do
+        let(:propagate_all_exceptions) { false }
+
+        it "records nothing and logs the exception at debug" do
+          hook_metric_probe
+
+          expect(HookTestClass.new.hook_test_method_with_arg(21)).to eq 21
+
+          expect(metric_emitter).to_not have_received(:record)
+          expect(debug_messages).to include(
+            a_string_starting_with("di: error evaluating metric probe value: metric-execution: RuntimeError: evaluator failure ("),
+          )
+        end
+      end
+    end
+
+    context "when a probe with a value expression is recorded without an evaluation context" do
+      let(:metric_value_expression) { compiled_ref_expression("arg1") }
+
+      it "raises an internal error" do
+        expect do
+          instrumenter.send(:record_metric, probe, nil, metric_responder)
+        end.to raise_error(Datadog::DI::Error::InternalError, "metric probe value expression without evaluation context")
+      end
+    end
+
+    context "rate limiting" do
+      it "records for every hit regardless of the per-probe rate limit" do
+        probe = Datadog::DI::Probe.new(
+          id: "metric-rate-limit", type: :metric,
+          type_name: "HookTestClass", method_name: "hook_test_method",
+          metric_kind: :count, metric_name: "test.metric",
+          rate_limit: 1,
+        )
+
+        expect(probe.rate_limiter).to_not receive(:allow?)
+        expect(instrumenter.global_log_rate_limiter).to_not receive(:allow?)
+
+        begin
+          hook_metric_probe(probe)
+
+          expect(HookTestClass.new.hook_test_method).to eq 42
+          expect(HookTestClass.new.hook_test_method).to eq 42
+
+          expect(metric_emitter).to have_received(:record).with(probe, 1).twice
+        ensure
+          instrumenter.unhook(probe)
+        end
+      end
+    end
+
+    context "CPU circuit breaker" do
+      let(:propagate_all_exceptions) { false }
+
+      let(:metric_responder) do
+        Datadog::DI::ProcResponder.new(
+          proc { |_context| fail "metric probes do not invoke the executed callback" },
+          recorded_proc: proc { |probe| recorded_probes << probe },
+        ).tap do |responder|
+          allow(responder).to receive(:probe_disabled_callback)
+        end
+      end
+
+      before do
+        allow(settings.dynamic_instrumentation.internal).to receive(:max_processing_time).and_return(0)
+      end
+
+      it "disables the probe after the first firing and stops recording" do
+        hook_metric_probe
+
+        expect(HookTestClass.new.hook_test_method).to eq 42
+        expect(HookTestClass.new.hook_test_method).to eq 42
+
+        expect(probe.enabled?).to be false
+        expect(metric_emitter).to have_received(:record).with(probe, 1).once
+      end
+    end
+
+    context "with a probe on Symbol#==, which the probe type check calls" do
+      let(:probe) do
+        Datadog::DI::Probe.new(
+          id: "metric-symbol-eq", type: :metric,
+          type_name: "Symbol", method_name: "==",
+          metric_kind: :count, metric_name: "symbol.eq",
+        )
+      end
+
+      it "runs the original method in the nested call and records the outer call" do
+        hook_metric_probe
+        begin
+          result = (:metric_probe_left == :metric_probe_right)
+        ensure
+          instrumenter.unhook(probe)
+        end
+
+        expect(result).to be false
+        expect(metric_emitter).to have_received(:record).with(probe, 1).at_least(:once)
       end
     end
   end
@@ -1806,7 +2502,7 @@ RSpec.describe Datadog::DI::Instrumenter do
           let(:condition) do
             Datadog::DI::EL::Expression.new(
               "(expression)",
-              "ref('local') == 42"
+              "ref(context, 'local') == 42",
             )
           end
 
@@ -1822,7 +2518,7 @@ RSpec.describe Datadog::DI::Instrumenter do
           let(:condition) do
             Datadog::DI::EL::Expression.new(
               "(expression)",
-              "ref('local') == 43"
+              "ref(context, 'local') == 43",
             )
           end
 
@@ -1846,7 +2542,7 @@ RSpec.describe Datadog::DI::Instrumenter do
           let(:condition) do
             Datadog::DI::EL::Expression.new(
               "(expression)",
-              "iref('@ivar') == 42"
+              "iref(context, '@ivar') == 42",
             )
           end
 
@@ -1862,7 +2558,7 @@ RSpec.describe Datadog::DI::Instrumenter do
           let(:condition) do
             Datadog::DI::EL::Expression.new(
               "(expression)",
-              "iref('@ivar') == 43"
+              "iref(context, '@ivar') == 43",
             )
           end
 
@@ -1909,11 +2605,8 @@ RSpec.describe Datadog::DI::Instrumenter do
   describe "telemetry reporting" do
     let(:propagate_all_exceptions) { false }
     let(:telemetry) { instance_double(Datadog::Core::Telemetry::Component) }
-    let(:instrumenter) do
-      described_class.new(settings, serializer, logger, code_tracker: code_tracker, telemetry: telemetry)
-    end
 
-    describe "method probe condition evaluation failed callback exceptions" do
+    describe "method probe expression evaluation failed callback exceptions" do
       before do
         Object.const_set(:DITestClass, Class.new do
           def test_method(arg)
@@ -1929,14 +2622,14 @@ RSpec.describe Datadog::DI::Instrumenter do
       let(:probe) do
         Datadog::DI::Probe.new(
           id: 1, type: :log, type_name: "DITestClass", method_name: "test_method",
-          condition: Datadog::DI::EL::Expression.new("(expression)", "undefined_function()")
+          condition: Datadog::DI::EL::Expression.new("(expression)", "undefined_function()"),
         )
       end
 
       let(:responder) do
         double("responder").tap do |r|
           # Allow the callback to be called, but have it raise an error
-          allow(r).to receive(:probe_condition_evaluation_failed_callback).and_raise(StandardError, "callback error")
+          allow(r).to receive(:probe_expression_evaluation_failed_callback).and_raise(StandardError, "callback error")
         end
       end
 
@@ -1946,7 +2639,7 @@ RSpec.describe Datadog::DI::Instrumenter do
         expect(telemetry).to receive(:report) do |exc, description:|
           expect(exc).to be_a(StandardError)
           expect(exc.message).to eq("callback error")
-          expect(description).to eq("Error in probe condition evaluation failed callback")
+          expect(description).to eq("Error in probe expression evaluation failed callback")
         end
 
         begin
@@ -2034,7 +2727,7 @@ RSpec.describe Datadog::DI::Instrumenter do
       end
     end
 
-    describe "line probe condition evaluation failed callback exceptions" do
+    describe "line probe expression evaluation failed callback exceptions" do
       include_context "with code tracking"
 
       before do
@@ -2048,14 +2741,14 @@ RSpec.describe Datadog::DI::Instrumenter do
       let(:probe) do
         Datadog::DI::Probe.new(
           id: 1, type: :log, file: "hook_line_load.rb", line_no: 30,
-          condition: Datadog::DI::EL::Expression.new("(expression)", "undefined_function()")
+          condition: Datadog::DI::EL::Expression.new("(expression)", "undefined_function()"),
         )
       end
 
       let(:responder) do
         double("responder").tap do |r|
           # Allow the callback to be called, but have it raise an error
-          allow(r).to receive(:probe_condition_evaluation_failed_callback).and_raise(StandardError, "callback error")
+          allow(r).to receive(:probe_expression_evaluation_failed_callback).and_raise(StandardError, "callback error")
         end
       end
 
@@ -2065,16 +2758,1203 @@ RSpec.describe Datadog::DI::Instrumenter do
         expect(telemetry).to receive(:report) do |exc, description:|
           expect(exc).to be_a(StandardError)
           expect(exc.message).to eq("callback error")
-          expect(description).to eq("Error in probe condition evaluation failed callback")
+          expect(description).to eq("Error in probe expression evaluation failed callback")
         end
 
         instrumenter.hook_line(probe, responder)
 
         # Trigger the line probe - condition evaluation will fail due to undefined_function()
-        # which will call probe_condition_evaluation_failed_callback, which will raise
+        # which will call probe_expression_evaluation_failed_callback, which will raise
         expect do
           HookLineLoadTestClass.new.test_method_with_local
         end.not_to raise_error
+      end
+    end
+
+    describe "evaluation timeout" do
+      # The constant name is unique per example because the class object
+      # stays in ObjectSpace with its cached Module#name after the
+      # remove_const cleanup, and a fixed name would collide across
+      # examples in name-keyed ObjectSpace walks.
+      let(:timeout_class_name) { :"DITimeoutClass#{SecureRandom.hex(4)}" }
+
+      let(:timeout_class) { Object.const_get(timeout_class_name) }
+
+      before do
+        Object.const_set(timeout_class_name, Class.new do
+          def test_method(arg1)
+            arg1.length
+          end
+        end)
+      end
+
+      after do
+        Object.send(:remove_const, timeout_class_name)
+      end
+
+      before do
+        expect(settings.dynamic_instrumentation).to receive(:max_time_to_evaluate_ms).at_least(:once).and_return(0)
+      end
+
+      let(:guardrails_telemetry) do
+        Datadog::DI::GuardrailsTelemetry.new(telemetry: telemetry)
+      end
+
+      def expect_condition_timeout_skip_metric
+        expect(telemetry).to receive(:inc).with("debugger", "events.skipped", 1,
+          tags: {reason: "evaluationTimeout", event_type: "log", probe_id: 1})
+      end
+
+      # Compiles `arg.filter(@it >= 0).length > 0`, a collection filter over
+      # the positional argument named +arg_name+. With a zero evaluation
+      # budget the cooperative check inside #filter raises immediately,
+      # aborting condition evaluation before any capture happens.
+      def compile_timeout_condition(arg_name)
+        src, regexps = Datadog::DI::EL::Compiler.new.compile(
+          "gt" => [
+            {
+              "len" => {
+                "filter" => [
+                  {"ref" => arg_name},
+                  {"ge" => [{"ref" => "@it"}, 0]},
+                ],
+              },
+            },
+            0,
+          ],
+        )
+        Datadog::DI::EL::Expression.new("#{arg_name}.filter(@it >= 0).length > 0", src, regexps: regexps)
+      end
+
+      let(:responder) do
+        instance_double(Datadog::DI::ProcResponder, probe_executed_callback: nil)
+      end
+
+      let(:probe) do
+        Datadog::DI::Probe.new(
+          id: 1, type: :log, type_name: timeout_class_name.to_s, method_name: "test_method",
+          condition: compile_timeout_condition("arg1"),
+        )
+      end
+
+      context "method probe callback" do
+        it "invokes the expression evaluation failed callback with the timeout and the customer method runs normally" do
+          expect(telemetry).to receive(:inc).with("debugger", "evaluation_timeouts", 1)
+          expect_condition_timeout_skip_metric
+          expect_lazy_log(logger, :debug, /di: probe 1: condition evaluation timed out: Datadog::DI::Error::EvaluationTimeout/)
+
+          expect(responder).to receive(:probe_expression_evaluation_failed_callback) do |context, expr, exc|
+            expect(exc).to be_a(Datadog::DI::Error::EvaluationTimeout)
+          end
+          expect(responder).not_to receive(:probe_executed_callback)
+
+          begin
+            instrumenter.hook_method(probe, responder)
+            expect { timeout_class.new.test_method([1, 2, 3]) }.not_to raise_error
+          ensure
+            instrumenter.unhook_method(probe)
+          end
+        end
+      end
+
+      context "method probe hit after a timeout" do
+        it "evaluates the condition again on the next hit" do
+          allow(logger).to receive(:debug)
+          expect(telemetry).to receive(:inc).with("debugger", "evaluation_timeouts", 1).twice
+          expect(telemetry).to receive(:inc).with("debugger", "events.skipped", 1,
+            tags: {reason: "evaluationTimeout", event_type: "log", probe_id: 1}).twice
+
+          expect(responder).to receive(:probe_expression_evaluation_failed_callback).twice do |context, expr, exc|
+            expect(exc).to be_a(Datadog::DI::Error::EvaluationTimeout)
+          end
+          expect(responder).not_to receive(:probe_executed_callback)
+          expect(probe.condition).to receive(:satisfied?).twice.and_call_original
+
+          begin
+            instrumenter.hook_method(probe, responder)
+            expect { timeout_class.new.test_method([1, 2, 3]) }.not_to raise_error
+            expect { timeout_class.new.test_method([1, 2, 3]) }.not_to raise_error
+          ensure
+            instrumenter.unhook_method(probe)
+          end
+        end
+      end
+
+      context "method probe timeout with propagate_all_exceptions enabled" do
+        let(:propagate_all_exceptions) { true }
+
+        it "keeps the evaluation timeout contained and the customer method runs normally" do
+          expect(telemetry).to receive(:inc).with("debugger", "evaluation_timeouts", 1)
+          expect_condition_timeout_skip_metric
+          expect_lazy_log(logger, :debug, /di: probe 1: condition evaluation timed out: Datadog::DI::Error::EvaluationTimeout/)
+
+          expect(responder).to receive(:probe_expression_evaluation_failed_callback) do |context, expr, exc|
+            expect(exc).to be_a(Datadog::DI::Error::EvaluationTimeout)
+          end
+          expect(responder).not_to receive(:probe_executed_callback)
+
+          begin
+            instrumenter.hook_method(probe, responder)
+            expect { timeout_class.new.test_method([1, 2, 3]) }.not_to raise_error
+          ensure
+            instrumenter.unhook_method(probe)
+          end
+        end
+      end
+
+      context "method probe snapshot through the probe manager" do
+        include_context "with probe manager"
+
+        it "emits an evaluation error snapshot with no captured data" do
+          allow(telemetry).to receive(:inc)
+          allow(logger).to receive(:debug)
+
+          begin
+            instrumenter.hook_method(probe, probe_manager)
+
+            expect { timeout_class.new.test_method([1, 2, 3]) }.not_to raise_error
+          ensure
+            instrumenter.unhook_method(probe)
+          end
+
+          expect(snapshot_payloads.length).to eq 1
+          snapshot = snapshot_payloads.first[:debugger][:snapshot]
+          expect(snapshot[:captures]).to eq({})
+          evaluation_errors = snapshot[:evaluationErrors]
+          expect(evaluation_errors.length).to eq 1
+          expect(evaluation_errors.first[:message]).to match(/EvaluationTimeout/)
+        end
+      end
+
+      context "method probe capture expression timeout through the probe manager" do
+        include_context "with probe manager"
+
+        # The capture expression filters the first positional argument so
+        # its evaluation crosses a cooperative deadline check, which the
+        # zero evaluation budget makes raise immediately.
+        let(:probe) do
+          src, regexps = Datadog::DI::EL::Compiler.new.compile(
+            "filter" => [{"ref" => "arg1"}, {"ge" => [{"ref" => "@it"}, 0]}],
+          )
+          Datadog::DI::Probe.new(
+            id: 1, type: :log, type_name: timeout_class_name.to_s, method_name: "test_method",
+            capture_expressions: [
+              Datadog::DI::CaptureExpression.new(
+                name: "filtered",
+                expr: Datadog::DI::EL::Expression.new("arg1.filter(@it >= 0)", src, regexps: regexps),
+              ),
+            ],
+          )
+        end
+
+        it "emits an evaluation error snapshot with no captured value for the expression" do
+          allow(telemetry).to receive(:inc)
+          allow(telemetry).to receive(:report)
+          allow(logger).to receive(:debug)
+
+          begin
+            instrumenter.hook_method(probe, probe_manager)
+
+            expect { timeout_class.new.test_method([1, 2, 3]) }.not_to raise_error
+          ensure
+            instrumenter.unhook_method(probe)
+          end
+
+          expect(snapshot_payloads.length).to eq 1
+          snapshot = snapshot_payloads.first[:debugger][:snapshot]
+          expect(snapshot.dig(:captures, :return, :captureExpressions)).to eq({})
+          evaluation_errors = snapshot[:evaluationErrors]
+          expect(evaluation_errors.length).to eq 1
+          expect(evaluation_errors.first[:expr]).to eq("filtered")
+          expect(evaluation_errors.first[:message]).to match(/EvaluationTimeout/)
+        end
+      end
+
+      context "method probe template timeout through the probe manager" do
+        include_context "with probe manager"
+
+        # The template holds one expression segment, whose pre-segment
+        # deadline check raises before the segment evaluates under the
+        # zero evaluation budget.
+        let(:probe) do
+          src, regexps = Datadog::DI::EL::Compiler.new.compile("ref" => "arg1")
+          Datadog::DI::Probe.new(
+            id: 1, type: :log, type_name: timeout_class_name.to_s, method_name: "test_method",
+            template_segments: [Datadog::DI::EL::Expression.new("arg1", src, regexps: regexps)],
+          )
+        end
+
+        it "renders the timed-out template as an evaluation error in the emitted message" do
+          allow(telemetry).to receive(:inc)
+          allow(logger).to receive(:debug)
+
+          begin
+            instrumenter.hook_method(probe, probe_manager)
+
+            expect { timeout_class.new.test_method([1, 2, 3]) }.not_to raise_error
+          ensure
+            instrumenter.unhook_method(probe)
+          end
+
+          expect(snapshot_payloads.length).to eq 1
+          snapshot = snapshot_payloads.first[:debugger][:snapshot]
+          expect(snapshot[:evaluationErrors].length).to eq 1
+          expect(snapshot[:evaluationErrors].first[:expr]).to eq("arg1")
+          expect(snapshot[:evaluationErrors].first[:message]).to match(/EvaluationTimeout/)
+          expect(snapshot_payloads.first[:message]).to eq("[evaluation error]")
+        end
+      end
+
+      shared_context "timing-out line probe" do
+        include_context "with code tracking"
+
+        before do
+          load File.join(File.dirname(__FILE__), "hook_line_load.rb")
+        end
+
+        after do
+          instrumenter.unhook(probe)
+        end
+
+        # The condition filters the argument of
+        # HookLineLoadTestClass#test_method_with_arg, whose line 34 the
+        # probe hooks.
+        let(:probe) do
+          Datadog::DI::Probe.new(
+            id: 1, type: :log, file: "hook_line_load.rb", line_no: 34,
+            condition: compile_timeout_condition("arg"),
+          )
+        end
+      end
+
+      context "line probe callback" do
+        include_context "timing-out line probe"
+
+        it "invokes the expression evaluation failed callback with the timeout" do
+          allow(logger).to receive(:debug)
+
+          expect(telemetry).to receive(:inc).with("debugger", "evaluation_timeouts", 1)
+          expect_condition_timeout_skip_metric
+
+          expect(responder).to receive(:probe_expression_evaluation_failed_callback) do |context, expr, exc|
+            expect(exc).to be_a(Datadog::DI::Error::EvaluationTimeout)
+          end
+          expect(responder).not_to receive(:probe_executed_callback)
+
+          instrumenter.hook_line(probe, responder)
+
+          expect { HookLineLoadTestClass.new.test_method_with_arg([1, 2, 3]) }.not_to raise_error
+        end
+      end
+
+      context "line probe hit after a timeout" do
+        include_context "timing-out line probe"
+
+        it "evaluates the condition again on the next hit" do
+          allow(logger).to receive(:debug)
+          expect(telemetry).to receive(:inc).with("debugger", "evaluation_timeouts", 1).twice
+          expect(telemetry).to receive(:inc).with("debugger", "events.skipped", 1,
+            tags: {reason: "evaluationTimeout", event_type: "log", probe_id: 1}).twice
+
+          expect(responder).to receive(:probe_expression_evaluation_failed_callback).twice do |context, expr, exc|
+            expect(exc).to be_a(Datadog::DI::Error::EvaluationTimeout)
+          end
+          expect(responder).not_to receive(:probe_executed_callback)
+          expect(probe.condition).to receive(:satisfied?).twice.and_call_original
+
+          instrumenter.hook_line(probe, responder)
+
+          expect { HookLineLoadTestClass.new.test_method_with_arg([1, 2, 3]) }.not_to raise_error
+          expect { HookLineLoadTestClass.new.test_method_with_arg([1, 2, 3]) }.not_to raise_error
+        end
+      end
+    end
+  end
+
+  describe "interleaved evaluation of the same probe" do
+    include_context "with probe manager"
+
+    let(:telemetry) { instance_double(Datadog::Core::Telemetry::Component).as_null_object }
+
+    # The condition is `len(arg1) == 3 ||
+    # arg1.filter(isUndefined(@it) != true && arg2 == 'outer').length == 2`:
+    # the inner invocation satisfies the first clause alone, while the
+    # outer invocation satisfies the second, whose filter reads arg2 after
+    # the yielding item's nil? check has paused the evaluation.
+    let(:probe) do
+      src, regexps = Datadog::DI::EL::Compiler.new.compile(
+        "or" => [
+          {"eq" => [{"len" => {"ref" => "arg1"}}, 3]},
+          {"eq" => [
+            {"len" => {"filter" => [
+              {"ref" => "arg1"},
+              {"and" => [
+                {"ne" => [{"isUndefined" => {"ref" => "@it"}}, true]},
+                {"eq" => [{"ref" => "arg2"}, "outer"]},
+              ]},
+            ]}},
+            2,
+          ]},
+        ],
+      )
+      condition = Datadog::DI::EL::Expression.new(
+        "len(arg1) == 3 || arg1.filter(isUndefined(@it) != true && arg2 == 'outer').length == 2",
+        src, regexps: regexps,
+      )
+      Datadog::DI::Probe.new(
+        id: 1, type: :log,
+        type_name: "InterleavedEvaluationTestClass", method_name: "test_method",
+        capture_snapshot: true,
+        rate_limit: 100,
+        condition: condition,
+      )
+    end
+
+    let(:yielding_item) do
+      Object.new.tap do |item|
+        item.define_singleton_method(:nil?) do
+          Fiber.yield
+          false
+        end
+      end
+    end
+
+    it "reads each invocation's locals from that invocation's context" do
+      instrumenter.hook_method(probe, probe_manager)
+      begin
+        outer = Fiber.new { InterleavedEvaluationTestClass.new.test_method([yielding_item, 5], "outer") }
+        # The outer condition evaluation pauses inside its filter, at the
+        # yielding item's nil? check.
+        outer.resume
+
+        # The inner invocation of the same probe evaluates and completes
+        # while the outer evaluation is paused mid-iteration.
+        InterleavedEvaluationTestClass.new.test_method([1, 2, 3], "inner")
+        expect(snapshot_payloads.length).to eq(1)
+
+        expect(outer.resume).to eq(2)
+        expect(snapshot_payloads.length).to eq(2)
+      ensure
+        instrumenter.unhook_method(probe)
+      end
+
+      entry_args = snapshot_payloads.map do |payload|
+        payload.dig(:debugger, :snapshot, :captures, :entry, :arguments)
+      end
+      expect(entry_args.map { |args| args[:arg2] }).to contain_exactly(
+        {type: "String", value: "outer"},
+        {type: "String", value: "inner"},
+      )
+    end
+  end
+
+  describe "global rate limiting" do
+    let(:telemetry) { instance_double(Datadog::Core::Telemetry::Component).as_null_object }
+
+    let(:guardrails_telemetry) do
+      Datadog::DI::GuardrailsTelemetry.new(telemetry: telemetry)
+    end
+
+    # Asserts the guardrails skip metric emission for a rejected probe
+    # firing.
+    def expect_rate_limit_skip_metric(reason:, event_type:, probe_id: nil)
+      tags = {reason: reason, event_type: event_type}
+      tags[:probe_id] = probe_id if probe_id
+      expect(telemetry).to receive(:inc).with("debugger", "events.skipped", 1,
+        tags: tags)
+    end
+
+    describe "constants and limiters" do
+      it "builds the global log limiter at its rate" do
+        expect(instrumenter.global_log_rate_limiter).to be_a(Datadog::Core::TokenBucket)
+        expect(instrumenter.global_log_rate_limiter.rate).to eq 5000
+      end
+    end
+
+    describe "#emit? with a correlation sampler" do
+      let(:probe) do
+        Datadog::DI::Probe.new(type_name: "HookTestClass", method_name: "hook_test_method",
+          id: 1, type: :log, capture_snapshot: true, rate_limit: 5000)
+      end
+
+      context "with an active trace" do
+        before do
+          stub_active_trace(123)
+
+          freeze_rate_limiter_clock
+        end
+
+        it "does not consult the instrumenter's hard log limiter for a correlated hit" do
+          expect(instrumenter.global_log_rate_limiter).not_to receive(:allow?)
+
+          expect(instrumenter.send(:emit?, probe)).to be(true)
+        end
+
+        it "applies the sampler's drop to a correlated hit and records the skip metric" do
+          # The first hit establishes the trace's unit and admits; the second
+          # is dropped once PER_PROBE_BUDGET is spent.
+          expect(instrumenter.send(:emit?, probe)).to be(true)
+          expect_rate_limit_skip_metric(reason: "rateLimitTraceBudget", event_type: "snapshot")
+          expect(instrumenter.send(:emit?, probe)).to be(false)
+        end
+
+        it "records the global skip metric when TOP denies a new trace's top probe" do
+          # TOP admits TOP_RATE traces; the next trace's top probe is refused
+          # at the TOP gate and the trace is marked starved.
+          1.upto(Datadog::DI::CorrelationSampler::TOP_RATE) do
+            established = instance_double(Datadog::Tracing::TraceOperation, id: 1)
+            allow(Datadog::DI).to receive(:active_trace).and_return(established)
+            expect(instrumenter.send(:emit?, probe)).to be(true)
+          end
+
+          expect_rate_limit_skip_metric(reason: "rateLimitGlobal", event_type: "snapshot")
+          starved = instance_double(Datadog::Tracing::TraceOperation, id: 2)
+          allow(Datadog::DI).to receive(:active_trace).and_return(starved)
+          expect(instrumenter.send(:emit?, probe)).to be(false)
+        end
+
+        context "with a TOP rate of 0" do
+          let(:correlation_sampler) { Datadog::DI::CorrelationSampler.new(top_rate: 0) }
+
+          it "records the trace-budget skip metric for a starved trace's correlated hit" do
+            trace = instance_double(Datadog::Tracing::TraceOperation, id: 1)
+            allow(Datadog::DI).to receive(:active_trace).and_return(trace)
+
+            # top_rate 0 refuses the top probe and marks the trace starved.
+            expect_rate_limit_skip_metric(reason: "rateLimitGlobal", event_type: "snapshot")
+            expect(instrumenter.send(:emit?, probe)).to be(false)
+
+            # The starved trace's correlated hit drops at its zeroed budget.
+            expect_rate_limit_skip_metric(reason: "rateLimitTraceBudget", event_type: "snapshot")
+            expect(instrumenter.send(:emit?, probe)).to be(false)
+          end
+        end
+      end
+
+      context "without an active trace" do
+        before do
+          stub_no_trace
+
+          freeze_rate_limiter_clock
+        end
+
+        it "admits an uncorrelated capturing hit through the sampler" do
+          expect(instrumenter.global_log_rate_limiter).not_to receive(:allow?)
+
+          expect(instrumenter.send(:emit?, probe)).to be(true)
+        end
+
+        it "drops an uncorrelated capturing hit when the probe's own rate limit denies" do
+          limited_probe = Datadog::DI::Probe.new(type_name: "HookTestClass",
+            method_name: "hook_test_method",
+            id: 1, type: :log, capture_snapshot: true, rate_limit: 1)
+
+          expect(instrumenter.send(:emit?, limited_probe)).to be(true)
+          expect_rate_limit_skip_metric(reason: "rateLimitProbe", event_type: "snapshot", probe_id: 1)
+          expect(instrumenter.send(:emit?, limited_probe)).to be(false)
+        end
+
+        context "with a GLOBAL rate of 1" do
+          let(:correlation_sampler) { Datadog::DI::CorrelationSampler.new(global_rate: 1) }
+
+          it "drops an uncorrelated capturing hit when the sampler's GLOBAL is exhausted" do
+            expect(instrumenter.send(:emit?, probe)).to be(true)
+            expect_rate_limit_skip_metric(reason: "rateLimitGlobal", event_type: "snapshot")
+            expect(instrumenter.send(:emit?, probe)).to be(false)
+          end
+        end
+      end
+
+      context "when the correlation gate raises" do
+        let(:propagate_all_exceptions) { false }
+        let(:telemetry) { instance_double(Datadog::Core::Telemetry::Component) }
+
+        before do
+          stub_active_trace(123)
+        end
+
+        it "fails open through the probe's own rate limit and reports telemetry" do
+          allow(logger).to receive(:debug)
+          expect(instrumenter.correlation_sampler).to receive(:decide).and_raise(StandardError, "gate boom")
+
+          expect(probe.rate_limiter).to receive(:allow?).and_return(true)
+          expect(telemetry).to receive(:report) do |exc, description:|
+            expect(exc).to be_a(StandardError)
+            expect(exc.message).to eq("gate boom")
+            expect(description).to eq("Error in DI correlation gate")
+          end
+          expect(instrumenter.send(:emit?, probe)).to be(true)
+        end
+
+        it "re-raises fatal exceptions" do
+          expect(instrumenter.correlation_sampler).to receive(:decide).and_raise(SystemExit)
+
+          expect { instrumenter.send(:emit?, probe) }.to raise_error(SystemExit)
+        end
+
+        it "fails open when resolving the active trace raises" do
+          allow(logger).to receive(:debug)
+          expect(Datadog::DI).to receive(:active_trace).and_raise(StandardError, "trace boom")
+
+          expect(telemetry).to receive(:report) do |exc, description:|
+            expect(exc).to be_a(StandardError)
+            expect(exc.message).to eq("trace boom")
+            expect(description).to eq("Error in DI correlation gate")
+          end
+          expect(instrumenter.send(:emit?, probe)).to be(true)
+        end
+
+        it "records the per-probe skip metric when the fail-open limiter denies" do
+          allow(logger).to receive(:debug)
+          allow(telemetry).to receive(:report)
+          expect(instrumenter.correlation_sampler).to receive(:decide).and_raise(StandardError, "gate boom")
+          expect(probe.rate_limiter).to receive(:allow?).and_return(false)
+
+          expect_rate_limit_skip_metric(reason: "rateLimitProbe", event_type: "snapshot", probe_id: 1)
+
+          expect(instrumenter.send(:emit?, probe)).to be(false)
+        end
+      end
+    end
+
+    describe "method probe enforcement" do
+      let(:probe) do
+        Datadog::DI::Probe.new(type_name: "HookTestClass", method_name: "hook_test_method",
+          id: 1, type: :log)
+      end
+
+      after do
+        instrumenter.unhook(probe)
+      end
+
+      context "when the global limit rejects" do
+        before do
+          expect(instrumenter.global_log_rate_limiter).to receive(:allow?).and_return(false)
+        end
+
+        it "does not invoke the callback but still runs the target method" do
+          expect_rate_limit_skip_metric(reason: "rateLimitGlobal", event_type: "log")
+
+          hook_method(probe) do |payload|
+            observed_calls << payload
+          end
+
+          expect(HookTestClass.new.hook_test_method).to eq 42
+
+          expect(observed_calls.length).to eq 0
+          expect(logger).to have_received(:trace) do |&block|
+            expect(block.call).to match(/global rate limit \(rateLimitGlobal\)/)
+          end
+        end
+      end
+
+      context "when an uncorrelated capturing probe hits its own rate limit" do
+        let(:probe) do
+          Datadog::DI::Probe.new(type_name: "HookTestClass", method_name: "hook_test_method",
+            id: 1, type: :log, capture_snapshot: true, rate_limit: 1)
+        end
+
+        it "bounds the hit to the probe's own limit without consulting the hard log limiter" do
+          freeze_rate_limiter_clock
+          expect(instrumenter.global_log_rate_limiter).not_to receive(:allow?)
+
+          hook_method(probe) do |payload|
+            observed_calls << payload
+          end
+
+          expect(HookTestClass.new.hook_test_method).to eq 42
+          expect_rate_limit_skip_metric(reason: "rateLimitProbe", event_type: "snapshot", probe_id: 1)
+          expect(HookTestClass.new.hook_test_method).to eq 42
+
+          expect(observed_calls.length).to eq 1
+        end
+      end
+
+      context "when the per-probe limit rejects" do
+        let(:probe) do
+          Datadog::DI::Probe.new(type_name: "HookTestClass", method_name: "hook_test_method",
+            id: 1, type: :log, rate_limit: 0)
+        end
+
+        it "does not consult the global limiter" do
+          expect_rate_limit_skip_metric(reason: "rateLimitProbe", event_type: "log", probe_id: 1)
+
+          expect(instrumenter.global_log_rate_limiter).not_to receive(:allow?)
+
+          hook_method(probe) do |payload|
+            observed_calls << payload
+          end
+
+          expect(HookTestClass.new.hook_test_method).to eq 42
+
+          expect(observed_calls.length).to eq 0
+          expect(logger).to have_received(:trace) do |&block|
+            expect(block.call).to match(/per-probe rate limit \(rateLimitProbe\)/)
+          end
+        end
+      end
+
+      context "when both limits allow" do
+        it "invokes the callback and consumes a global token" do
+          expect(instrumenter.global_log_rate_limiter).to receive(:allow?).and_call_original
+
+          hook_method(probe) do |payload|
+            observed_calls << payload
+          end
+
+          expect(HookTestClass.new.hook_test_method).to eq 42
+
+          expect(observed_calls.length).to eq 1
+        end
+      end
+
+      context "when the global log limit rejects" do
+        let(:propagate_all_exceptions) { false }
+
+        before do
+          expect(instrumenter.global_log_rate_limiter).to receive(:allow?).and_return(false)
+        end
+
+        context "when emitting the skip metric raises" do
+          let(:telemetry) { telemetry_double_raising_on_inc }
+
+          it "raises the telemetry failure out of the probed method" do
+            hook_method(probe) do |payload|
+              observed_calls << payload
+            end
+
+            expect { HookTestClass.new.hook_test_method }.to raise_error(StandardError, "telemetry down")
+
+            expect(observed_calls).to be_empty
+          end
+        end
+
+        context "when telemetry is nil" do
+          let(:telemetry) { nil }
+
+          it "still runs the target method with nothing observed" do
+            hook_method(probe) do |payload|
+              observed_calls << payload
+            end
+
+            expect(HookTestClass.new.hook_test_method).to eq 42
+
+            expect(observed_calls).to be_empty
+          end
+        end
+      end
+    end
+
+    describe "line probe enforcement" do
+      before do
+        expect(di_internal_settings).to receive(:untargeted_trace_points).and_return(true)
+      end
+
+      let(:probe) do
+        Datadog::DI::Probe.new(file: "hook_line.rb", line_no: 3, id: 1, type: :log)
+      end
+
+      after do
+        instrumenter.unhook(probe)
+      end
+
+      context "when the per-probe limit rejects" do
+        let(:probe) do
+          Datadog::DI::Probe.new(file: "hook_line.rb", line_no: 3, id: 1, type: :log,
+            rate_limit: 0)
+        end
+
+        it "does not consult the global limiter" do
+          expect_rate_limit_skip_metric(reason: "rateLimitProbe", event_type: "log", probe_id: 1)
+          expect(instrumenter.global_log_rate_limiter).not_to receive(:allow?)
+
+          # The untargeted TracePoint#enable form is exercised by the
+          # sibling contexts of this describe across the full supported
+          # Ruby matrix (2.6 through 4.0).
+          expect_any_instance_of(TracePoint).to receive(:enable).with(no_args).and_call_original
+
+          hook_line(probe) do |payload|
+            observed_calls << payload
+          end
+
+          HookLineTestClass.new.test_method
+
+          expect(observed_calls).to be_empty
+          expect(logger).to have_received(:trace) do |&block|
+            expect(block.call).to match(/per-probe rate limit \(rateLimitProbe\)/)
+          end
+        end
+      end
+
+      context "when the global limit rejects" do
+        before do
+          expect(instrumenter.global_log_rate_limiter).to receive(:allow?).and_return(false)
+        end
+
+        it "does not invoke the callback" do
+          expect_rate_limit_skip_metric(reason: "rateLimitGlobal", event_type: "log")
+
+          expect_any_instance_of(TracePoint).to receive(:enable).with(no_args).and_call_original
+
+          hook_line(probe) do |payload|
+            observed_calls << payload
+          end
+
+          HookLineTestClass.new.test_method
+
+          expect(observed_calls).to be_empty
+          expect(logger).to have_received(:trace) do |&block|
+            expect(block.call).to match(/global rate limit \(rateLimitGlobal\)/)
+          end
+        end
+      end
+
+      context "when an uncorrelated capturing line probe hits its own rate limit" do
+        let(:probe) do
+          Datadog::DI::Probe.new(file: "hook_line.rb", line_no: 3, id: 1, type: :log,
+            capture_snapshot: true, rate_limit: 1)
+        end
+
+        it "bounds the hit to the probe's own limit without consulting the hard log limiter" do
+          freeze_rate_limiter_clock
+          expect_any_instance_of(TracePoint).to receive(:enable).with(no_args).and_call_original
+          expect(instrumenter.global_log_rate_limiter).not_to receive(:allow?)
+
+          hook_line(probe) do |payload|
+            observed_calls << payload
+          end
+
+          HookLineTestClass.new.test_method
+          expect_rate_limit_skip_metric(reason: "rateLimitProbe", event_type: "snapshot", probe_id: 1)
+          HookLineTestClass.new.test_method
+
+          expect(observed_calls.length).to eq 1
+        end
+      end
+
+      context "when both limits allow" do
+        it "invokes the callback" do
+          expect_any_instance_of(TracePoint).to receive(:enable).with(no_args).and_call_original
+
+          hook_line(probe) do |payload|
+            observed_calls << payload
+          end
+
+          HookLineTestClass.new.test_method
+
+          expect(observed_calls.length).to eq 1
+        end
+      end
+
+      context "re-entrancy guard" do
+        it "holds the guard while processing a hit" do
+          expect_any_instance_of(TracePoint).to receive(:enable).with(no_args).and_call_original
+
+          hook_line(probe) do |_payload|
+            observed_calls << Datadog::DI.in_probe?
+          end
+
+          HookLineTestClass.new.test_method
+
+          expect(observed_calls).to eq([true])
+        end
+
+        context "with a targeted trace point" do
+          include_context "with code tracking"
+
+          let(:hook_line_targeted_path) { File.join(File.dirname(__FILE__), "hook_line_targeted.rb") }
+
+          before do
+            load hook_line_targeted_path
+          end
+
+          let(:probe) do
+            Datadog::DI::Probe.new(file: "hook_line_targeted.rb", line_no: 13, id: 1, type: :log)
+          end
+
+          it "skips a hit nested in other DI processing and keeps the guard held" do
+            target_iseq = code_tracker.iseqs_for_path_suffix(hook_line_targeted_path).last
+            expect_any_instance_of(TracePoint).to receive(:enable).with(target: target_iseq, target_line: 13).and_call_original
+
+            hook_line(probe) do |payload|
+              observed_calls << payload
+            end
+
+            guard_after_hit = nil
+            Datadog::DI.enter_probe
+            begin
+              HookLineTargetedTestClass.new.test_method
+              guard_after_hit = Datadog::DI.in_probe?
+            ensure
+              Datadog::DI.leave_probe
+            end
+
+            expect(observed_calls).to be_empty
+            expect(guard_after_hit).to be(true)
+          end
+        end
+
+        it "short-circuits a method probe nested in the callback's dispatches" do
+          expect_any_instance_of(TracePoint).to receive(:enable).with(no_args).and_call_original
+          stub_active_trace(123)
+
+          capturing_line_probe = Datadog::DI::Probe.new(file: "hook_line.rb", line_no: 3,
+            id: "p-line", type: :log, capture_snapshot: true, rate_limit: 5000)
+          hook_line(capturing_line_probe) do |payload|
+            observed_calls << payload
+          end
+
+          # TraceBudgetLedger#fetch calls WeakRef#weakref_alive? on a second
+          # capturing hit in the same trace. Probe that method so the nested
+          # wrapper must short-circuit under the guard; unguarded, it fires.
+          weakref_probe = Datadog::DI::Probe.new(type_name: "WeakRef",
+            method_name: "weakref_alive?", id: "p-weakref", type: :log,
+            capture_snapshot: true, rate_limit: 5000)
+          weakref_probe_calls = []
+          hook_method(weakref_probe) do |payload|
+            weakref_probe_calls << payload
+          end
+
+          begin
+            HookLineTestClass.new.test_method
+            HookLineTestClass.new.test_method
+            expect(weakref_probe_calls).to be_empty
+
+            # Strong local so GC cannot collect the referent before this unguarded call.
+            weakref_target = Object.new
+            expect(WeakRef.new(weakref_target).weakref_alive?).to be(true)
+          ensure
+            instrumenter.unhook(capturing_line_probe)
+            instrumenter.unhook(weakref_probe)
+          end
+
+          expect(weakref_probe_calls.length).to eq 1
+          expect(observed_calls.length).to eq 1
+        end
+      end
+    end
+
+    describe "condition error enforcement" do
+      let(:propagate_all_exceptions) { false }
+
+      before do
+        Object.const_set(:DITestClass, Class.new do
+          def test_method(arg)
+            arg + 1
+          end
+        end)
+      end
+
+      after do
+        instrumenter.unhook(probe)
+        manager.close
+        Object.send(:remove_const, :DITestClass)
+      end
+
+      let(:probe) do
+        Datadog::DI::Probe.new(
+          id: 1, type: :log, type_name: "DITestClass", method_name: "test_method",
+          capture_snapshot: true,
+          condition: Datadog::DI::EL::Expression.new("(expression)", "undefined_function()"),
+        )
+      end
+
+      let(:probe_notification_builder) do
+        instance_double(Datadog::DI::ProbeNotificationBuilder)
+      end
+
+      let(:probe_notifier_worker) do
+        instance_double(Datadog::DI::ProbeNotifierWorker)
+      end
+
+      let(:probe_repository) do
+        Datadog::DI::ProbeRepository.new
+      end
+
+      let(:manager) do
+        Datadog::DI::ProbeManager.new(settings, instrumenter, probe_notification_builder,
+          probe_notifier_worker, logger, probe_repository)
+      end
+
+      let(:snapshot) { double("snapshot") }
+
+      before do
+        allow(probe_notification_builder).to receive(:build_condition_evaluation_failed)
+          .and_return(snapshot)
+      end
+
+      context "with no active trace" do
+        before do
+          stub_no_trace
+        end
+
+        context "when the process-wide GLOBAL budget admits a condition error" do
+          it "emits the condition error snapshot through the probe manager" do
+            # The condition-error path must not draw the probe's base rate
+            # limit: evaluation errors must not consume the probe's snapshot
+            # allowance.
+            expect(probe.rate_limiter).not_to receive(:allow?)
+            expect(probe_notifier_worker).to receive(:add_snapshot).with(snapshot, probe: probe)
+
+            instrumenter.hook_method(probe, manager)
+
+            expect(DITestClass.new.test_method(42)).to eq 43
+          end
+        end
+
+        context "when the process-wide GLOBAL budget rejects a condition error" do
+          before do
+            expect(instrumenter.correlation_sampler).to receive(:admit_process_wide_snapshot?).and_return(false)
+          end
+
+          it "does not emit the condition error snapshot and emits the rateLimitGlobal skip metric" do
+            expect(probe_notification_builder).not_to receive(:build_condition_evaluation_failed)
+            expect(probe_notifier_worker).not_to receive(:add_snapshot)
+            expect(telemetry).to receive(:inc).with("debugger", "events.skipped", 1,
+              tags: {reason: "rateLimitGlobal", event_type: "snapshot"})
+
+            instrumenter.hook_method(probe, manager)
+
+            expect(DITestClass.new.test_method(42)).to eq 43
+
+            expect(logger).to have_received(:trace) do |&block|
+              expect(block.call).to match(/global rate limit \(rateLimitGlobal\)/)
+            end
+          end
+
+          context "when emitting the skip metric raises" do
+            let(:telemetry) { telemetry_double_raising_on_inc }
+
+            it "contains the telemetry failure in the condition error callback and completes the probed method" do
+              expect(telemetry).to receive(:report).with(instance_of(StandardError),
+                description: "Error in probe expression evaluation failed callback")
+              expect_lazy_log(logger, :debug,
+                /error in probe expression evaluation failed callback.*StandardError.*telemetry down/)
+
+              instrumenter.hook_method(probe, manager)
+
+              expect(DITestClass.new.test_method(42)).to eq 43
+            end
+          end
+        end
+
+        context "when the per-probe limiter rejects a condition error" do
+          before do
+            allow(probe).to receive(:condition_evaluation_failed_rate_limiter)
+              .and_return(instance_double(Datadog::Core::TokenBucket, allow?: false))
+          end
+
+          it "does not emit the condition error snapshot and emits no events.skipped metric" do
+            expect(instrumenter).not_to receive(:admit_condition_error_snapshot?)
+            expect(probe_notification_builder).not_to receive(:build_condition_evaluation_failed)
+            expect(probe_notifier_worker).not_to receive(:add_snapshot)
+            expect(telemetry).not_to receive(:inc)
+
+            instrumenter.hook_method(probe, manager)
+
+            expect(DITestClass.new.test_method(42)).to eq 43
+
+            expect(logger).to have_received(:trace) do |&block|
+              expect(block.call).to match(/per-probe rate limit \(evaluationErrorThrottled\)/)
+            end
+          end
+        end
+      end
+
+      context "with an active trace" do
+        before do
+          stub_active_trace(123)
+        end
+
+        context "when the trace's budget admits the condition error" do
+          it "emits the condition error snapshot through the trace's coordinated decision" do
+            expect(probe_notifier_worker).to receive(:add_snapshot).with(snapshot, probe: probe)
+
+            instrumenter.hook_method(probe, manager)
+
+            expect(DITestClass.new.test_method(42)).to eq 43
+          end
+
+          it "charges the condition error emission to the trace's per-probe budget" do
+            rate_limiter_time = Datadog::Core::Utils::Time.get_time
+            allow(Datadog::Core::Utils::Time).to receive(:get_time) { rate_limiter_time }
+            allow(probe_notifier_worker).to receive(:add_snapshot)
+
+            instrumenter.hook_method(probe, manager)
+
+            expect(DITestClass.new.test_method(42)).to eq 43
+            expect(probe_notification_builder).to have_received(:build_condition_evaluation_failed).once
+            expect(probe_notifier_worker).to have_received(:add_snapshot).once
+
+            # Advance past the per-probe condition-error limiter's one-second
+            # window; the trace's emission counters hold their consumed state.
+            rate_limiter_time += 2
+
+            expect_rate_limit_skip_metric(reason: "rateLimitTraceBudget", event_type: "snapshot")
+
+            expect(DITestClass.new.test_method(42)).to eq 43
+            expect(probe_notification_builder).to have_received(:build_condition_evaluation_failed).once
+            expect(probe_notifier_worker).to have_received(:add_snapshot).once
+          end
+        end
+
+        context "when the trace is starved" do
+          let(:correlation_sampler) { Datadog::DI::CorrelationSampler.new(top_rate: 0) }
+
+          let(:starving_probe) do
+            Datadog::DI::Probe.new(
+              id: 2, type: :log, type_name: "DITestClass", method_name: "test_method",
+              capture_snapshot: true,
+            )
+          end
+
+          after do
+            instrumenter.unhook(starving_probe)
+          end
+
+          it "emits no condition error snapshot and records the trace-budget skip metric" do
+            instrumenter.hook_method(probe, manager)
+            # Hooked last, the starving probe's wrapper runs first: its
+            # capturing hit meets the TOP gate, which refuses at rate 0 and
+            # starves the trace, so the condition error then meets the
+            # starved budget.
+            instrumenter.hook_method(starving_probe, manager)
+
+            expect_rate_limit_skip_metric(reason: "rateLimitGlobal", event_type: "snapshot")
+            expect_rate_limit_skip_metric(reason: "rateLimitTraceBudget", event_type: "snapshot")
+            expect(probe_notification_builder).not_to receive(:build_condition_evaluation_failed)
+            expect(probe_notification_builder).not_to receive(:build_executed)
+            expect(probe_notifier_worker).not_to receive(:add_snapshot)
+
+            expect(DITestClass.new.test_method(42)).to eq 43
+          end
+        end
+
+        context "when a non-capturing probe's condition fails" do
+          let(:correlation_sampler) { Datadog::DI::CorrelationSampler.new(top_rate: 0) }
+
+          let(:probe) do
+            Datadog::DI::Probe.new(
+              id: 1, type: :log, type_name: "DITestClass", method_name: "test_method",
+              condition: Datadog::DI::EL::Expression.new("(expression)", "undefined_function()"),
+            )
+          end
+
+          it "admits the condition error through the process-wide GLOBAL token" do
+            # TOP at rate 0 starves every capturing trace; a non-capturing
+            # probe is exempt from coordination, so its condition error draws
+            # the GLOBAL token instead of the trace decision.
+            expect(probe_notifier_worker).to receive(:add_snapshot).with(snapshot, probe: probe)
+
+            instrumenter.hook_method(probe, manager)
+
+            expect(DITestClass.new.test_method(42)).to eq 43
+          end
+        end
+
+        context "when the admission gate raises" do
+          it "fails open, emits the condition error and reports the gate error" do
+            allow(logger).to receive(:debug)
+            expect(instrumenter.correlation_sampler).to receive(:decide).and_raise(StandardError, "gate boom")
+            expect(telemetry).to receive(:report) do |exc, description:|
+              expect(exc).to be_a(StandardError)
+              expect(exc.message).to eq("gate boom")
+              expect(description).to eq("Error in DI correlation gate")
+            end
+            expect(probe_notifier_worker).to receive(:add_snapshot).with(snapshot, probe: probe)
+
+            instrumenter.hook_method(probe, manager)
+
+            expect(DITestClass.new.test_method(42)).to eq 43
+          end
+
+          it "re-raises fatal gate exceptions out of the probed method" do
+            expect(instrumenter.correlation_sampler).to receive(:decide).and_raise(SystemExit)
+
+            instrumenter.hook_method(probe, manager)
+
+            expect { DITestClass.new.test_method(42) }.to raise_error(SystemExit)
+          end
+        end
+      end
+    end
+  end
+
+  describe "guardrails metric emission through the probe lifecycle" do
+    before do
+      Object.const_set(:DIGuardrailsTestClass, Class.new do
+        def deep_arg_method(arg)
+          42
+        end
+      end)
+    end
+
+    after do
+      Object.send(:remove_const, :DIGuardrailsTestClass)
+    end
+
+    let(:telemetry) { instance_double(Datadog::Core::Telemetry::Component).as_null_object }
+
+    let(:guardrails_telemetry) do
+      Datadog::DI::GuardrailsTelemetry.new(telemetry: telemetry)
+    end
+
+    context "when a capture limit truncates the snapshot" do
+      let(:serializer) do
+        Datadog::DI::Serializer.new(settings, redactor, logger: logger, guardrails_telemetry: guardrails_telemetry, telemetry: nil)
+      end
+
+      let(:probe) do
+        Datadog::DI::Probe.new(id: 1, type: :log, type_name: "DIGuardrailsTestClass",
+          method_name: "deep_arg_method", capture_snapshot: true)
+      end
+
+      after do
+        instrumenter.unhook(probe)
+      end
+
+      it "still captures the truncated snapshot and emits the capture.incomplete metric" do
+        expect(telemetry).to receive(:inc).with("debugger", "capture.incomplete", 1,
+          tags: {reason: "depth", event_type: "snapshot"})
+
+        hook_method(probe) { |payload| observed_calls << payload }
+
+        # The Ruby 2.x method wrapper moves a trailing Hash argument into
+        # keyword arguments (Instrumenter#kwargs_from_splat); wrapping the
+        # hash in an array keeps it a positional argument on every
+        # supported Ruby version.
+        expect(DIGuardrailsTestClass.new.deep_arg_method([{a: {b: {c: 1}}}])).to eq 42
+
+        expect(observed_calls.length).to eq 1
+        inner = observed_calls.first.serialized_entry_args[:arg1]
+        expect(inner.dig(:elements, 0, :entries, 0, 1, :notCapturedReason)).to eq "depth"
+      end
+    end
+
+    context "when capture expression evaluation exceeds the capture time budget" do
+      before do
+        allow(settings.dynamic_instrumentation).to receive(:max_time_to_serialize_ms).and_return(0)
+      end
+
+      let(:probe) do
+        Datadog::DI::Probe.new(id: 1, type: :log, type_name: "DIGuardrailsTestClass",
+          method_name: "deep_arg_method", capture_snapshot: false, evaluate_at: :entry,
+          capture_expressions: [Datadog::DI::CaptureExpression.new(name: "x", expr: nil)])
+      end
+
+      after do
+        instrumenter.unhook(probe)
+      end
+
+      it "skips the capture expression and emits the evaluationTimeout skip metric" do
+        expect(telemetry).to receive(:inc).with("debugger", "events.skipped", 1,
+          tags: {reason: "evaluationTimeout", event_type: "log", probe_id: 1})
+
+        hook_method(probe) { |payload| observed_calls << payload }
+
+        expect(DIGuardrailsTestClass.new.deep_arg_method(42)).to eq 42
+
+        expect(observed_calls.length).to eq 1
       end
     end
   end

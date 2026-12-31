@@ -8,6 +8,7 @@ require_relative "../core/transport/http/api/endpoint"
 require_relative "../core/transport/http/api/instance"
 require_relative "../core/transport/parcel"
 require_relative "../core/transport/request"
+require_relative "../version"
 
 module Datadog
   module OpenFeature
@@ -17,7 +18,7 @@ module Datadog
         class Spec
           def initialize
             @endpoint = Core::Transport::HTTP::API::Endpoint.new(
-              :post, "/evp_proxy/v2/api/v2/exposures"
+              :post, "/evp_proxy/v2/api/v2/exposures",
             )
           end
 
@@ -27,6 +28,8 @@ module Datadog
               request_env.headers["Content-Type"] = env.request.parcel.content_type
               request_env.headers[Core::EVP::SUBDOMAIN_HEADER_NAME] =
                 Core::EVP::EVENT_PLATFORM_INTAKE_SUBDOMAIN
+              request_env.headers["DD-EVP-ORIGIN"] = "dd-trace-rb"
+              request_env.headers["DD-EVP-ORIGIN-VERSION"] = Datadog::VERSION::STRING
               request_env.body = env.request.parcel.data
 
               block.call(request_env)
@@ -40,7 +43,7 @@ module Datadog
         class FlagevaluationsSpec
           def initialize
             @endpoint = Core::Transport::HTTP::API::Endpoint.new(
-              :post, "/evp_proxy/v2/api/v2/flagevaluation"
+              :post, "/evp_proxy/v2/api/v2/flagevaluation",
             )
           end
 
@@ -49,6 +52,8 @@ module Datadog
               request_env.headers["Content-Type"] = env.request.parcel.content_type
               request_env.headers[Core::EVP::SUBDOMAIN_HEADER_NAME] =
                 Core::EVP::EVENT_PLATFORM_INTAKE_SUBDOMAIN
+              request_env.headers["DD-EVP-ORIGIN"] = "dd-trace-rb"
+              request_env.headers["DD-EVP-ORIGIN-VERSION"] = Datadog::VERSION::STRING
               request_env.body = env.request.parcel.data
 
               block.call(request_env)
@@ -59,7 +64,7 @@ module Datadog
         def self.build(agent_settings:, logger:)
           Core::Transport::HTTP.build(
             agent_settings: agent_settings,
-            logger: logger
+            logger: logger,
           ) { |t| t.api("exposures", HTTP::Spec.new) }.to_transport(self)
         end
 
@@ -67,7 +72,7 @@ module Datadog
         def self.build_flagevaluations(agent_settings:, logger:)
           Core::Transport::HTTP.build(
             agent_settings: agent_settings,
-            logger: logger
+            logger: logger,
           ) { |t| t.api("flagevaluations", HTTP::FlagevaluationsSpec.new) }.to_transport(self)
         end
 
@@ -80,7 +85,7 @@ module Datadog
           encoder = Core::Encoding::JSONEncoder
           parcel = Core::Transport::Parcel.new(
             encoder.encode(payload),
-            content_type: encoder.content_type
+            content_type: encoder.content_type,
           )
           request = Core::Transport::Request.new(parcel)
 
@@ -101,7 +106,7 @@ module Datadog
           encoder = Core::Encoding::JSONEncoder
           parcel = Core::Transport::Parcel.new(
             encoder.encode(payload),
-            content_type: encoder.content_type
+            content_type: encoder.content_type,
           )
           request = Core::Transport::Request.new(parcel)
 

@@ -5,6 +5,7 @@ require "datadog/tracing/span"
 require "datadog/tracing/trace_segment"
 require "datadog/core/utils/at_fork_monkey_patch"
 require "socket"
+require "json"
 require "timeout"
 
 # Integration tests for the native trace exporter's fork-safety and
@@ -129,24 +130,24 @@ RSpec.describe "Native transport fork safety and cancellation" do
     end
   end
 
-  # Accepts connections, signals (via a pipe) that a request has arrived and is
-  # in-flight, waits a fixed delay, then answers with `200 OK`. The delay lets a
-  # test fork WHILE a send is mid-flight (the agent has received the request but
-  # not yet replied), so the fork's `:before` hook must wait for the in-flight
-  # send to drain before tearing down the runtime.
-  class DelayingMockAgent # rubocop:disable Lint/ConstantDefinitionInBlock
+  # Holds the first trace request until the parent explicitly releases it. This
+  # gives the tests a deterministic in-flight send without timing sleeps.
+  class BlockingMockAgent # rubocop:disable Lint/ConstantDefinitionInBlock
     attr_reader :port
 
-    def initialize(delay:)
-      @read_io, @write_io = IO.pipe
+    def initialize
+      @request_read, @request_write = IO.pipe
+      @release_read, @release_write = IO.pipe
       server = TCPServer.new("127.0.0.1", 0)
       @port = server.addr[1]
 
       @pid = fork do
-        @read_io.close
+        @request_read.close
+        @release_write.close
         body = '{"rate_by_service":{"service:,env:":1.0}}'
         response = "HTTP/1.1 200 OK\r\nContent-Length: #{body.bytesize}\r\n" \
                    "Content-Type: application/json\r\n\r\n#{body}"
+        blocked_trace = false
 
         loop do
           client = begin
@@ -164,14 +165,11 @@ RSpec.describe "Native transport fork safety and cancellation" do
             end
             c.read(content_length) if content_length > 0
 
-            # Signal that the request has arrived and is in-flight, THEN delay
-            # before replying so the send stays in-flight for `delay` seconds.
-            begin
-              @write_io.write("x")
-            rescue
-              nil
+            if !blocked_trace && request_line.include?("/v0.")
+              blocked_trace = true
+              @request_write.write("x")
+              @release_read.read(1)
             end
-            sleep delay
 
             c.print response
           rescue # rubocop:disable Lint/SuppressedException
@@ -186,24 +184,26 @@ RSpec.describe "Native transport fork safety and cancellation" do
       end
 
       server.close
-      @write_io.close
+      @request_write.close
+      @release_read.close
     end
 
     # Block until the agent has received at least one request (send in-flight).
     def wait_for_connection(timeout: 5)
-      ready = IO.select([@read_io], nil, nil, timeout)
+      ready = IO.select([@request_read], nil, nil, timeout)
       raise "Timed out waiting for the native send to reach the mock agent" unless ready
 
-      @read_io.read(1)
+      @request_read.read(1)
+    end
+
+    def release
+      @release_write.write("x")
     end
 
     def stop
       NativeTransportForkIsolation.reap_process(@pid)
-      begin
-        @read_io.close
-      rescue
-        nil
-      end
+      @request_read.close unless @request_read.closed?
+      @release_write.close unless @release_write.closed?
     end
   end
 
@@ -215,24 +215,18 @@ RSpec.describe "Native transport fork safety and cancellation" do
   module AtForkRegistryHelpers # rubocop:disable Lint/ConstantDefinitionInBlock
     module_function
 
-    STAGES = {
-      before: :AT_FORK_BEFORE_BLOCKS,
-      parent: :AT_FORK_PARENT_BLOCKS,
-      child: :AT_FORK_CHILD_BLOCKS,
-    }.freeze
-
     def snapshot_and_clear
-      STAGES.each_with_object({}) do |(stage, const), saved|
-        array = Datadog::Core::Utils::AtForkMonkeyPatch.const_get(const)
-        saved[stage] = array.dup
-        array.clear
-      end
+      registry = Datadog::Core::Utils::AtForkMonkeyPatch
+      snapshot = registry.snapshot_at_fork_blocks
+      registry.send(
+        :replace_at_fork_blocks,
+        {before: [].freeze, parent: [].freeze, child: [].freeze}.freeze,
+      )
+      snapshot
     end
 
     def restore(saved)
-      STAGES.each do |stage, const|
-        Datadog::Core::Utils::AtForkMonkeyPatch.const_get(const).replace(saved[stage])
-      end
+      Datadog::Core::Utils::AtForkMonkeyPatch.send(:replace_at_fork_blocks, saved)
     end
   end
 
@@ -255,7 +249,7 @@ RSpec.describe "Native transport fork safety and cancellation" do
     Datadog::Core::Utils::AtForkMonkeyPatch.apply! if fork_hooks
 
     @mock_agent = yield
-    agent_settings = Struct.new(:url).new("http://127.0.0.1:#{@mock_agent.port}")
+    agent_settings = Struct.new(:url, :timeout_seconds).new("http://127.0.0.1:#{@mock_agent.port}", timeout_seconds)
     @transport = Datadog::Tracing::Transport::Native::Transport.new(
       agent_settings: agent_settings,
       logger: Logger.new(File::NULL),
@@ -287,6 +281,16 @@ RSpec.describe "Native transport fork safety and cancellation" do
     end
   end
 
+  let(:timeout_seconds) { 30 }
+
+  # Waits until the thread parks on its blocking operation, then asserts it
+  # stayed alive. A thread parked on a blocking operation reports its status
+  # as "sleep".
+  def wait_until_blocked(thread, timeout: 5)
+    try_wait_until(seconds: timeout) { thread.status == "sleep" || !thread.alive? }
+    expect(thread).to be_alive
+  end
+
   # ===========================================================================
   # 1. Fork lifecycle
   # ===========================================================================
@@ -297,6 +301,59 @@ RSpec.describe "Native transport fork safety and cancellation" do
 
     let(:transport) { @transport }
     let(:exporter) { transport.instance_variable_get(:@exporter) }
+
+    context "after resetting component fork hooks" do
+      reset_at_fork_monkey_patch_for_components!
+
+      it "can fork again and send from the grandchild" do
+        expect_in_fork do
+          expect_in_fork do
+            expect(transport.send_traces([build_trace(name: "grandchild.op")]).first.ok?).to be(true)
+          end
+        end
+
+        expect(transport.send_traces([build_trace(name: "parent.op")]).first.ok?).to be(true)
+      end
+    end
+
+    it "can collect a closed exporter after forking without a parent GC" do
+      gc_disabled = GC.disable
+      retired = Datadog::Tracing::Transport::Native::Transport.new(
+        agent_settings: Struct.new(:url, :timeout_seconds).new("http://127.0.0.1:#{@mock_agent.port}", timeout_seconds),
+        logger: Logger.new(File::NULL),
+      )
+      retired.close
+      reader, writer = IO.pipe
+      pid = fork do
+        reader.close
+        GC.enable
+        GC.start
+        writer.write("collected")
+        writer.close
+        exit! 0
+      end
+      writer.close
+
+      expect(IO.select([reader], nil, nil, 5)).not_to be_nil
+      expect(reader.read).to eq("collected")
+    ensure
+      GC.enable unless gc_disabled
+      reader&.close unless reader&.closed?
+      writer&.close unless writer&.closed?
+      NativeTransportForkIsolation.reap_process(pid) if pid
+      retired&.close
+    end
+
+    it "allows snapshotted fork hooks to finish after close" do
+      hooks = Datadog::Core::Utils::AtForkMonkeyPatch.snapshot_at_fork_blocks
+      transport.close
+
+      [:before, :parent].each do |stage|
+        expect {
+          Datadog::Core::Utils::AtForkMonkeyPatch.run_at_fork_blocks(stage, snapshot: hooks)
+        }.not_to raise_error
+      end
+    end
 
     it "sends successfully from both the parent and a forked child, and fires the parent-side hooks" do
       # Spy on the lifecycle hooks but keep their real behaviour, so we can
@@ -344,11 +401,118 @@ RSpec.describe "Native transport fork safety and cancellation" do
       # Parent still works after the fork.
       expect(transport.send_traces([build_trace]).first.ok?).to be(true)
     end
+
+    it "restores the parent and unlocks sends when fork fails" do
+      hooks = transport.instance_variable_get(:@fork_hooks)
+      saved_at_fork = AtForkRegistryHelpers.snapshot_and_clear
+      Datadog::Core::Utils::AtForkMonkeyPatch.at_fork_blocks(**hooks)
+
+      allow(exporter).to receive(:_native_before_fork).and_call_original
+      allow(exporter).to receive(:_native_after_fork_in_parent).and_call_original
+      allow(exporter).to receive(:_native_after_fork_in_child).and_call_original
+
+      failing_process = Module.new do
+        define_singleton_method(:_fork) { raise Errno::EAGAIN }
+      end
+      failing_process.singleton_class.prepend(
+        Datadog::Core::Utils::AtForkMonkeyPatch::ProcessMonkeyPatch,
+      )
+
+      expect { failing_process._fork }.to raise_error(Errno::EAGAIN)
+      expect(exporter).to have_received(:_native_before_fork).once
+      expect(exporter).to have_received(:_native_after_fork_in_parent).once
+      expect(exporter).to_not have_received(:_native_after_fork_in_child)
+      expect(transport.send_traces([build_trace(name: "after-failed-fork.op")]).first.ok?).to be(true)
+    ensure
+      AtForkRegistryHelpers.restore(saved_at_fork) if saved_at_fork
+    end
+
+    it "keeps send observations local across a fork" do
+      send_report = lambda do
+        report = nil
+        responses = exporter._native_send_traces([build_trace.spans], false) { |value| report = value }
+        raise "native send failed" unless responses.first.ok?
+        report
+      end
+      before_fork = send_report.call
+      reader, writer = IO.pipe
+      pid = fork do
+        reader.close
+        writer.write(JSON.generate(send_report.call))
+        writer.close
+        transport.close
+        exit! 0
+      end
+      writer.close
+      child_report = Timeout.timeout(15) { JSON.parse(reader.read, symbolize_names: true) }
+      status = Timeout.timeout(15) { Process.wait2(pid).last }
+      pid = nil
+      expect(status).to be_success
+
+      [before_fork, child_report, send_report.call].each do |report|
+        expect(report).to include(requests_count: 1, responses_count: 1, status_code: 200,
+          chunks_sent: 1, spans_enqueued_for_serialization: 1)
+        expect(report.fetch(:bytes_sent)).to be > 0
+      end
+    ensure
+      reader&.close unless reader&.closed?
+      writer&.close unless writer&.closed?
+      NativeTransportForkIsolation.reap_process(pid)
+    end
+
+    it "restores the parent when a later global before-fork hook raises" do
+      error = RuntimeError.new("later before-fork hook failed")
+      fork_called = Queue.new
+      Datadog::Core::Utils::AtForkMonkeyPatch.at_fork_blocks(
+        before: proc { raise error },
+        parent: proc {},
+        child: proc {},
+      )
+
+      allow(exporter).to receive(:_native_before_fork).and_call_original
+      allow(exporter).to receive(:_native_after_fork_in_parent).and_call_original
+
+      process_module = Module.new do
+        define_singleton_method(:_fork) do
+          fork_called << true
+          1234
+        end
+      end
+      process_module.singleton_class.prepend(
+        Datadog::Core::Utils::AtForkMonkeyPatch::ProcessMonkeyPatch,
+      )
+
+      expect { process_module._fork }.to raise_error(error)
+      expect(fork_called).to be_empty
+      expect(exporter).to have_received(:_native_before_fork).once
+      expect(exporter).to have_received(:_native_after_fork_in_parent).once
+      expect(transport.send_traces([build_trace(name: "after-before-failure.op")]).first.ok?).to be(true)
+    end
   end
 
   # ===========================================================================
   # 2. Cooperative cancellation / interrupt propagation
   # ===========================================================================
+  describe "configured request timeout" do
+    let(:timeout_seconds) { 1 }
+
+    around do |example|
+      run_with_transport(example, stop_agent_first: true) { SilentMockAgent.new }
+    end
+
+    it "times out against an Agent that accepts connections without responding" do
+      sender = Thread.new { @transport.send_traces([build_trace(name: "timeout.op")]) }
+      @mock_agent.wait_for_connection
+
+      # Allow all retry attempts and backoff, but not the native default of 3s per attempt.
+      expect(sender.join(15)).to be(sender)
+      expect(sender.value.first.internal_error?).to be(true)
+    ensure
+      sender&.kill
+      sender&.join
+    end
+  end
+
   describe "cooperative cancellation" do
     around do |example|
       run_with_transport(example, stop_agent_first: true) { SilentMockAgent.new }
@@ -373,8 +537,7 @@ RSpec.describe "Native transport fork safety and cancellation" do
       # Wait until the send has actually reached the agent and is blocked
       # waiting for a response that never comes.
       mock_agent.wait_for_connection(timeout: 10)
-      # Give the request a beat to settle into the blocking read.
-      sleep 0.2
+      wait_until_blocked(sender)
 
       kill_started = Datadog::Core::Utils::Time.get_time
       sender.kill
@@ -403,21 +566,33 @@ RSpec.describe "Native transport fork safety and cancellation" do
   # releases the GVL, and `_native_before_fork` tears down/replaces the runtime,
   # so forking mid-send would leave the child with a half-completed send and
   # Rust-internal locks (deadlock/crash). The transport guards this with a
-  # per-transport mutex held across the fork: the `:before` hook blocks until
-  # any in-flight send drains before `_native_before_fork` runs.
+  # per-transport mutex held across the fork: the `:before` hook pauses the
+  # shared runtime, then blocks until any in-flight send drains.
   describe "fork while a send is in-flight" do
-    # Keep the delay comfortably larger than the slack we allow when asserting
-    # the fork blocked for the send to drain.
-    AGENT_DELAY = 1.0 # rubocop:disable Lint/ConstantDefinitionInBlock
-
     around do |example|
-      run_with_transport(example, fork_hooks: true) { DelayingMockAgent.new(delay: AGENT_DELAY) }
+      run_with_transport(example, fork_hooks: true) { BlockingMockAgent.new }
     end
 
     let(:transport) { @transport }
     let(:mock_agent) { @mock_agent }
 
     it "drains the in-flight send before the fork, and both child and parent send succeed" do
+      exporter = transport.instance_variable_get(:@exporter)
+      fork_prepared = Queue.new
+
+      allow(exporter).to receive(:_native_before_fork).and_wrap_original do |method|
+        result = method.call
+        fork_prepared << true
+        result
+      end
+
+      send_drained = Queue.new
+      allow(exporter).to receive(:_native_send_traces).and_wrap_original do |method, chunks, native_events_supported|
+        result = method.call(chunks, native_events_supported)
+        send_drained << true
+        result
+      end
+
       # The background send's result, pushed only when send_traces returns.
       sender_result = Queue.new
 
@@ -427,16 +602,18 @@ RSpec.describe "Native transport fork safety and cancellation" do
       end
 
       # Wait until the send has actually reached the agent (is in-flight). The
-      # agent then sleeps AGENT_DELAY before replying, so the send is still
-      # holding @send_mutex when we fork below.
+      # agent does not reply until explicitly released below.
       mock_agent.wait_for_connection(timeout: 10)
 
       # Fork through the real AtForkMonkeyPatch path so the transport's
       # :before/:parent/:child hooks run. The :before hook locks @send_mutex,
       # which BLOCKS until the in-flight send finishes, so `fork` itself blocks
-      # here for ~AGENT_DELAY.
+      # until the releaser below allows the agent to answer.
+      releaser = Thread.new do
+        Timeout.timeout(15) { fork_prepared.pop }
+        mock_agent.release
+      end
       read_io, write_io = IO.pipe
-      fork_started = Datadog::Core::Utils::Time.get_time
       pid = Timeout.timeout(15) do
         fork do
           read_io.close
@@ -452,8 +629,12 @@ RSpec.describe "Native transport fork safety and cancellation" do
           exit!(0)
         end
       end
-      fork_elapsed = Datadog::Core::Utils::Time.get_time - fork_started
       write_io.close
+
+      expect(send_drained).to_not be_empty,
+        "expected the in-flight send to have drained before the fork proceeded"
+
+      expect(releaser.join(5)).to be(releaser)
 
       child_result =
         begin
@@ -463,28 +644,98 @@ RSpec.describe "Native transport fork safety and cancellation" do
         end
       _, status = Process.wait2(pid)
 
-      # The fork's :before hook must have waited for the in-flight send to
-      # drain before tearing down the runtime. Because the agent holds the
-      # request for AGENT_DELAY before replying, `fork` blocks for at least
-      # that long (minus generous slack to stay non-flaky). The background send
-      # must therefore have completed by the time the child ran.
-      expect(fork_elapsed).to be >= (AGENT_DELAY * 0.5),
-        "expected fork to block until the in-flight send drained (>= #{AGENT_DELAY * 0.5}s), " \
-        "but it returned after #{fork_elapsed}s"
-      expect(sender_result).to_not be_empty,
-        "expected the in-flight send to have completed before the child started"
-
       # No deadlock/crash/SIGSEGV: the child sent successfully and exited 0.
       expect(child_result).to eq("OK")
       expect(status.success?).to be(true)
 
       # The in-flight parent send completed without error.
-      parent_responses = sender_result.pop
+      parent_responses = Timeout.timeout(15) { sender_result.pop }
       expect(parent_responses.first.ok?).to be(true)
       expect(sender.join(10)).to_not be_nil
 
       # The parent transport still works after the fork.
       expect(transport.send_traces([build_trace(name: "after.op")]).first.ok?).to be(true)
+    ensure
+      begin
+        mock_agent.release
+      rescue IOError, Errno::EPIPE
+        nil
+      end
+      releaser&.join(5)
+    end
+
+    it "serializes close with an in-flight send and fork in both processes" do
+      sender_result = Queue.new
+      fork_result = Queue.new
+      close_started = Queue.new
+
+      sender = Thread.new do
+        sender_result << transport.send_traces([build_trace(name: "inflight-close.op")])
+      end
+      mock_agent.wait_for_connection(timeout: 10)
+
+      # Close acquires the lifecycle mutex, then blocks on the in-flight send.
+      closer = Thread.new do
+        close_started << true
+        transport.close
+      end
+      Timeout.timeout(5) { close_started.pop }
+      wait_until_blocked(closer)
+
+      # Start the fork only after close is waiting for the send. The fork keeps
+      # its callback snapshot even if close deregisters the global hooks first.
+      fork_snapshotted = Queue.new
+      allow(Datadog::Core::Utils::AtForkMonkeyPatch).to receive(:snapshot_at_fork_blocks).and_wrap_original do |method|
+        result = method.call
+        fork_snapshotted << true
+        result
+      end
+      read_io, write_io = IO.pipe
+      forker = Thread.new do
+        pid = fork do
+          read_io.close
+          response = transport.send_traces([build_trace(name: "child-after-close-race.op")]).first
+          result = if response.ok?
+            "OK"
+          elsif response.internal_error?
+            "CLOSED"
+          else
+            "NOT_OK:#{response.inspect}"
+          end
+          write_io.write(result)
+          write_io.close
+          exit!(0)
+        end
+        fork_result << pid
+      end
+
+      Timeout.timeout(5) { fork_snapshotted.pop }
+
+      mock_agent.release
+      expect(sender.join(10)).to be(sender)
+      expect(forker.join(10)).to be(forker)
+      expect(closer.join(10)).to be(closer)
+      write_io.close
+
+      child_result = Timeout.timeout(15) { read_io.read }
+      read_io.close
+      _, status = Process.wait2(Timeout.timeout(5) { fork_result.pop })
+
+      expect(Timeout.timeout(5) { sender_result.pop }.first.ok?).to be(true)
+      expect(child_result).to match(/\A(?:OK|CLOSED)\z/)
+      expect(status.success?).to be(true)
+      expect(transport.send_traces([build_trace(name: "parent-after-close.op")]).first).to be_internal_error
+    ensure
+      begin
+        mock_agent.release
+      rescue IOError, Errno::EPIPE
+        nil
+      end
+      sender&.join(5)
+      forker&.join(5)
+      closer&.join(5)
+      read_io&.close unless read_io&.closed?
+      write_io&.close unless write_io&.closed?
     end
   end
 end

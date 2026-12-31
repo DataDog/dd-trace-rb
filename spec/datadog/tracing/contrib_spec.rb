@@ -50,11 +50,12 @@ RSpec.describe Datadog::Tracing::Contrib do
     "sidekiq" => "Sidekiq",
     "sinatra" => "Sinatra",
     "sneakers" => "Sneakers",
+    "store_model" => "StoreModel",
     "stripe" => "Stripe",
     "sucker_punch" => "SuckerPunch",
     "trilogy" => "Trilogy",
     "karafka" => "Karafka",
-    "waterdrop" => "WaterDrop"
+    "waterdrop" => "WaterDrop",
   }
 
   Dir.chdir("#{root}/lib/datadog/tracing/contrib") do |pwd|

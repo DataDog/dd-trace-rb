@@ -43,6 +43,57 @@ RSpec.describe Datadog::DataStreams::Processor do
         expect(processor.loop_base_interval).to eq(5.0)
       end
     end
+
+    it "sets fork_policy to restart, so the flush thread is recreated after a fork" do
+      expect(processor.fork_policy).to eq(Datadog::Core::Workers::Async::Thread::FORK_POLICY_RESTART)
+    end
+  end
+
+  describe "#restart_flush_thread" do
+    it "re-invokes #perform" do
+      expect(processor).to receive(:perform)
+
+      processor.restart_flush_thread
+    end
+
+    it "restarts the flush thread across a real fork" do
+      skip "Fork not supported on current platform" unless Process.respond_to?(:fork)
+
+      processor # eagerly build, so the worker is started in the parent before forking
+
+      expect_in_fork do
+        expect(processor.running?).to be false # the parent's thread does not survive the fork
+
+        processor.restart_flush_thread
+
+        expect(processor.running?).to be true
+      end
+    end
+
+    it "discards state inherited from the parent across a real fork, instead of double-flushing it" do
+      skip "Fork not supported on current platform" unless Process.respond_to?(:fork)
+
+      processor.track_kafka_produce("orders", 0, 1, Datadog::Core::Utils::Time.now) # buffer an event in the parent, pre-fork
+      processor.instance_variable_get(:@buckets)[123] = {fake: "bucket"}
+      processor.instance_variable_get(:@consumer_stats) << {fake: "stat"}
+
+      expect_in_fork do
+        processor.restart_flush_thread
+
+        expect(processor.instance_variable_get(:@event_buffer)).to be_empty
+        expect(processor.instance_variable_get(:@buckets)).to be_empty
+        expect(processor.instance_variable_get(:@consumer_stats)).to be_empty
+      end
+    end
+
+    it "does not discard buffered state when no fork occurred" do
+      processor.stop(true)
+      processor.track_kafka_produce("orders", 0, 1, Datadog::Core::Utils::Time.now)
+
+      processor.restart_flush_thread
+
+      expect(processor.instance_variable_get(:@event_buffer)).not_to be_empty
+    end
   end
 
   describe "public checkpoint API" do
@@ -449,6 +500,114 @@ RSpec.describe Datadog::DataStreams::Processor do
         it "computes a valid pathway hash" do
           expect(pathway_hash).to be_a(Integer)
           expect(pathway_hash).to be > 0
+        end
+      end
+    end
+  end
+
+  describe "pathway context isolation" do
+    let(:t0) { Time.utc(2000, 1, 1, 0, 0, 0) }
+    let(:clock) { {now: t0} }
+    let(:upstream_header) do
+      Datadog::DataStreams::PathwayContext.new(
+        hash_value: 12345,
+        pathway_start: t0 - 300,
+        current_edge_start: t0 - 1,
+      ).encode_b64
+    end
+
+    before do
+      allow(Datadog::Core::Utils::Time).to receive(:now) { clock[:now] }
+      allow(Datadog::Tracing).to receive(:active_span).and_return(nil)
+      processor.stop(true)
+    end
+
+    def checkpoint_events
+      processor.instance_variable_get(:@event_buffer).pop.select { |event| event[:type] == :checkpoint }
+    end
+
+    context "when the first produce happens long after the processor was created" do
+      before { clock[:now] = t0 + 300 }
+
+      it "records zero latency, since the producer is the pathway origin" do
+        processor.set_produce_checkpoint(type: "kafka", destination: "orders")
+
+        expect(checkpoint_events.last).to include(full_pathway_latency_sec: 0.0, edge_latency_sec: 0.0)
+      end
+
+      it "propagates the produce time as the pathway start" do
+        encoded = processor.set_produce_checkpoint(type: "kafka", destination: "orders")
+        decoded = Datadog::DataStreams::PathwayContext.decode_b64(encoded)
+
+        expect(decoded.pathway_start.to_f).to be_within(0.001).of((t0 + 300).to_f)
+      end
+    end
+
+    context "when a consume happens on another thread" do
+      before do
+        Thread.new do
+          processor.set_consume_checkpoint(type: "kafka", source: "upstream") { upstream_header }
+        end.join
+      end
+
+      it "does not chain this thread's produces onto the consumed pathway" do
+        Thread.new { processor.set_produce_checkpoint(type: "kafka", destination: "direct") }.join
+
+        expect(checkpoint_events.last).to include(parent_hash: 0, full_pathway_latency_sec: 0.0)
+      end
+    end
+
+    context "when a consume happens on the same thread" do
+      it "chains the produce onto the consumed pathway" do
+        processor.set_consume_checkpoint(type: "kafka", source: "upstream") { upstream_header }
+        consume_hash = processor.pathway_context.hash
+
+        processor.set_produce_checkpoint(type: "kafka", destination: "direct")
+
+        expect(checkpoint_events.last).to include(parent_hash: consume_hash, full_pathway_latency_sec: 300.0)
+      end
+    end
+
+    context "when a consume without a valid pathway header follows one with a header on the same thread" do
+      before do
+        processor.set_consume_checkpoint(type: "kafka", source: "upstream") { upstream_header }
+      end
+
+      it "starts a new pathway when the header is missing" do
+        processor.set_consume_checkpoint(type: "kafka", source: "orders") { nil }
+
+        expect(checkpoint_events.last).to include(parent_hash: 0, full_pathway_latency_sec: 0.0)
+      end
+
+      it "starts a new pathway when the header cannot be decoded" do
+        processor.set_consume_checkpoint(type: "kafka", source: "orders") { "not-base64!" }
+
+        expect(checkpoint_events.last).to include(parent_hash: 0, full_pathway_latency_sec: 0.0)
+      end
+
+      it "starts a new pathway when no carrier is given" do
+        processor.set_consume_checkpoint(type: "kafka", source: "orders")
+
+        expect(checkpoint_events.last).to include(parent_hash: 0, full_pathway_latency_sec: 0.0)
+      end
+    end
+
+    context "when the process forks" do
+      before do
+        skip "Fork not supported on current platform" unless Process.respond_to?(:fork)
+
+        processor.set_consume_checkpoint(type: "kafka", source: "upstream") { upstream_header }
+      end
+
+      it "does not carry the parent's pathway context into the child" do
+        expect_in_fork do
+          clock[:now] = t0 + 300
+          processor.restart_flush_thread
+          processor.stop(true)
+
+          processor.set_produce_checkpoint(type: "kafka", destination: "forked")
+
+          expect(checkpoint_events.last).to include(parent_hash: 0, full_pathway_latency_sec: 0.0)
         end
       end
     end

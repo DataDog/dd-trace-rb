@@ -5,8 +5,6 @@ on: # yamllint disable-line rule:truthy
     branches:
       - master
   pull_request:
-    branches:
-      - master
   workflow_dispatch: {}
   schedule:
     - cron: "00 04 * * 0-6"
@@ -19,27 +17,17 @@ jobs:
     name: Changes
     runs-on: ubuntu-24.04
     outputs:
-      changes: ${{ steps.changes.outputs.src }}
+      changes: ${{ steps.changes.outputs.system_tests }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Changes
-        uses: dorny/paths-filter@7b450fff21473bca461d4b92ce414b9d0420d706 # v4.0.2
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: changes
         with:
-          filters: |
-            src:
-              - '.github/forced-tests-list.cfg'
-              - '.github/workflows/**'
-              - 'lib/**'
-              - 'ext/**'
-              - '*.gemspec'
-              - 'Gemfile'
-              - '*.gemfile'
-              - 'lib-injection/**'
-              - 'tasks/**'
+          filters: .github/path-filters.yml
 
   build:
     needs:
@@ -60,7 +48,7 @@ jobs:
           persist-credentials: false
           path: packaged/dd-trace-rb
       - name: Upload artifact
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dd-trace-rb # The name must match the folder name so it extracts to binaries/dd-trace-rb on download
           path: packaged
@@ -72,7 +60,7 @@ jobs:
   test:
     needs:
       - build
-    uses: DataDog/system-tests/.github/workflows/system-tests.yml@2f668bca9175d14accbd08dc74c5589187f61e6b  # Automated: Updated by .github/workflows/update-system-tests.yml.
+    uses: DataDog/system-tests/.github/workflows/system-tests.yml@c651866936e0c8fbc0eed96d8fb6331b05ce4cb8  # Automated: Updated by .github/workflows/update-system-tests.yml.
     permissions:
       contents: read
       id-token: write
@@ -80,11 +68,12 @@ jobs:
     with:
       library: ruby
       binaries_artifact: dd-trace-rb
-      desired_execution_time: 300 # 5 minutes
+      desired_execution_time: 600
       scenarios_groups: tracer_release
-      ref: 2f668bca9175d14accbd08dc74c5589187f61e6b # Automated: Updated by .github/workflows/update-system-tests.yml.
+      ref: c651866936e0c8fbc0eed96d8fb6331b05ce4cb8 # Automated: Updated by .github/workflows/update-system-tests.yml.
       force_execute: ${{ needs.build.outputs.forced_tests }}
-      parametric_job_count: 8
+      _experimental_parametric_runs_on: '"ubuntu-24.04"'
+      parametric_job_count: 32
       push_to_test_optimization: true
       skip_empty_scenarios: true
 

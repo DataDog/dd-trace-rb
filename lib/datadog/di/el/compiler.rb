@@ -31,6 +31,29 @@ module Datadog
           [code, regexps]
         end
 
+        # Returns the identifier that +ast+ directly references at its top
+        # level, so the message path can redact direct references the same
+        # way snapshots redact by name.
+        #
+        # @param ast [untyped] top-level expression AST from a probe definition.
+        # @return [String, nil] the variable name for a `ref`/`iref`, the field
+        #   name for a `getmember`, or the string key for an `index`; nil when
+        #   the top-level expression is not a direct reference.
+        def redaction_identifier(ast)
+          return nil unless Hash === ast && ast.length == 1
+
+          entry = ast.first
+          return nil if entry.nil?
+
+          op, target = entry
+          case op
+          when "ref"
+            target if String === target
+          when "getmember", "index"
+            target[1] if Array === target && target.length == 2 && String === target[1]
+          end
+        end
+
         private
 
         # Steep: https://github.com/soutaro/steep/issues/363
@@ -110,7 +133,7 @@ module Datadog
                   raise DI::Error::BadVariableName, "Bad variable name: #{target}"
                 end
                 method_name = (($1 == "@") ? "iref" : "ref")
-                "#{method_name}('#{target}')"
+                "#{method_name}(context, '#{target}')"
               end
             when *SINGLE_ARG_METHODS
               method_name = op.gsub(/[A-Z]/) { |m| "_#{m.downcase}" }
@@ -123,10 +146,10 @@ module Datadog
               if String === second
                 # Match against a literal regular expression (string).
                 index = precompile_regexp(second, regexps)
-                "matches_compiled(#{compile_partial(first, regexps)}, #{index})"
+                "matches_compiled(#{compile_partial(first, regexps)}, #{index}, evaluation_deadline)"
               else
                 # Match against a (complex) expression.
-                "matches(#{compile_partial(first, regexps)}, (#{compile_partial(second, regexps)}))"
+                "matches(#{compile_partial(first, regexps)}, (#{compile_partial(second, regexps)}), evaluation_deadline)"
               end
             when *TWO_ARG_METHODS
               method_name = op.gsub(/[A-Z]/) { |m| "_#{m.downcase}" }
@@ -162,7 +185,7 @@ module Datadog
               unless Array === target && target.length == 2
                 raise DI::Error::InvalidExpression, "Improper #{op} syntax"
               end
-              "#{op}(#{compile_partial(target.first, regexps)}) { |current_item, current_key, current_value| #{compile_partial(target.last, regexps)} }"
+              "#{op}(#{compile_partial(target.first, regexps)}, evaluation_deadline) { |current_item, current_key, current_value| #{compile_partial(target.last, regexps)} }"
             else
               raise DI::Error::InvalidExpression, "Unknown operation: #{op}"
             end

@@ -75,6 +75,63 @@ module Datadog
         processor&.track_kafka_consume(topic, partition, offset, Core::Utils::Time.now)
       end
 
+      # The calling fiber's pathway context, without creating one.
+      #
+      # @return [PathwayContext, nil]
+      # @!visibility private
+      def pathway_context
+        processor&.pathway_context
+      end
+
+      # Restores a context returned by {.pathway_context}; nil clears it.
+      #
+      # @param context [PathwayContext, nil]
+      # @!visibility private
+      def pathway_context=(context)
+        processor&.pathway_context = context
+      end
+
+      # Captures the calling fiber's pathway context together with the processor
+      # that owns it, for {.restore_pathway_context}.
+      #
+      # @return [Array(Processor, PathwayContext), nil] nil when DSM is disabled
+      # @!visibility private
+      def capture_pathway_context
+        current_processor = processor
+        [current_processor, current_processor.pathway_context] if current_processor
+      end
+
+      # Restores a pathway context captured by {.capture_pathway_context}. Remote
+      # Config may replace the processor after the capture; a context captured from
+      # a replaced processor belongs to it and is not restored.
+      #
+      # @param captured [Array(Processor, PathwayContext)]
+      # @return [Boolean] whether the context was restored
+      # @!visibility private
+      def restore_pathway_context(captured)
+        captured_processor, context = captured
+        return false unless processor.equal?(captured_processor)
+
+        captured_processor.pathway_context = context
+        true
+      end
+
+      # Runs the block, then restores the calling fiber's pathway context to the one
+      # active before the block, unless the processor was replaced meanwhile.
+      #
+      # @return [Object] the block's result
+      # @!visibility private
+      def preserving_pathway_context
+        captured = capture_pathway_context
+        return yield unless captured
+
+        begin
+          yield
+        ensure
+          restore_pathway_context(captured)
+        end
+      end
+
       # Check if Data Streams Monitoring is enabled and available
       #
       # @return [Boolean] true if the processor is available

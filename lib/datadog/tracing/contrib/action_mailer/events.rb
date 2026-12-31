@@ -11,20 +11,18 @@ module Datadog
         module Events
           ALL = [
             Events::Process,
-            Events::Deliver
+            Events::Deliver,
           ].freeze
 
-          module_function
-
-          def all
+          def self.all
             self::ALL
           end
 
-          def subscriptions
+          def self.subscriptions
             all.collect(&:subscriptions).collect(&:to_a).flatten
           end
 
-          def subscribe!
+          def self.subscribe!
             all.each(&:subscribe!)
           end
         end

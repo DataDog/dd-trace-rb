@@ -216,9 +216,8 @@ static VALUE _native_do_export(
   bool have_code_provenance = !NIL_P(code_provenance_data);
   if (have_code_provenance) ENFORCE_TYPE(code_provenance_data, T_STRING);
 
-  int to_compress_length = 1 + (have_code_provenance ? 1 : 0);
-  ddog_prof_Exporter_File to_compress[to_compress_length];
-  ddog_prof_Exporter_Slice_File files_to_compress_and_export = {.ptr = to_compress, .len = to_compress_length};
+  ddog_prof_Exporter_File to_compress[2] = {0};
+  ddog_prof_Exporter_Slice_File files_to_compress_and_export = {.ptr = to_compress, .len = have_code_provenance ? 2 : 1};
 
   to_compress[0] = (ddog_prof_Exporter_File) {
     .name = DDOG_CHARSLICE_C("metrics.json"),

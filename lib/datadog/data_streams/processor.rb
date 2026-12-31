@@ -10,6 +10,7 @@ require_relative "../core/ddsketch"
 require_relative "../core/buffer/cruby"
 require_relative "../core/utils/time"
 require_relative "../core/utils/fnv"
+require_relative "../core/utils/sequence"
 
 module Datadog
   module DataStreams
@@ -24,11 +25,24 @@ module Datadog
 
       PROPAGATION_KEY = "dd-pathway-ctx-base64"
 
+      # Tag that links an APM span to the pathway of a checkpoint set while it was active
+      PATHWAY_HASH_TAG = "pathway.hash"
+
       # Default buffer size for lock-free event queue
       # Set to handle high-throughput scenarios (e.g., 10k events/sec for 10s interval)
       DEFAULT_BUFFER_SIZE = 100_000
 
-      attr_reader :pathway_context, :buckets, :bucket_size_ns
+      attr_reader :buckets, :bucket_size_ns
+
+      UNIQUE_INSTANCE_MUTEX = Mutex.new
+      UNIQUE_INSTANCE_GENERATOR = Core::Utils::Sequence.new
+
+      private_constant :UNIQUE_INSTANCE_MUTEX, :UNIQUE_INSTANCE_GENERATOR
+
+      # Not object_id: the VM may reuse it, letting a new processor read a stale context.
+      def self.next_instance_id
+        UNIQUE_INSTANCE_MUTEX.synchronize { UNIQUE_INSTANCE_GENERATOR.next }
+      end
 
       # Initialize the Data Streams Monitoring processor
       #
@@ -48,12 +62,9 @@ module Datadog
         @agent_info = agent_info
         @logger = logger
 
-        now = Core::Utils::Time.now
-        @pathway_context = PathwayContext.new(
-          hash_value: 0,
-          pathway_start: now,
-          current_edge_start: now
-        )
+        # Fiber-local (Thread#[] is fiber-local), so a consume on one thread never rewrites the
+        # pathway of produces on another.
+        @pathway_context_key = :"datadog_data_streams_pathway_context_#{Processor.next_instance_id}"
         @bucket_size_ns = (interval * 1e9).to_i
         @buckets = {}
         @consumer_stats = []
@@ -62,8 +73,33 @@ module Datadog
 
         super()
         self.loop_base_interval = interval
+        # Without this, a preload-then-fork deployment model (e.g. Puma cluster mode with
+        # preload_app!, or Sidekiq Enterprise's sidekiqswarm with SIDEKIQ_PRELOAD_APP) leaves
+        # every forked child with a dead flush thread: Ruby threads don't survive fork, and the
+        # default FORK_POLICY_STOP means #perform would otherwise just mark the worker stopped
+        # instead of restarting it. See #restart_flush_thread.
+        self.fork_policy = Core::Workers::Async::Thread::FORK_POLICY_RESTART
 
         perform
+      end
+
+      # Restarts the flush thread if a fork has been detected since this processor was created.
+      # Called by Components#after_fork. Safe to call even when no fork occurred: #perform (via
+      # Workers::Async::Thread) only restarts the worker when +forked?+ is true. Deliberately not
+      # named +after_fork+: Workers::Async::Thread already defines a protected +after_fork+
+      # template method that #perform's internal restart path (+restart_after_fork+) calls on
+      # every restart -- overriding it here would recurse.
+      def restart_flush_thread
+        discard_inherited_state_after_fork! if forked?
+        perform
+      end
+
+      def pathway_context
+        Thread.current[@pathway_context_key]
+      end
+
+      def pathway_context=(context)
+        Thread.current[@pathway_context_key] = context
       end
 
       # Track Kafka produce offset for lag monitoring
@@ -79,8 +115,8 @@ module Datadog
             topic: topic,
             partition: partition,
             offset: offset,
-            timestamp_ns: (now.to_f * 1e9).to_i
-          }
+            timestamp_ns: (now.to_f * 1e9).to_i,
+          },
         )
         true
       end
@@ -98,8 +134,8 @@ module Datadog
             topic: topic,
             partition: partition,
             offset: offset,
-            timestamp: now
-          }
+            timestamp: now,
+          },
         )
         true
       end
@@ -132,6 +168,9 @@ module Datadog
       # @yield [key] Block to extract context from carrier
       # @return [String] Base64 encoded pathway context
       def set_consume_checkpoint(type:, source:, manual_checkpoint: true, tags: {}, &block)
+        # A message without a valid pathway header would otherwise chain onto this thread's last checkpoint.
+        self.pathway_context = nil
+
         if block
           pathway_ctx = yield(PROPAGATION_KEY)
           if pathway_ctx
@@ -150,9 +189,14 @@ module Datadog
 
       # Called periodically by the worker to flush stats to the agent
       def perform
+        flush
+        true
+      end
+
+      # Drains buffered events and sends the aggregated stats to the agent.
+      def flush
         process_events
         flush_stats
-        true
       end
 
       private
@@ -186,7 +230,7 @@ module Datadog
 
         bucket[:latest_produce_offsets][partition_key] = [
           event[:offset],
-          bucket[:latest_produce_offsets][partition_key] || 0
+          bucket[:latest_produce_offsets][partition_key] || 0,
         ].max
       end
 
@@ -196,7 +240,7 @@ module Datadog
           partition: event[:partition],
           offset: event[:offset],
           timestamp: event[:timestamp],
-          timestamp_sec: event[:timestamp].to_f
+          timestamp_sec: event[:timestamp].to_f,
         }
 
         timestamp_ns = (event[:timestamp].to_f * 1e9).to_i
@@ -216,7 +260,7 @@ module Datadog
             expected_offset: previous_offset + 1,
             actual_offset: event[:offset],
             gap_size: event[:offset] - previous_offset - 1,
-            timestamp_sec: event[:timestamp].to_f
+            timestamp_sec: event[:timestamp].to_f,
           }
         end
 
@@ -236,7 +280,7 @@ module Datadog
       end
 
       def encode_pathway_context
-        @pathway_context.encode_b64
+        get_current_context.encode_b64
       end
 
       def set_checkpoint(tags:, now: nil, payload_size: 0, span: nil)
@@ -272,7 +316,7 @@ module Datadog
         new_hash = compute_pathway_hash(parent_hash, tags)
 
         # Tag the APM span with the pathway hash to link DSM and APM
-        span&.set_tag("pathway.hash", new_hash.to_s)
+        span&.set_tag(PATHWAY_HASH_TAG, new_hash.to_s)
 
         edge_latency_sec = [now - current_context.current_edge_start, 0.0].max
         full_pathway_latency_sec = [now - current_context.pathway_start, 0.0].max
@@ -284,7 +328,7 @@ module Datadog
           full_pathway_latency_sec: full_pathway_latency_sec,
           payload_size: payload_size,
           tags: tags,
-          timestamp_sec: now.to_f
+          timestamp_sec: now.to_f,
         )
 
         current_context.parent_hash = current_context.hash
@@ -300,6 +344,22 @@ module Datadog
 
       def decode_pathway_b64(encoded_ctx)
         PathwayContext.decode_b64(encoded_ctx)
+      end
+
+      # A fork copies whatever was buffered in the parent (unflushed events, aggregated
+      # buckets, consumer stats) into the child. If the parent process is still alive and
+      # flushing (e.g. a supervisor process that stays up after forking workers), letting
+      # the child flush that same inherited data as well would double-report it to the
+      # agent. Discard it instead: losing a few seconds of pre-fork stats is preferable to
+      # corrupting pipeline throughput/lag numbers with duplicates.
+      def discard_inherited_state_after_fork!
+        # Runs on the forking thread, the only one that survives into the child.
+        self.pathway_context = nil
+        @event_buffer.pop
+        @stats_mutex.synchronize do
+          @buckets.clear
+          @consumer_stats.clear
+        end
       end
 
       def flush_stats
@@ -321,7 +381,7 @@ module Datadog
           "TracerVersion" => Datadog::VERSION::STRING,
           "Lang" => "ruby",
           "Stats" => stats_buckets,
-          "Hostname" => hostname
+          "Hostname" => hostname,
         } # : ::Hash[::String, (::String | ::Array[::String])]
 
         payload["ProcessTags"] = Core::Environment::Process.tags if @settings.experimental_propagate_process_tags_enabled
@@ -336,24 +396,27 @@ module Datadog
         get_current_context
       end
 
+      # Created at the fiber's first checkpoint rather than at processor start, so a producer
+      # that starts a pathway reports ~0 latency however long the process sat idle.
       def get_current_context
-        @pathway_context ||= begin
-          now = Core::Utils::Time.now
-          PathwayContext.new(
-            hash_value: 0,
-            pathway_start: now,
-            current_edge_start: now
-          )
-        end
+        current = pathway_context
+        return current if current
+
+        now = Core::Utils::Time.now
+        self.pathway_context = PathwayContext.new(
+          hash_value: 0,
+          pathway_start: now,
+          current_edge_start: now,
+        )
       end
 
       def set_pathway_context(ctx)
-        if ctx
-          @pathway_context = ctx
-          @pathway_context.previous_direction = nil
-          @pathway_context.closest_opposite_direction_hash = 0
-          @pathway_context.closest_opposite_direction_edge_start = @pathway_context.current_edge_start
-        end
+        return unless ctx
+
+        ctx.previous_direction = nil
+        ctx.closest_opposite_direction_hash = 0
+        ctx.closest_opposite_direction_edge_start = ctx.current_edge_start
+        self.pathway_context = ctx
       end
 
       def decode_and_set_pathway_context(headers)
@@ -400,8 +463,8 @@ module Datadog
             full_pathway_latency_sec: full_pathway_latency_sec,
             payload_size: payload_size,
             tags: tags,
-            timestamp_sec: timestamp_sec
-          }
+            timestamp_sec: timestamp_sec,
+          },
         )
         true
       end
@@ -419,7 +482,7 @@ module Datadog
       def transport
         @transport ||= Transport::HTTP.default(
           agent_settings: @agent_settings,
-          logger: @logger
+          logger: @logger,
         )
       end
 
@@ -449,14 +512,14 @@ module Datadog
             topic, partition = key.split(":", 2)
             backlogs << {
               "Tags" => ["type:kafka_produce", "topic:#{topic}", "partition:#{partition}"],
-              "Value" => offset
+              "Value" => offset,
             }
           end
           bucket[:latest_commit_offsets].each do |key, offset|
             group, topic, partition = key.split(":", 3)
             backlogs << {
               "Tags" => ["type:kafka_commit", "consumer_group:#{group}", "topic:#{topic}", "partition:#{partition}"],
-              "Value" => offset
+              "Value" => offset,
             }
           end
 
@@ -464,7 +527,7 @@ module Datadog
             "Start" => bucket_time_ns,
             "Duration" => @bucket_size_ns,
             "Stats" => bucket_stats,
-            "Backlogs" => backlogs + serialize_consumer_backlogs
+            "Backlogs" => backlogs + serialize_consumer_backlogs,
           }
         end
 
@@ -479,9 +542,9 @@ module Datadog
             "Tags" => [
               "type:kafka_commit",
               "topic:#{stat[:topic]}",
-              "partition:#{stat[:partition]}"
+              "partition:#{stat[:partition]}",
             ],
-            "Value" => stat[:offset]
+            "Value" => stat[:offset],
           }
         end
       end
@@ -494,7 +557,7 @@ module Datadog
         {
           pathway_stats: {},
           latest_produce_offsets: {},
-          latest_commit_offsets: {}
+          latest_commit_offsets: {},
         }
       end
 
@@ -503,7 +566,7 @@ module Datadog
           edge_latency: Datadog::Core::DDSketch.new,
           full_pathway_latency: Datadog::Core::DDSketch.new,
           payload_size_sum: 0,
-          payload_size_count: 0
+          payload_size_count: 0,
         }
       end
     end

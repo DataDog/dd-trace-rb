@@ -4,9 +4,14 @@ module Datadog
       module Kafka
         module Instrumentation
           module Consumer
-            def self.included: (untyped base) -> untyped
+            def self.prepended: (Module base) -> void
+
+            module ExternallyCheckpointed
+            end
+
             module InstanceMethods
               def each_message: (**untyped kwargs) { (untyped) -> untyped } -> untyped
+
               def each_batch: (**untyped kwargs) { (untyped) -> untyped } -> untyped
             end
           end

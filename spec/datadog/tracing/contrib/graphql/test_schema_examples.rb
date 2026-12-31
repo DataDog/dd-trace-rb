@@ -56,27 +56,48 @@ def unload_test_schema(prefix: "")
   Object.send(:remove_const, :"#{prefix}TestGraphQLSchema")
 end
 
-RSpec.shared_examples "graphql default instrumentation" do
+RSpec.shared_examples "graphql default instrumentation" do |legacy_output: false|
   describe "query trace" do
     subject(:result) { TestGraphQLSchema.execute("{ user(id: 1) { name } }") }
 
-    matrix = [
-      ["TestGraphQLQuery.authorized", "authorized"],
-      ["TestGraphQLQuery.user", "execute_field"],
-      ["TestUser.authorized", "authorized"],
-      ["analyze.graphql", "analyze_multiplex"],
-      ["analyze.graphql", "analyze_query"],
-      ["execute.graphql", "execute_multiplex"],
-      ["execute.graphql", "execute_query"],
-      ["execute.graphql", "execute_query_lazy"],
-      # New Ruby-based parser doesn't emit a "lex" event. (graphql/c_parser still does.)
-      (["lex.graphql", "lex"] if Gem::Version.new(GraphQL::VERSION) < Gem::Version.new("2.2")),
-      ["parse.graphql", "parse"],
-      ["validate.graphql", "validate"]
-    ].compact
+    # graphql 2.6 replaced `GraphQL::Tracing::DataDogTrace` with a MonitorTrace-based
+    # implementation with a reduced span structure: the `execute_query`, `execute_query_lazy`
+    # and `execute_multiplex` events became a single `execute` event, `analyze_query` and
+    # `analyze_multiplex` became `analyze`, and the `authorized`/field events lost their
+    # `component`/`operation` tags and gained a ".graphql" name suffix. The deprecated
+    # `GraphQL::Schema.tracer` path (`legacy_output`) still emits the legacy structure.
+    matrix =
+      if Gem::Version.new(GraphQL::VERSION) >= Gem::Version.new("2.6") && !legacy_output
+        [
+          ["TestGraphQLQuery.authorized.graphql", nil],
+          ["TestGraphQLQuery.user.graphql", nil],
+          ["TestUser.authorized.graphql", nil],
+          ["analyze.graphql", nil],
+          ["execute.graphql", "execute"],
+          ["parse.graphql", "parse"],
+          ["validate.graphql", "validate"],
+        ]
+      else
+        [
+          ["TestGraphQLQuery.authorized", "authorized"],
+          ["TestGraphQLQuery.user", "execute_field"],
+          ["TestUser.authorized", "authorized"],
+          ["analyze.graphql", "analyze_multiplex"],
+          ["analyze.graphql", "analyze_query"],
+          ["execute.graphql", "execute_multiplex"],
+          ["execute.graphql", "execute_query"],
+          ["execute.graphql", "execute_query_lazy"],
+          # New Ruby-based parser doesn't emit a "lex" event. (graphql/c_parser still does.)
+          (["lex.graphql", "lex"] if Gem::Version.new(GraphQL::VERSION) < Gem::Version.new("2.2")),
+          ["parse.graphql", "parse"],
+          ["validate.graphql", "validate"],
+        ].compact
+      end
 
     matrix.each_with_index do |(name, operation), index|
-      it "creates #{name} span with #{operation} operation" do
+      operation_description = operation ? " with #{operation} operation" : ""
+
+      it "creates #{name} span#{operation_description}" do
         expect(result.to_h["errors"]).to be nil
         expect(spans).to have(matrix.length).items
 
@@ -86,7 +107,7 @@ RSpec.shared_examples "graphql default instrumentation" do
         expect(span.resource).to eq(name)
         expect(span.service).to eq(tracer.default_service)
         expect(span.type).to eq("custom")
-        expect(span.get_tag("component")).to eq("graphql")
+        expect(span.get_tag("component")).to eq(operation ? "graphql" : nil)
         expect(span.get_tag("operation")).to eq(operation)
       end
     end
@@ -99,6 +120,10 @@ RSpec.shared_examples "graphql instrumentation with unified naming convention tr
 
   describe "query trace" do
     subject(:result) { schema.execute(query: "query Users($var: ID!){ user(id: $var) { name } }", variables: {var: 1}) }
+
+    before do
+      schema.trace_options_for(:default)[:trace_scalars] = true
+    end
 
     matrix = [
       ["graphql.analyze", "query Users($var: ID!){ user(id: $var) { name } }"],
@@ -115,7 +140,7 @@ RSpec.shared_examples "graphql instrumentation with unified naming convention tr
       ["graphql.resolve", "#{prefix}TestGraphQLQuery.user"],
       ["graphql.resolve", "#{prefix}TestUser.name"],
       # New Ruby-based parser doesn't emit a "lex" event. (graphql/c_parser still does.)
-      ["graphql.validate", "Users"]
+      ["graphql.validate", "Users"],
     ].compact
 
     # graphql.source for execute_multiplex is not required in the span attributes specification
@@ -162,7 +187,7 @@ RSpec.shared_examples "graphql instrumentation with unified naming convention tr
     let(:graphql_execute) { spans.find { |s| s.name == "graphql.execute" } }
 
     it "creates query span for error" do
-      expect(result.to_h["errors"][0]["message"]).to eq("GraphQL error")
+      expect(result.to_h.dig("errors", 0, "message")).to eq("GraphQL error")
       expect(result.to_h["data"]).to eq("err1" => nil, "err2" => nil)
 
       expect(graphql_execute.resource).to eq("query Error")
@@ -185,7 +210,7 @@ RSpec.shared_examples "graphql instrumentation with unified naming convention tr
             "message" => "GraphQL error",
             "type" => "GraphQL::ExecutionError",
             "stacktrace" => include(__FILE__),
-          }
+          },
         ),
         a_span_event_with(
           name: "dd.graphql.query.error",
@@ -195,8 +220,8 @@ RSpec.shared_examples "graphql instrumentation with unified naming convention tr
             "message" => "GraphQL error",
             "type" => "GraphQL::ExecutionError",
             "stacktrace" => include(__FILE__),
-          }
-        )
+          },
+        ),
       )
     end
 
@@ -204,7 +229,7 @@ RSpec.shared_examples "graphql instrumentation with unified naming convention tr
       with_env "DD_TRACE_GRAPHQL_ERROR_EXTENSIONS" => "int,str,bool,array-1-2,hash-a-b,object"
 
       it "creates query span for error with extensions" do
-        expect(result.to_h["errors"][0]["message"]).to eq("GraphQL error")
+        expect(result.to_h.dig("errors", 0, "message")).to eq("GraphQL error")
 
         expect(graphql_execute.events[0]).to match(
           a_span_event_with(
@@ -221,8 +246,8 @@ RSpec.shared_examples "graphql instrumentation with unified naming convention tr
               "extensions.array-1-2" => '[1, "2"]',
               "extensions.hash-a-b" => {a: "b"}.to_s, # Hash#to_s changes per Ruby version: 3.3: '{:a=>1}', 3.4: '{a: 1}'
               "extensions.object" => start_with("#<Object:"),
-            }
-          )
+            },
+          ),
         )
 
         expect(graphql_execute.events[0].attributes).to_not include("extensions.extra-int")
@@ -234,7 +259,7 @@ RSpec.shared_examples "graphql instrumentation with unified naming convention tr
         "DD_TRACE_GRAPHQL_ERROR_EXTENSIONS" => "int"
 
       it "creates exception span events with OpenTelemetry semantics and extensions" do
-        expect(result.to_h["errors"][0]["message"]).to eq("GraphQL error")
+        expect(result.to_h.dig("errors", 0, "message")).to eq("GraphQL error")
 
         expect(graphql_execute.events[0]).to match(
           a_span_event_with(
@@ -246,8 +271,8 @@ RSpec.shared_examples "graphql instrumentation with unified naming convention tr
               "graphql.error.path" => ["err1"],
               "graphql.error.locations" => ["1:14"],
               "graphql.error.extensions.int" => 1,
-            }
-          )
+            },
+          ),
         )
       end
     end

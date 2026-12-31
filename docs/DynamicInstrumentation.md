@@ -65,6 +65,12 @@ Dynamic Instrumentation without an application restart.
 The DD_ENV and source code metadata variables (steps 3 and 4 above)
 still need to be set for probes to appear correctly in the UI.
 
+The enablement signal can target a single service and environment, or be
+set as a default for a whole environment or the whole organization. When
+several of these apply to one service, the most specific one wins: a
+service-and-environment setting overrides an environment-wide default,
+which overrides an organization-wide default.
+
 **Precedence:** if `DD_DYNAMIC_INSTRUMENTATION_ENABLED=false` is set
 explicitly, the env-var setting takes precedence and remote-config
 enablement is ignored. Leave the variable unset (do not set it to
@@ -87,7 +93,8 @@ For detailed instructions on creating and configuring probes, see the
 ### Currently Supported
 
 Ruby Dynamic Instrumentation supports **log probes**, which can be
-created as either line probes or method probes.
+created as either line probes or method probes, and **metric probes**,
+which can be created as method probes.
 
 #### Line Probes
 
@@ -142,7 +149,7 @@ the entire method execution.
 The following probe types available in other languages are not
 supported for Ruby:
 
-- Metric probes
+- Metric probes on lines
 - Span probes
 - Dynamic span tags
 
@@ -264,7 +271,10 @@ generated.
 ### Snapshot Size
 
 - Maximum snapshot size is **1 MB**
-- Snapshots exceeding this size will be dropped entirely
+- Snapshots exceeding this size are pruned: their largest, most deeply
+  nested captured values are replaced with a pruned-value marker, until
+  the snapshot fits
+- Snapshots that pruning cannot fit are dropped entirely
 - Consider reducing capture depth or collection sizes if you encounter
   this limit
 
@@ -365,6 +375,11 @@ To minimize performance impact, probes have default rate limits:
 
 - **Non-capturing probes**: 5,000 invocations per second
 - **Capturing probes** (with snapshots): 1 invocation per second
+- When a capturing probe fires inside an active APM trace, emission is
+  coordinated per trace: each probe emits at most one snapshot per trace,
+  all probes in one trace share a total of 20 snapshots, and at most 10
+  traces per second per process start emitting. Inside a trace, the
+  per-trace budgets bound emission.
 
 These limits can be configured per probe in the probe definition.
 
@@ -380,6 +395,26 @@ application performance:
 - The probe will need to be recreated in the UI if you want to re-enable
   it
 - This threshold can be configured globally
+
+### Evaluation Time Budget
+
+Evaluating a probe's condition (`when`), each of its capture expressions,
+and each message template is bounded by a thread CPU-time budget:
+
+- The budget applies per evaluation: each capture expression has its own
+  budget, and the segments of one message template share one budget
+- The default budget is **50 milliseconds**
+- A single `matches` operator (a regular expression match) is bounded at
+  **50 milliseconds of wall time**; a match that reaches the limit is
+  reported as an evaluation error
+- The capture expressions of one probe firing stay within the capture
+  budget `DD_DYNAMIC_INSTRUMENTATION_CAPTURE_TIMEOUT_MS` (default **150
+  milliseconds**) in total; an expression the capture budget stops is
+  reported as not captured
+- An evaluation that exceeds the budget is aborted and reported as an
+  evaluation error in the probe snapshot
+- Configure it with `DD_DYNAMIC_INSTRUMENTATION_EVALUATION_TIMEOUT_MS` or
+  `c.dynamic_instrumentation.max_time_to_evaluate_ms`
 
 ## Getting Help
 

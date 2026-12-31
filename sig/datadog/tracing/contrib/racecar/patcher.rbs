@@ -5,9 +5,19 @@ module Datadog
         module Patcher
           include Contrib::Patcher
 
-          def self?.target_version: () -> untyped
+          def self.target_version: () -> untyped
 
-          def self?.patch: () -> untyped
+          def self.patch: () -> void
+
+          def self.patch_consumer: () -> void
+
+          def self.patch_producer: () -> void
+
+          def self.legacy_messages_have_headers?: () -> bool
+
+          def self.consumer_produce_declares_headers?: () -> bool
+
+          def self.consumer_produce_forwards_headers_to_ruby_kafka?: () -> bool
         end
       end
     end

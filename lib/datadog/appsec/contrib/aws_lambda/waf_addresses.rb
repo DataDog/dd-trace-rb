@@ -19,9 +19,7 @@ module Datadog
           BASE64_BYTES_PER_GROUP = 3
           BASE64_PADDING_BYTE = "=".ord
 
-          module_function
-
-          def from_request(payload)
+          def self.from_request(payload)
             return {} if payload.nil? || payload.empty?
 
             headers = parse_headers(payload)
@@ -35,14 +33,14 @@ module Datadog
               "server.request.body" => parse_body(payload, headers),
               "server.request.body.byte_length" => body_byte_length(payload),
               "server.request.path_params" => payload["path_params"],
-              "http.client_ip" => extract_client_ip(payload["source_ip"], headers)
+              "http.client_ip" => extract_client_ip(payload["source_ip"], headers),
             }
 
             data.compact!
             data
           end
 
-          def from_response(payload)
+          def self.from_response(payload)
             return {} if payload.nil? || payload.empty?
 
             headers = parse_headers(payload)
@@ -51,20 +49,20 @@ module Datadog
               "server.response.headers" => headers,
               "server.response.headers.no_cookies" => headers.dup.tap { |h| h.delete("set-cookie") },
               "server.response.body" => parse_body(payload, headers),
-              "server.response.body.byte_length" => body_byte_length(payload)
+              "server.response.body.byte_length" => body_byte_length(payload),
             }
 
             data.compact!
             data
           end
 
-          def parse_headers(payload)
+          def self.parse_headers(payload)
             (payload["headers"] || {}).each_with_object({}) do |(key, value), hash|
               hash[key.downcase] = value
             end
           end
 
-          def parse_cookies(payload, headers)
+          def self.parse_cookies(payload, headers)
             raw_pairs = payload["cookies"] || headers["cookie"]&.split(";")
             return unless raw_pairs
 
@@ -74,7 +72,7 @@ module Datadog
             end
           end
 
-          def build_fullpath(payload)
+          def self.build_fullpath(payload)
             path = payload["path"]
             return unless path
 
@@ -82,7 +80,7 @@ module Datadog
             query_string ? "#{path}?#{query_string}" : path
           end
 
-          def build_query_string(payload)
+          def self.build_query_string(payload)
             query_string = payload["query_string"]
             return query_string if query_string && !query_string.empty?
 
@@ -92,12 +90,12 @@ module Datadog
             URI.encode_www_form(query)
           end
 
-          def extract_client_ip(remote_ip, headers)
+          def self.extract_client_ip(remote_ip, headers)
             header_collection = Datadog::Core::HeaderCollection.from_hash(headers)
             Datadog::Tracing::ClientIp.extract_client_ip(header_collection, remote_ip)
           end
 
-          def parse_body(payload, headers)
+          def self.parse_body(payload, headers)
             body = payload["body"]
             return unless body
 
@@ -113,7 +111,7 @@ module Datadog
 
             body = Core::Utils::Base64Codec.strict_decode64(body) if payload["base64_encoded"]
             AppSec::Utils::HTTP::Body.parse(
-              body, media_type: media_type, limit: Datadog.configuration.appsec.body_parsing_size_limit
+              body, media_type: media_type, limit: Datadog.configuration.appsec.body_parsing_size_limit,
             )
           rescue ArgumentError => e
             AppSec.telemetry.report(e, description: "AppSec: Failed to decode base64 body")
@@ -121,7 +119,7 @@ module Datadog
             nil
           end
 
-          def body_byte_length(payload)
+          def self.body_byte_length(payload)
             body = payload["body"]
 
             return unless body

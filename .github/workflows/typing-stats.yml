@@ -2,12 +2,9 @@ name: Comment typing stats on PR
 
 on: # yamllint disable-line rule:truthy
   pull_request:
-    branches:
-      - master
 
 # TODO:
 # Upload the report somewhere not limited by the 64k char limit (maybe FPD ?) to be able to include links to the files
-# Compare the result with master to see if there are any progress/regression
 # Create a Datadog dashboard to track the progress on a larger timescale
 jobs:
   compute-stats:
@@ -18,7 +15,7 @@ jobs:
     steps:
       - name: Get GitHub Token via dd-octo-sts
         id: generate-token
-        uses: DataDog/dd-octo-sts-action@96a25462dbcb10ebf0bfd6e2ccc917d2ab235b9a # v1.0.4
+        uses: DataDog/dd-octo-sts-action@c85802a58e202b7e764b5441e4378c76043c8108 # v1.0.5
         with:
           scope: DataDog/dd-trace-rb
           policy: self.typing-stats
@@ -45,15 +42,21 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
+
+      # HEAD is GitHub's PR merge commit; pull_request.base.sha can lag behind its first parent.
+      - name: Resolve base commit from merge ref
+        id: base-commit
+        run: echo "sha=$(git rev-parse HEAD^1)" >> "$GITHUB_OUTPUT"
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@a30dfa457ad68707b8b910ac3a244714b61c0626 # v1.320.0
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
           ruby-version: "4.0"
 
       - name: Install steep
         # zizmor: ignore[adhoc-packages] pinned tool install for computing typing stats, not an app dependency
-        run: gem install steep -v 2.0
+        run: gem install steep -v 2.0 # MANUAL-PIN: steep
 
       - name: Copy scripts to directory outside of workspace
         run: |
@@ -68,13 +71,13 @@ jobs:
           mkdir -p "${{ github.workspace }}/tmp"
           ruby ${{ runner.temp }}/typing_stats_compute.rb >> "${{ runner.temp }}/typing-stats-current.json"
 
-      - name: Checkout base branch
+      - name: Checkout base commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ github.event.pull_request.base.ref }}
+          ref: ${{ steps.base-commit.outputs.sha }}
 
-      - name: Run typing stats on base branch
+      - name: Run typing stats on base commit
         id: typing-stats-base
         env:
           STEEPFILE_PATH: ${{ github.workspace }}/Steepfile

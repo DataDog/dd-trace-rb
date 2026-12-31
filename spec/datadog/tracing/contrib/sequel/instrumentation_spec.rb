@@ -181,7 +181,7 @@ RSpec.describe "Sequel instrumentation" do
           # Internal queries run by Sequel (e.g. 'SELECT version()' for `mysql`).
           # We don't care about their content, only that they are
           # correctly tagged.
-          *sequel_internal_spans.map { |span| [span, nil] }
+          *sequel_internal_spans.map { |span| [span, nil] },
         ].each do |span, query|
           expect(span.name).to eq("sequel.query")
           # Expect it to be the normalized adapter name.
@@ -245,7 +245,13 @@ RSpec.describe "Sequel instrumentation" do
     let(:connection_string) { "sqlite::memory:" }
     let(:adapter) { "sqlite" }
     let(:host) { nil }
-    let(:database_name) { nil }
+    # Newer Sequel reports ":memory:" as the sqlite database name; older versions reported "".
+    # Either way the tracer tags the database name verbatim when non-empty, so mirror the
+    # connection's own value rather than assuming.
+    let(:database_name) do
+      name = sequel.opts[:database]
+      (name.nil? || name.empty?) ? nil : name
+    end
     let(:db_system) { "sqlite" }
 
     it_behaves_like "instrumented queries"

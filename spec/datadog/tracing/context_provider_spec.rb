@@ -2,6 +2,7 @@ require "spec_helper"
 
 require "datadog/tracing/context_provider"
 require "datadog/tracing/context"
+require "datadog/tracing/otel_thread_context"
 
 RSpec.describe Datadog::Tracing::DefaultContextProvider do
   let(:provider) { described_class.new }
@@ -18,6 +19,74 @@ RSpec.describe Datadog::Tracing::DefaultContextProvider do
     it do
       expect(local_context).to receive(:local=).with(ctx)
       set_context
+    end
+
+    context "with an OTel thread context" do
+      let(:provider) { described_class.new(otel_thread_context: otel_thread_context) }
+      let(:otel_thread_context) { instance_double(Datadog::Tracing::OTelThreadContext) }
+
+      before do
+        allow(local_context).to receive(:local=)
+        allow(otel_thread_context).to receive(:clear)
+        allow(otel_thread_context).to receive(:update_from_trace_op)
+      end
+
+      context "when replacement context has no active trace" do
+        let(:ctx) { instance_spy(Datadog::Tracing::Context, active_trace: nil) }
+
+        it "passes the OTel thread context to the replacement context" do
+          expect(ctx).to receive(:otel_thread_context=).with(otel_thread_context)
+
+          set_context
+        end
+
+        it "clears the thread context record" do
+          expect(otel_thread_context).to receive(:clear)
+
+          set_context
+        end
+      end
+
+      context "when replacement context has an active trace" do
+        let(:active_trace) { Datadog::Tracing::TraceOperation.new }
+        let(:ctx) { instance_spy(Datadog::Tracing::Context, active_trace: active_trace) }
+
+        it "passes the OTel thread context" do
+          expect(ctx).to receive(:otel_thread_context=).with(otel_thread_context)
+
+          set_context
+        end
+
+        it "updates the thread context record" do
+          expect(otel_thread_context).to receive(:update_from_trace_op).with(active_trace)
+
+          set_context
+        end
+      end
+
+      context "when replacement context is nil" do
+        let(:ctx) { nil }
+
+        it "clears the thread context record" do
+          expect(otel_thread_context).to receive(:clear)
+
+          set_context
+        end
+      end
+    end
+
+    context "without an OTel thread context" do
+      let(:ctx) { Datadog::Tracing::Context.new(otel_thread_context: stale_otel_thread_context) }
+      let(:stale_otel_thread_context) { instance_spy(Datadog::Tracing::OTelThreadContext) }
+
+      it "clears the replacement context's OTel thread context" do
+        allow(local_context).to receive(:local=)
+
+        set_context
+        ctx.activate!(double("trace", finished?: false))
+
+        expect(stale_otel_thread_context).not_to have_received(:update_from_trace_op)
+      end
     end
   end
 
