@@ -16,7 +16,7 @@ dsm_throughput:
   # Report-only benchmark: allow_failure jobs post no GitHub status, so it never blocks PRs.
   allow_failure: true
   needs: []
-  tags: ["runner:apm-k8s-same-cpu"]
+  tags: ["runner:apm-k8s-m7i-metal"]
   image: $DSM_THROUGHPUT_CI_IMAGE
   timeout: 1h
   rules:
