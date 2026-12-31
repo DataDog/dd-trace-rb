@@ -418,7 +418,7 @@ RSpec.describe Datadog::Profiling::StackRecorder do
         # Each attempt needs a new recorder, since a recorder that sampled a surviving temporary keeps reporting it. This
         # runs in `before` because the allocations happen on another thread that reads `let`s, and RSpec blocks other
         # threads from reading `let`s while it computes the subject.
-        @stack_recorder_with_collected_temporaries = retry_until_garbage_collected do |temporaries|
+        @stack_recorder_with_collected_temporaries = retry_until_garbage_collected do |register_garbage|
           recorder = new_stack_recorder
           @num_allocations = 0
 
@@ -427,7 +427,7 @@ RSpec.describe Datadog::Profiling::StackRecorder do
           allocations.each_with_index do |obj, i|
             introduce_distinct_stacktraces(i, obj, recorder)
             @num_allocations += 1
-            temporaries[obj] = obj unless [a_string, an_array, a_hash].any? { |kept| kept.equal?(obj) }
+            register_garbage.call(obj) unless [a_string, an_array, a_hash].any? { |kept| kept.equal?(obj) }
             GC.start # Force each allocation to be done in its own GC epoch for interesting GC age labels
           end
           allocations.clear
@@ -756,10 +756,10 @@ RSpec.describe Datadog::Profiling::StackRecorder do
 
         describe "#recorder_heap_update" do
           def sample_and_clear
-            retry_until_garbage_collected do |garbage|
+            retry_until_garbage_collected do |register_garbage|
               object = Object.new
               record_id = sample_allocation(object)
-              garbage[record_id] = object
+              register_garbage.call(object)
               record_id
             end
           end
@@ -1075,12 +1075,12 @@ RSpec.describe Datadog::Profiling::StackRecorder do
 
         dead_heap_samples = 10
         # Each attempt needs a new recorder, since a recorder that sampled a surviving object keeps reporting it
-        recorder = retry_until_garbage_collected do |dead_objects|
+        recorder = retry_until_garbage_collected do |register_garbage|
           recorder_for_attempt = new_stack_recorder
           dead_heap_samples.times do |i|
             dead_object = [i]
             sample_allocation(dead_object, recorder: recorder_for_attempt)
-            dead_objects[dead_object] = dead_object
+            register_garbage.call(dead_object)
           end
           recorder_for_attempt
         end

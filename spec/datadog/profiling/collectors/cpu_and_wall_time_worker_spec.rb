@@ -1046,11 +1046,11 @@ RSpec.describe Datadog::Profiling::Collectors::CpuAndWallTimeWorker do
           # The block below runs on another thread, which can't read `let`s while RSpec computes this one
           heap_recorder = recorder
 
-          test_record_id = retry_until_garbage_collected do |garbage|
+          test_record_id = retry_until_garbage_collected do |register_garbage|
             test_object = CpuAndWallTimeWorkerSpec::TestStruct.new
             # The allocation went through the real tracepoint, so we need to ask the recorder which id it handed out
             record_id = Datadog::Profiling::StackRecorder::Testing._native_record_id_for(heap_recorder, test_object)
-            garbage[test_object] = test_object
+            register_garbage.call(test_object)
 
             # Force an update to happen on the next GC
             Datadog::Profiling::StackRecorder::Testing._native_heap_recorder_reset_last_update(heap_recorder)

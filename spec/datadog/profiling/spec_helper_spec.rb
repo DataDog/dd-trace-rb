@@ -6,9 +6,8 @@ RSpec.describe ProfileHelpers do
   describe "#retry_until_garbage_collected" do
     context "when Ruby collects the objects that the block registers as garbage" do
       it "returns the result of the block" do
-        result = helper.retry_until_garbage_collected do |garbage|
-          object = Object.new
-          garbage[object] = object
+        result = helper.retry_until_garbage_collected do |register_garbage|
+          register_garbage.call(Object.new)
           :block_result
         end
 
@@ -21,11 +20,11 @@ RSpec.describe ProfileHelpers do
         survivors = []
         attempts = 0
 
-        result = helper.retry_until_garbage_collected do |garbage|
+        result = helper.retry_until_garbage_collected do |register_garbage|
           attempts += 1
           object = Object.new
           survivors << object if attempts == 1
-          garbage[object] = object
+          register_garbage.call(object)
           attempts
         end
 
@@ -39,10 +38,10 @@ RSpec.describe ProfileHelpers do
         survivors = []
 
         expect do
-          helper.retry_until_garbage_collected do |garbage|
+          helper.retry_until_garbage_collected do |register_garbage|
             object = Object.new
             survivors << object
-            garbage[object] = object
+            register_garbage.call(object)
             nil
           end
         end.to raise_error(RuntimeError, "Ruby's conservative GC kept an object alive in all 10 attempts")

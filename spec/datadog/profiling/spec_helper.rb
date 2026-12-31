@@ -116,13 +116,22 @@ module ProfileHelpers
   # (https://bugs.ruby-lang.org/issues/19460). Running the block on a thread that we join keeps that thread's stack out
   # of the scan, but the stacks of the other threads are still scanned, so we retry with new objects when one survives.
   #
-  # The block receives an `ObjectSpace::WeakMap` for the objects that it expects to be garbage. Its result must not
-  # reference them.
+  # The block receives a proc to call with each object that it expects to be garbage. Its result must not reference
+  # them.
   def retry_until_garbage_collected(&block)
     max_attempts = 10
     max_attempts.times do
       garbage = ObjectSpace::WeakMap.new
-      result = Thread.new { block.call(garbage) }.value
+      # Each object gets its own key, which this array keeps alive: Ruby 2.6 keeps an object alive while it is both a key
+      # and a value of a WeakMap
+      garbage_keys = []
+      register_garbage = proc do |object|
+        key = Object.new
+        garbage_keys << key
+        garbage[key] = object
+      end
+
+      result = Thread.new { block.call(register_garbage) }.value
       GC.start
       return result if garbage.keys.empty?
     end
