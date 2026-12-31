@@ -8,10 +8,13 @@ module Datadog
         # - handle configuration entries which are specific to Datadog tracing
         # - instrument parts of the framework when needed
         module Framework
+          # Names of the settings that Karafka applies to WaterDrop.
+          WATERDROP_OPTION_NAMES = [:enabled, :service_name, :distributed_tracing].freeze
+
           # Applies the Karafka tracing configurations to WaterDrop.
           def self.setup
-            # Applying the Karafka settings would enable WaterDrop tracing
-            # that the user disabled.
+            # Inherited Karafka topic configurations would enable WaterDrop
+            # tracing that the user disabled.
             return unless Datadog.configuration.tracing[:waterdrop][:enabled]
 
             karafka_integration = Datadog.configuration.tracing.fetch_integration(:karafka)
@@ -22,18 +25,15 @@ module Datadog
             end
           end
 
-          # Apply relevant configuration from Karafka to WaterDrop
+          # Apply relevant configuration from Karafka to WaterDrop, keeping
+          # the WaterDrop settings that the application configured.
           def self.activate_waterdrop!(datadog_config, karafka_config)
-            datadog_config.tracing.instrument(:waterdrop, waterdrop_options(karafka_config))
-          end
+            waterdrop_config = datadog_config.tracing[:waterdrop]
+            waterdrop_options = WATERDROP_OPTION_NAMES.each_with_object({}) do |name, options|
+              options[name] = karafka_config[name] if waterdrop_config.using_default?(name)
+            end
 
-          # Returns the WaterDrop settings that a Karafka configuration specifies.
-          def self.waterdrop_options(karafka_config)
-            {
-              enabled: karafka_config[:enabled],
-              service_name: karafka_config[:service_name],
-              distributed_tracing: karafka_config[:distributed_tracing],
-            }
+            datadog_config.tracing.instrument(:waterdrop, waterdrop_options)
           end
         end
       end
