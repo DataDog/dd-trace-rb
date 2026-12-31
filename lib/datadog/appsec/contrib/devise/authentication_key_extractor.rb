@@ -5,8 +5,9 @@ module Datadog
     module Contrib
       module Devise
         module AuthenticationKeyExtractor
-          def self.extract_login_key(resource_class)
-            keys = resource_class.authentication_keys
+          def self.extract_login_key(authenticatable)
+            # NOTE: `authentication_keys` is public on Devise models, but private on Devise strategies.
+            keys = authenticatable.send(:authentication_keys)
 
             # NOTE: Devise accepts an Array of required keys, or a Hash where `false`
             #       marks a key as optional, e.g. `{email: false, username: true}`.

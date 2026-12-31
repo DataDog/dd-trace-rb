@@ -24,6 +24,18 @@ RSpec.describe Datadog::AppSec::Contrib::Devise::AuthenticationKeyExtractor do
       expect(described_class.extract_login_key(resource_class)).to eq(:email)
     end
 
+    it "returns the first key of a strategy that overrides authentication keys" do
+      strategy_class = Class.new(Devise::Strategies::Authenticatable) do
+        private
+
+        def authentication_keys
+          [:username]
+        end
+      end
+
+      expect(described_class.extract_login_key(strategy_class.new({}))).to eq(:username)
+    end
+
     it "returns nil when there are no keys" do
       resource_class = double("User", authentication_keys: [])
 

@@ -13,8 +13,6 @@ module Devise
     def class_name: () -> ::String
 
     def name: () -> ::Symbol
-
-    def to: () -> (::Class & Models::Authenticatable::ClassMethods)
   end
 
   def self.mappings: () -> ::Hash[::Symbol, Mapping]

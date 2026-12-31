@@ -46,7 +46,7 @@ module Datadog
             def record_successful_signin(context, resource)
               extractor = DataExtractor.new(
                 mode: Configuration.auto_user_instrumentation_mode,
-                login_key: AuthenticationKeyExtractor.extract_login_key(mapping.to),
+                login_key: AuthenticationKeyExtractor.extract_login_key(self),
               )
 
               id = extractor.extract_id(resource)
@@ -70,7 +70,7 @@ module Datadog
             def record_failed_signin(context, resource)
               extractor = DataExtractor.new(
                 mode: Configuration.auto_user_instrumentation_mode,
-                login_key: AuthenticationKeyExtractor.extract_login_key(mapping.to),
+                login_key: AuthenticationKeyExtractor.extract_login_key(self),
               )
 
               context.span[Ext::TAG_LOGIN_FAILURE_TRACK] = "true"
