@@ -94,23 +94,24 @@ RSpec.describe Datadog::Core::Environment::Process do
         skip "Rails 8 is only supported on CRuby" unless PlatformHelpers.mri?
       end
 
-      # Bundler resolves a relative BUNDLE_GEMFILE against the working
-      # directory, so the path is expanded before the change to the
-      # temporary directory.
+      # Bundler resolves relative BUNDLE_GEMFILE and BUNDLE_LOCKFILE paths
+      # against the working directory, so both paths are expanded before the
+      # change to the temporary directory.
       around do |example|
-        bundle_gemfile = Bundler.default_gemfile.to_s
-
-        Dir.mktmpdir do |tmp_dir|
-          ClimateControl.modify("BUNDLE_GEMFILE" => bundle_gemfile) do
+        ClimateControl.modify(
+          "BUNDLE_GEMFILE" => Bundler.default_gemfile.to_s,
+          "BUNDLE_LOCKFILE" => Bundler.default_lockfile.expand_path.to_s,
+        ) do
+          Dir.mktmpdir do |tmp_dir|
             Dir.chdir(tmp_dir) { example.run }
           end
         end
       end
 
       # The generated application boots with the gemfile and lockfile of the
-      # test run, which the subprocesses inherit through BUNDLE_GEMFILE, so
-      # its gem versions are the locked versions of the test run. That
-      # gemfile contains no asset pipeline gem.
+      # test run, which the subprocesses inherit through BUNDLE_GEMFILE and
+      # BUNDLE_LOCKFILE, so its gem versions are the locked versions of the
+      # test run. That gemfile contains no asset pipeline gem.
       before do
         _, rails_new_stderr, rails_new_status = Open3.capture3(
           "rails", "new", "test@_app",
