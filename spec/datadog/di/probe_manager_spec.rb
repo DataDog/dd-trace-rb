@@ -462,6 +462,8 @@ RSpec.describe Datadog::DI::ProbeManager do
           end
 
           before do
+            allow(probe_notification_builder).to receive(:build_installed)
+            allow(probe_notifier_worker).to receive(:add_status)
             probe_repository.add_pending(probe)
           end
 
@@ -475,6 +477,34 @@ RSpec.describe Datadog::DI::ProbeManager do
             expect(probe_repository.pending_probes).to be_empty
           end
         end
+      end
+    end
+
+    context "when a pending method probe installs at the end of its class body" do
+      let(:probe_notification_builder) do
+        Datadog::DI::ProbeNotificationBuilder.new(settings, nil, logger,
+          capture_expression_evaluator: nil, guardrails_telemetry: nil, telemetry: nil)
+      end
+
+      let(:probe) do
+        Datadog::DI::Probe.new(id: "pending", type: :log, type_name: "ProbeManagerSpecTestClass", method_name: "bar")
+      end
+
+      before do
+        allow(settings).to receive(:service).and_return("probe-manager-spec")
+        allow(instrumenter).to receive(:hook).with(probe, manager)
+        allow(probe_notifier_worker).to receive(:add_status)
+        probe_repository.add_pending(probe)
+      end
+
+      it "queues the INSTALLED status of the probe" do
+        manager.reopen
+        class ProbeManagerSpecTestClass; end # rubocop:disable Lint/ConstantDefinitionInBlock
+
+        expect(probe_notifier_worker).to have_received(:add_status).with(
+          hash_including(debugger: {diagnostics: hash_including(probeId: "pending", status: "INSTALLED")}),
+          probe: probe,
+        )
       end
     end
   end
