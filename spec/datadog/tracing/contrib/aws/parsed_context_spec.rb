@@ -1,5 +1,6 @@
 require "aws-sdk"
 require "tempfile"
+require "datadog/core/utils/time"
 require "datadog/tracing/contrib/aws/parsed_context"
 
 RSpec.describe Datadog::Tracing::Contrib::Aws::ParsedContext do
@@ -43,7 +44,7 @@ RSpec.describe Datadog::Tracing::Contrib::Aws::ParsedContext do
         access_key_id: "ASIAEXAMPLE",
         secret_access_key: "session-secret",
         session_token: "session-token",
-        expiration: Time.now + expires_in,
+        expiration: Datadog::Core::Utils::Time.now + expires_in,
       },
       assumed_role_user: {
         assumed_role_id: "AROAEXAMPLE:example-session",
@@ -224,7 +225,7 @@ RSpec.describe Datadog::Tracing::Contrib::Aws::ParsedContext do
                 access_key_id: "ASIAEXAMPLE",
                 secret_access_key: "session-secret",
                 session_token: "session-token",
-                expiration: Time.now + 3600,
+                expiration: Datadog::Core::Utils::Time.now + 3600,
               },
               assumed_role_user: nil,
             )
@@ -357,7 +358,7 @@ RSpec.describe Datadog::Tracing::Contrib::Aws::ParsedContext do
           subclass = Class.new(Aws::AssumeRoleCredentials) do
             def refresh
               @credentials = Aws::Credentials.new("akid", "secret", "token", account_id: "123456789012")
-              @expiration = Time.now + 3600
+              @expiration = Datadog::Core::Utils::Time.now + 3600
             end
           end
 

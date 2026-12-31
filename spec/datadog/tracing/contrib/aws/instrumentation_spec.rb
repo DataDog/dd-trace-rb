@@ -745,7 +745,7 @@ RSpec.describe "AWS instrumentation" do
             access_key_id: "ASIAEXAMPLE",
             secret_access_key: "session-secret",
             session_token: "session-token",
-            expiration: Time.now + 3600,
+            expiration: Datadog::Core::Utils::Time.now + 3600,
           },
           assumed_role_user: {
             assumed_role_id: "AROAEXAMPLE:example-session",
