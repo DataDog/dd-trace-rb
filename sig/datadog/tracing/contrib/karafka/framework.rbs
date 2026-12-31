@@ -7,7 +7,7 @@ module Datadog
 
           def self.setup: () -> void
 
-          def self.activate_waterdrop!: (untyped datadog_config, Karafka::Configuration::Settings karafka_config) -> untyped
+          def self.activate_waterdrop!: (untyped datadog_config, Karafka::Configuration::Settings karafka_config) -> void
         end
       end
     end

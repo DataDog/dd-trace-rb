@@ -60,11 +60,25 @@ RSpec.describe Datadog::Tracing::Contrib::WaterDrop::Integration do
         end
       end
 
-      context "when WaterDrop tracing is disabled" do
+      context "when WaterDrop tracing is disabled programmatically" do
         before { integration.configure(:default, enabled: false) }
 
         it "resolves a topic that only the other integration matches to the default configuration" do
           expect(integration.resolve("payments")).to be(integration.default_configuration)
+        end
+      end
+
+      context "when WaterDrop tracing is disabled with the default precedence" do
+        before do
+          integration.default_configuration.set_option(
+            :enabled,
+            false,
+            precedence: Datadog::Core::Configuration::Option::Precedence::DEFAULT,
+          )
+        end
+
+        it "resolves a topic that only the other integration matches to the inherited topic configuration" do
+          expect(integration.resolve("payments").service_name).to eq("karafka-payments")
         end
       end
 

@@ -47,6 +47,8 @@ module Datadog
 
           attr_reader inheriting_configurations_lock: Thread::Mutex
 
+          def tracing_disabled_by_application?: () -> bool
+
           def inheriting_configuration: (Contrib::Configuration::Settings inherited_configuration) -> Configuration::InheritedSettings
 
           def clear_inheriting_configurations: () -> void
