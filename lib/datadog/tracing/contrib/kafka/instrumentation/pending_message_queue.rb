@@ -43,6 +43,9 @@ module Datadog
               # Callers may pass frozen headers or reuse one hash for many
               # messages.
               headers = message.headers ? message.headers.dup : {}
+              # Copied first so that a message that cannot be copied gets no
+              # checkpoint. The copy's headers reader returns `headers`.
+              message_copy = copy_message(message, headers)
               Contrib::Utils::DataStreams.preserving_span_pathway_tag(PROCESSING_SPAN_NAMES) do
                 Datadog::DataStreams.set_produce_checkpoint(
                   type: "kafka",
@@ -52,8 +55,7 @@ module Datadog
                   headers[key] = value
                 end
               end
-
-              copy_message(message, headers)
+              message_copy
             rescue => e
               Datadog.logger.debug("Error setting DSM checkpoint: #{e.class}: #{e.message}")
               message

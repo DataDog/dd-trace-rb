@@ -300,6 +300,32 @@ RSpec.describe "Kafka Data Streams instrumentation" do
       end
     end
 
+    context "with a producer interceptor that returns a message that cannot be cloned" do
+      let(:uncloneable_message_class) do
+        Class.new(Kafka::PendingMessage) do
+          def initialize_clone(*)
+            raise TypeError, "can't clone"
+          end
+        end
+      end
+      let(:producer_interceptors) do
+        [->(message) { intercepted_message(message, message_class: uncloneable_message_class) }]
+      end
+
+      it "buffers the intercepted message without setting a checkpoint" do
+        allow(Datadog::DataStreams).to receive(:set_produce_checkpoint).and_call_original
+        allow(Datadog.logger).to receive(:debug)
+
+        producer.produce("test_value", topic: "test_topic", headers: {"custom" => "value"})
+
+        buffered_message = buffered_messages.last
+        expect(buffered_message).to be_an_instance_of(uncloneable_message_class)
+        expect(buffered_message.headers).to eq("custom" => "value")
+        expect(Datadog::DataStreams).not_to have_received(:set_produce_checkpoint)
+        expect(Datadog.logger).to have_received(:debug).with("Error setting DSM checkpoint: TypeError: can't clone")
+      end
+    end
+
     context "with a producer interceptor that sets an attribute that the application added to Kafka::PendingMessage" do
       before do
         Kafka::PendingMessage.attr_accessor(:datadog_spec_routing_key)
