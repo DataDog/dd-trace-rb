@@ -178,6 +178,32 @@ RSpec.describe "Datadog::DI::Instrumenter span probes" do
       end
     end
 
+    context "when the method raises an exception whose message raises" do
+      let(:propagate_all_exceptions) { false }
+
+      let(:probe) { install(span_probe("span-1", method_name: "yielding"), span_responder) }
+
+      let(:unformattable_error_class) do
+        Class.new(StandardError) do
+          def message
+            raise "message failure"
+          end
+        end
+      end
+
+      it "finishes the span, leaves no active span, re-raises the method's exception and reports the failure" do
+        expect do
+          HookTestClass.new.yielding(1) { raise unformattable_error_class }
+        end.to raise_error(unformattable_error_class)
+
+        expect(dynamic_spans.length).to eq 1
+        expect(Datadog::DI.active_span).to be nil
+        expect(debug_messages).to include(
+          a_string_starting_with("di: unhandled exception in span method probe: RuntimeError: message failure ("),
+        )
+      end
+    end
+
     context "with the tracer disabled" do
       before { tracer.enabled = false }
 

@@ -1148,7 +1148,8 @@ module Datadog
 
       # Finishes the span of a span probe execution, notifies the responder
       # and runs the CPU circuit breaker. An exception of this processing is
-      # reported, so the caller receives the method's own outcome.
+      # reported, so the caller receives the method's own outcome. The span
+      # finishes even when recording the method's exception on it raises.
       #
       # @param probe [Datadog::DI::Probe] the span probe
       # @param responder [#probe_span_finished_callback, #probe_disabled_callback] callback target for the EMITTING
@@ -1160,8 +1161,11 @@ module Datadog
       def finish_probe_span(probe, responder, span, exc, di_duration)
         di_start_time = Process.clock_gettime(Process::CLOCK_THREAD_CPUTIME_ID)
         if span
-          span.set_error(exc) if exc
-          span.finish
+          begin
+            span.set_error(exc) if exc
+          ensure
+            span.finish
+          end
           logger.trace { "di: finished span of span probe #{probe.id}" }
           responder.probe_span_finished_callback(probe)
         end
