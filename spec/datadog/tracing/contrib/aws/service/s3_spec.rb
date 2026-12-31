@@ -116,6 +116,26 @@ RSpec.describe Datadog::Tracing::Contrib::Aws::Service::S3 do
       end
     end
 
+    context "when the bucket is an Object Lambda Access Point alias" do
+      let(:params) { {bucket: "my-olap-1a4n8yjrb3kda96f67zwrwiiuse1a--ol-s3", expected_bucket_owner: "123456789012"} }
+
+      it "does not set the aws_account tag" do
+        add_owner_tags
+        expect(span).not_to have_received(:set_tag)
+          .with(Datadog::Tracing::Contrib::Aws::Ext::TAG_AWS_ACCOUNT, anything)
+      end
+    end
+
+    context "when the bucket is an access point alias" do
+      let(:params) { {bucket: "my-ap-1a4n8yjrb3kda96f67zwrwiiuse1a-s3alias", expected_bucket_owner: "123456789012"} }
+
+      it "sets the aws_account tag" do
+        add_owner_tags
+        expect(span).to have_received(:set_tag)
+          .with(Datadog::Tracing::Contrib::Aws::Ext::TAG_AWS_ACCOUNT, "123456789012")
+      end
+    end
+
     context "with no expected_bucket_owner" do
       let(:params) { {bucket: "my-bucket-name"} }
 
