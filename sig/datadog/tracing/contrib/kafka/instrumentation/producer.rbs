@@ -10,9 +10,7 @@ module Datadog
             end
 
             module InstanceMethods
-              def deliver_messages: () -> untyped
-
-              def send_messages: (untyped messages) -> untyped
+              def produce: (any value, topic: String, ?headers: Hash[String, String]?, **untyped options) -> nil
             end
           end
         end

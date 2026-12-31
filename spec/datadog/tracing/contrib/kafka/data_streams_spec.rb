@@ -27,40 +27,43 @@ RSpec.describe "Kafka Data Streams instrumentation" do
     Datadog.registry[:kafka].reset_configuration!
   end
 
+  # Stands in for Kafka::Producer#produce and records the produced messages.
+  let(:test_producer_class) do
+    Class.new do
+      attr_reader :produced_messages
+
+      def initialize
+        @produced_messages = []
+      end
+
+      def produce(value, topic:, key: nil, headers: {}, partition: nil, partition_key: nil, create_time: nil)
+        @produced_messages << {
+          value: value,
+          key: key,
+          headers: headers,
+          topic: topic,
+          partition: partition,
+          partition_key: partition_key,
+          create_time: create_time,
+        }
+        nil
+      end
+
+      prepend Datadog::Tracing::Contrib::Kafka::Instrumentation::Producer
+    end
+  end
+
+  let(:producer) { test_producer_class.new }
+
   describe "pathway context" do
     before do
       skip_if_libdatadog_not_supported
     end
 
-    let(:test_producer_class) do
-      Class.new do
-        attr_accessor :pending_message_queue
-
-        def initialize
-          @pending_message_queue = []
-        end
-
-        def deliver_messages(**kwargs)
-          # Mimic ruby-kafka behavior: operate on internal queue (no modification needed here)
-          result = {delivered_count: @pending_message_queue.size}
-          @pending_message_queue.clear
-          result
-        end
-
-        prepend Datadog::Tracing::Contrib::Kafka::Instrumentation::Producer
-      end
-    end
-
-    let(:producer) { test_producer_class.new }
-    let(:message) { OpenStruct.new(topic: "test_topic", value: "test_value", headers: {}) }
-
     it "automatically injects pathway context when producing messages" do
-      # Test that the instrumentation automatically injects DSM headers
-      producer.pending_message_queue << message
-      producer.deliver_messages
+      producer.produce("test_value", topic: "test_topic")
 
-      # Verify the header was automatically set by instrumentation
-      encoded_ctx = message.headers["dd-pathway-ctx-base64"]
+      encoded_ctx = producer.produced_messages.last[:headers]["dd-pathway-ctx-base64"]
       expect(encoded_ctx).to be_a(String)
       expect(encoded_ctx).not_to be_empty
 
@@ -73,29 +76,44 @@ RSpec.describe "Kafka Data Streams instrumentation" do
       expect(decoded_ctx.current_edge_start).not_to be_nil
       expect(decoded_ctx.current_edge_start).to be_within(5).of(Time.now) # Should be recent
     end
+
+    context "with frozen caller headers" do
+      it "injects pathway context into a copy of the headers" do
+        producer.produce("test_value", topic: "test_topic", headers: {"custom" => "value"}.freeze)
+
+        headers = producer.produced_messages.last[:headers]
+        expect(headers).to include("custom" => "value")
+        expect(headers["dd-pathway-ctx-base64"]).to be_a(String)
+      end
+    end
+
+    context "with a consume checkpoint between two produces" do
+      let(:upstream_pathway_start) { Time.at(1_700_000_000) }
+      let(:upstream_context) do
+        Datadog::DataStreams::PathwayContext.new(
+          hash_value: 12345,
+          pathway_start: upstream_pathway_start,
+          current_edge_start: upstream_pathway_start,
+        ).encode_b64
+      end
+
+      it "injects the pathway context that is current when each message is produced" do
+        producer.produce("first", topic: "test_topic")
+        Datadog::DataStreams.set_consume_checkpoint(type: "kafka", source: "upstream_topic") { upstream_context }
+        producer.produce("second", topic: "test_topic")
+
+        first_context, second_context = producer.produced_messages.map do |message|
+          Datadog::DataStreams::PathwayContext.decode_b64(message[:headers]["dd-pathway-ctx-base64"])
+        end
+        expect(first_context.pathway_start).not_to be_within(0.001).of(upstream_pathway_start)
+        expect(second_context.pathway_start).to be_within(0.001).of(upstream_pathway_start)
+      end
+    end
   end
 
   describe "checkpointing" do
     before do
       skip_if_libdatadog_not_supported
-    end
-
-    let(:test_producer_class) do
-      Class.new do
-        attr_accessor :pending_message_queue
-
-        def initialize
-          @pending_message_queue = []
-        end
-
-        def deliver_messages(**kwargs)
-          result = {delivered_count: @pending_message_queue.size}
-          @pending_message_queue.clear
-          result
-        end
-
-        prepend Datadog::Tracing::Contrib::Kafka::Instrumentation::Producer
-      end
     end
 
     let(:test_consumer_class) do
@@ -118,13 +136,10 @@ RSpec.describe "Kafka Data Streams instrumentation" do
       processor = Datadog::DataStreams.send(:processor)
 
       # Step 1: Produce a message (instrumentation automatically adds pathway context)
-      producer_message = OpenStruct.new(topic: "test_topic", value: "test", headers: {})
-      test_producer = test_producer_class.new
-      test_producer.pending_message_queue << producer_message
-      test_producer.deliver_messages
+      producer.produce("test", topic: "test_topic")
 
       # Capture the producer pathway context
-      producer_ctx_b64 = producer_message.headers["dd-pathway-ctx-base64"]
+      producer_ctx_b64 = producer.produced_messages.last[:headers]["dd-pathway-ctx-base64"]
       producer_ctx = Datadog::DataStreams::PathwayContext.decode_b64(producer_ctx_b64)
 
       # Step 2: Consume the message (instrumentation automatically processes pathway context)
@@ -167,24 +182,6 @@ RSpec.describe "Kafka Data Streams instrumentation" do
       end
     end
 
-    let(:test_producer_class) do
-      Class.new do
-        attr_accessor :pending_message_queue
-
-        def initialize
-          @pending_message_queue = []
-        end
-
-        def deliver_messages(**kwargs)
-          result = {delivered_count: @pending_message_queue.size}
-          @pending_message_queue.clear
-          result
-        end
-
-        prepend Datadog::Tracing::Contrib::Kafka::Instrumentation::Producer
-      end
-    end
-
     let(:test_consumer_class) do
       Class.new do
         attr_accessor :test_message
@@ -198,14 +195,9 @@ RSpec.describe "Kafka Data Streams instrumentation" do
     end
 
     it "producer does not inject DSM headers when disabled" do
-      producer = test_producer_class.new
-      message = OpenStruct.new(topic: "test_topic", value: "test", headers: {})
+      producer.produce("test", topic: "test_topic")
 
-      producer.pending_message_queue << message
-      producer.deliver_messages
-
-      # Should not have added DSM header
-      expect(message.headers).not_to include("dd-pathway-ctx-base64")
+      expect(producer.produced_messages.last[:headers]).not_to include("dd-pathway-ctx-base64")
     end
 
     it "consumer does not process DSM headers when disabled" do
@@ -291,29 +283,15 @@ RSpec.describe "Kafka Data Streams instrumentation" do
     end
 
     let(:producer) do
-      producer_class = Class.new do
-        def initialize
-          @pending_message_queue = [OpenStruct.new(topic: "test_topic", value: "test", headers: {})]
-        end
-
-        def deliver_messages
-          :delivered
-        end
-
-        def send_messages(messages)
-          messages
-        end
-
-        prepend Datadog::Tracing::Contrib::Kafka::Instrumentation::Producer
-      end
-      producer_class.new.extend(Datadog::Tracing::Contrib::Kafka::Instrumentation::Producer::ExternallyCheckpointed)
+      test_producer_class.new.extend(Datadog::Tracing::Contrib::Kafka::Instrumentation::Producer::ExternallyCheckpointed)
     end
 
-    it "delivers and sends messages without setting checkpoints" do
+    it "produces messages without setting checkpoints" do
       allow(Datadog::DataStreams).to receive(:set_produce_checkpoint)
 
-      expect(producer.deliver_messages).to eq(:delivered)
-      expect(producer.send_messages([{topic: "test_topic", headers: {}}])).to eq([{topic: "test_topic", headers: {}}])
+      producer.produce("test", topic: "test_topic")
+
+      expect(producer.produced_messages.length).to eq(1)
       expect(Datadog::DataStreams).not_to have_received(:set_produce_checkpoint)
     end
   end
@@ -359,27 +337,13 @@ RSpec.describe "Kafka Data Streams instrumentation" do
     end
   end
 
-  # Regression: the wrappers must not add `**kwargs`. On Ruby 2.5 and Ruby 2.6 an
-  # empty `**kwargs` forwarded through `super` becomes a positional hash and raises ArgumentError.
+  # Regression: on Ruby 2.5 and Ruby 2.6 an empty `**kwargs` forwarded through `super`
+  # becomes a positional hash and raises ArgumentError; the produce wrapper always forwards `topic:`.
   describe "argument forwarding to wrapped ruby-kafka methods" do
     before do
       Datadog.configure do |c|
         c.tracing.instrument :kafka
         c.data_streams.enabled = false
-      end
-    end
-
-    let(:producer_class) do
-      Class.new do
-        def deliver_messages
-          :delivered
-        end
-
-        def send_messages(messages)
-          messages
-        end
-
-        prepend Datadog::Tracing::Contrib::Kafka::Instrumentation::Producer
       end
     end
 
@@ -453,28 +417,30 @@ RSpec.describe "Kafka Data Streams instrumentation" do
       end
     end
 
-    it "calls deliver_messages with no arguments without raising" do
-      expect { producer_class.new.deliver_messages }.not_to raise_error
-    end
+    it "passes every produce argument through" do
+      create_time = Time.at(0)
+      producer.produce(
+        "value",
+        key: "key",
+        topic: "topic",
+        partition: 1,
+        partition_key: "partition-key",
+        create_time: create_time,
+      )
 
-    it "passes the deliver_messages return value through" do
-      expect(producer_class.new.deliver_messages).to eq(:delivered)
-    end
-
-    it "passes send_messages arguments through" do
-      expect(producer_class.new.send_messages([:a, :b])).to eq([:a, :b])
-    end
-
-    it "wraps deliver_messages with a no-argument signature" do
-      params = Datadog::Tracing::Contrib::Kafka::Instrumentation::Producer::InstanceMethods
-        .instance_method(:deliver_messages).parameters
-      expect(params).to eq([])
-    end
-
-    it "wraps send_messages without a keyword splat" do
-      params = Datadog::Tracing::Contrib::Kafka::Instrumentation::Producer::InstanceMethods
-        .instance_method(:send_messages).parameters
-      expect(params).to eq([[:req, :messages]])
+      expect(producer.produced_messages).to eq(
+        [
+          {
+            value: "value",
+            key: "key",
+            headers: {},
+            topic: "topic",
+            partition: 1,
+            partition_key: "partition-key",
+            create_time: create_time,
+          },
+        ],
+      )
     end
   end
 end

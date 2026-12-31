@@ -17,51 +17,24 @@ module Datadog
             end
 
             module InstanceMethods
-              def deliver_messages
+              # Checkpoints at produce time: by delivery, the caller's pathway context
+              # may belong to a later message.
+              def produce(value, topic:, headers: {}, **options)
                 return super if is_a?(ExternallyCheckpointed)
+                return super unless Datadog::DataStreams.enabled?
 
-                if Datadog::DataStreams.enabled?
-                  begin
-                    pending_messages = instance_variable_get(:@pending_message_queue)
-
-                    if pending_messages && !pending_messages.empty?
-                      pending_messages.each do |message|
-                        message.headers ||= {}
-                        Datadog::DataStreams.set_produce_checkpoint(
-                          type: "kafka",
-                          destination: message.topic,
-                          auto_instrumentation: true,
-                        ) do |key, value|
-                          message.headers[key] = value
-                        end
-                      end
-                    end
-                  rescue => e
-                    Datadog.logger.debug("Error setting DSM checkpoint: #{e.class}: #{e.message}")
+                begin
+                  # Callers may pass frozen headers or reuse one hash for many messages.
+                  headers = headers ? headers.dup : {}
+                  Datadog::DataStreams.set_produce_checkpoint(
+                    type: "kafka",
+                    destination: topic,
+                    auto_instrumentation: true,
+                  ) do |key, header_value|
+                    headers[key] = header_value
                   end
-                end
-
-                super
-              end
-
-              def send_messages(messages)
-                return super if is_a?(ExternallyCheckpointed)
-
-                if Datadog::DataStreams.enabled?
-                  begin
-                    messages.each do |message|
-                      message[:headers] ||= {}
-                      Datadog::DataStreams.set_produce_checkpoint(
-                        type: "kafka",
-                        destination: message[:topic],
-                        auto_instrumentation: true,
-                      ) do |key, value|
-                        message[:headers][key] = value
-                      end
-                    end
-                  rescue => e
-                    Datadog.logger.debug("Error setting DSM checkpoint: #{e.class}: #{e.message}")
-                  end
+                rescue => e
+                  Datadog.logger.debug("Error setting DSM checkpoint: #{e.class}: #{e.message}")
                 end
 
                 super
