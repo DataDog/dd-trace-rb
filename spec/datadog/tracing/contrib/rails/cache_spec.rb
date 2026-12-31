@@ -462,7 +462,7 @@ RSpec.describe "Rails cache", execute_in_fork: Rails.version.to_i >= 8 do
     it_behaves_like "an instrumented cache method"
 
     context "with a cache miss" do
-      let(:key) { "fetch-miss-key" }
+      let(:key) { "fetch-miss-key-#{SecureRandom.uuid}" }
 
       it "sets the cache key on both read and write spans" do
         expect(fetch).to eq("default")
@@ -553,7 +553,7 @@ RSpec.describe "Rails cache", execute_in_fork: Rails.version.to_i >= 8 do
       it_behaves_like "an instrumented cache method"
 
       context "with all keys missing" do
-        let(:multi_keys) { %w[fetch-multi-miss-1 fetch-multi-miss-2 fetch-multi-miss-3] }
+        let(:multi_keys) { %w[fetch-multi-miss-1 fetch-multi-miss-2 fetch-multi-miss-3].map { |k| "#{SecureRandom.uuid}-#{k}" } }
 
         before do
           unless ::ActiveSupport::Cache::Store.public_method_defined?(:write_multi)
@@ -574,14 +574,14 @@ RSpec.describe "Rails cache", execute_in_fork: Rails.version.to_i >= 8 do
       end
 
       context "with a subset of keys missing" do
-        let(:multi_keys) { %w[fetch-multi-part-1 fetch-multi-part-2 fetch-multi-part-3] }
+        let(:multi_keys) { %w[fetch-multi-part-1 fetch-multi-part-2 fetch-multi-part-3].map { |k| "#{SecureRandom.uuid}-#{k}" } }
 
         before do
           unless ::ActiveSupport::Cache::Store.public_method_defined?(:write_multi)
             skip "Test is not applicable to this Rails version"
           end
 
-          cache.write("fetch-multi-part-1", 51)
+          cache.write(multi_keys[0], 51)
         end
 
         it "does not duplicate keys on the write span" do
@@ -595,7 +595,7 @@ RSpec.describe "Rails cache", execute_in_fork: Rails.version.to_i >= 8 do
 
           mset_keys = JSON.parse(mset.get_tag("rails.cache.keys"))
           expect(mset_keys).to eq(mset_keys.uniq)
-          expect(mset_keys).to include("fetch-multi-part-2", "fetch-multi-part-3")
+          expect(mset_keys).to include(multi_keys[1], multi_keys[2])
         end
       end
 
