@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "timeout"
+
 require "datadog/di/spec_helper"
 require "datadog/di/instrumenter"
 require "datadog/di/capture_expression_evaluator"
@@ -249,6 +251,45 @@ RSpec.describe "Datadog::DI::Instrumenter span probes" do
         expect(debug_messages).to include(
           a_string_starting_with("di: unhandled exception in span method probe: RuntimeError: message failure ("),
         )
+      end
+    end
+
+    context "when an asynchronous exception arrives after the span starts and before the method runs" do
+      before do
+        allow(Datadog::DI).to receive(:start_span).and_wrap_original do |original, name, **options|
+          span = original.call(name, **options)
+          Thread.current.raise(Timeout::Error, "interrupt")
+          span
+        end
+      end
+
+      it "finishes the span with the exception, leaves no active span and raises the exception to the caller" do
+        expect do
+          HookTestClass.new.hook_test_method
+        end.to raise_error(Timeout::Error, "interrupt")
+
+        expect(dynamic_spans.map { |span| span.get_tag("error.type") }).to eq ["Timeout::Error"]
+        expect(Datadog::DI.active_span).to be nil
+      end
+    end
+
+    context "when an asynchronous exception arrives while the span finishes" do
+      let(:propagate_all_exceptions) { false }
+
+      let(:span_responder) do
+        Datadog::DI::ProcResponder.new(
+          proc { |_context| fail "span probes do not invoke the executed callback" },
+          span_finished_proc: proc { |_probe| Thread.current.raise(Timeout::Error, "interrupt") },
+        )
+      end
+
+      it "finishes the span and raises the exception to the caller after the finished callback returns" do
+        expect do
+          HookTestClass.new.hook_test_method
+        end.to raise_error(Timeout::Error, "interrupt")
+
+        expect(dynamic_spans.length).to eq 1
+        expect(Datadog::DI.active_span).to be nil
       end
     end
 

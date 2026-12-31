@@ -91,6 +91,15 @@ module Datadog
       # @return [String]
       SPAN_PROBE_OPERATION_NAME = "dd.dynamic.span"
 
+      # Interrupt mask that defers asynchronous exceptions, such as the ones
+      # that Timeout raises through Thread#raise, while a span probe starts
+      # and finishes its span. Deferred to the end of the masked block, the
+      # exception reaches the caller with the span finished, instead of
+      # leaving a started span active or being reported by the rescue clauses
+      # of the span processing.
+      # @return [Hash{Class => Symbol}]
+      SPAN_PROBE_INTERRUPT_MASK = {Exception => :never}.freeze
+
       # Canonical guardrails skip reason recorded for each correlation sampler
       # drop decision.
       # @return [Hash{Symbol => String}]
@@ -1137,7 +1146,8 @@ module Datadog
       # re-entrancy guard; the method runs with the guard released, and its
       # return value and exceptions pass through unchanged. The span
       # finishes after every exception of the method, fatal ones included,
-      # as spans of the tracer's block API do.
+      # as spans of the tracer's block API do, and after every asynchronous
+      # exception that arrives once the span started.
       #
       # @param probe [Datadog::DI::Probe] the span probe whose callback this invocation runs
       # @param responder [#probe_span_finished_callback, #probe_disabled_callback] callback target for the EMITTING
@@ -1147,13 +1157,18 @@ module Datadog
       def run_span_probe(probe, responder)
         # @type var exc: Exception?
         exc = nil
+        # @type var span: Datadog::Tracing::SpanOperation?
+        span = nil
+        di_duration = 0.0
         begin
-          di_start_time = Process.clock_gettime(Process::CLOCK_THREAD_CPUTIME_ID)
-          span = start_probe_span(probe)
-          di_duration = Process.clock_gettime(Process::CLOCK_THREAD_CPUTIME_ID) - di_start_time
-
-          DI.leave_probe
           begin
+            Thread.handle_interrupt(SPAN_PROBE_INTERRUPT_MASK) do
+              di_start_time = Process.clock_gettime(Process::CLOCK_THREAD_CPUTIME_ID)
+              span = start_probe_span(probe)
+              di_duration = Process.clock_gettime(Process::CLOCK_THREAD_CPUTIME_ID) - di_start_time
+            end
+
+            DI.leave_probe
             yield
           rescue Exception => exc # standard:disable Lint/RescueException
             # The guard makes a probe on Kernel#raise call the original
@@ -1162,7 +1177,9 @@ module Datadog
             raise
           ensure
             DI.enter_probe
-            finish_probe_span(probe, responder, span, exc, di_duration)
+            Thread.handle_interrupt(SPAN_PROBE_INTERRUPT_MASK) do
+              finish_probe_span(probe, responder, span, exc, di_duration)
+            end
           end
         ensure
           DI.leave_probe

@@ -19,6 +19,8 @@ module Datadog
 
       SPAN_PROBE_OPERATION_NAME: String
 
+      SPAN_PROBE_INTERRUPT_MASK: Hash[singleton(Exception), Symbol]
+
       CORRELATION_DROP_SKIP_REASONS: Hash[Symbol, String]
 
       @settings: Datadog::Core::Configuration::Settings
