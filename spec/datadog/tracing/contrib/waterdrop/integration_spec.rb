@@ -48,6 +48,18 @@ RSpec.describe Datadog::Tracing::Contrib::WaterDrop::Integration do
         end
       end
 
+      context "when an option is set on the configuration that a topic resolves to through inheritance" do
+        before { integration.resolve("payments").service_name = "waterdrop-payments" }
+
+        it "resolves the topic to the set value" do
+          expect(integration.resolve("payments").service_name).to eq("waterdrop-payments")
+        end
+
+        it "leaves the inherited topic configuration unchanged" do
+          expect(karafka_integration.resolve("payments").service_name).to eq("karafka-payments")
+        end
+      end
+
       context "when WaterDrop tracing is disabled" do
         before { integration.configure(:default, enabled: false) }
 

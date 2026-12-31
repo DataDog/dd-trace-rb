@@ -11,9 +11,15 @@ module Datadog
 
           @topic_configuration_source: Contrib::Configurable::InstanceMethods?
 
+          @inheriting_configurations: Hash[Contrib::Configuration::Settings, Configuration::InheritedSettings]
+
+          @inheriting_configurations_lock: Thread::Mutex
+
           attr_reader topic_configuration_source: Contrib::Configurable::InstanceMethods?
 
           MINIMUM_VERSION: Gem::Version
+
+          def initialize: (Symbol name, **untyped options) -> void
 
           def self.register_as: (untyped name, ?registry: untyped, ?auto_patch: bool, **untyped options) -> untyped
 
@@ -34,6 +40,16 @@ module Datadog
           def matching_configuration: ((String | Symbol)? topic) -> Contrib::Configuration::Settings?
 
           def reset_configuration!: () -> void
+
+          private
+
+          attr_reader inheriting_configurations: Hash[Contrib::Configuration::Settings, Configuration::InheritedSettings]
+
+          attr_reader inheriting_configurations_lock: Thread::Mutex
+
+          def inheriting_configuration: (Contrib::Configuration::Settings inherited_configuration) -> Configuration::InheritedSettings
+
+          def clear_inheriting_configurations: () -> void
         end
       end
     end
