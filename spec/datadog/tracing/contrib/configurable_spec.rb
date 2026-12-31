@@ -99,6 +99,20 @@ RSpec.describe Datadog::Tracing::Contrib::Configurable do
         end
       end
 
+      describe "#matching_configuration" do
+        subject(:matching_configuration) { configurable_object.matching_configuration(:foo) }
+
+        context "when a configuration matches the value" do
+          before { configurable_object.configure(:foo, service_name: "bar") }
+
+          it { is_expected.to be(configurable_object.configuration(:foo)) }
+        end
+
+        context "when no configuration matches the value" do
+          it { is_expected.to be nil }
+        end
+      end
+
       describe "#configurations" do
         subject(:configurations) { configurable_object.configurations }
 

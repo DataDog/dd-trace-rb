@@ -15,33 +15,16 @@ module Datadog
             return unless Datadog.configuration.tracing[:waterdrop][:enabled]
 
             karafka_integration = Datadog.configuration.tracing.fetch_integration(:karafka)
-            waterdrop_integration = Datadog.configuration.tracing.fetch_integration(:waterdrop)
+            Datadog.configuration.tracing.fetch_integration(:waterdrop).inherit_topic_configurations(karafka_integration)
 
             Datadog.configure do |datadog_config|
               activate_waterdrop!(datadog_config, karafka_integration.default_configuration)
-              activate_waterdrop_topics!(waterdrop_integration, karafka_integration.configurations)
             end
           end
 
           # Apply relevant configuration from Karafka to WaterDrop
           def self.activate_waterdrop!(datadog_config, karafka_config)
             datadog_config.tracing.instrument(:waterdrop, waterdrop_options(karafka_config))
-          end
-
-          # Applies the Karafka topic configurations to WaterDrop, with lower
-          # precedence than the WaterDrop topic configurations.
-          def self.activate_waterdrop_topics!(waterdrop_integration, karafka_configurations)
-            waterdrop_configurations = waterdrop_integration.configurations
-
-            # Each fallback has lower precedence than the fallbacks added before it,
-            # so the reverse order keeps the precedence order of the Karafka configurations.
-            karafka_configurations.reverse_each do |matcher, karafka_config|
-              # Do +not+ overwrite custom WaterDrop configurations
-              # (e.g. user-created with `describes`)
-              next if matcher == :default || waterdrop_configurations.key?(matcher)
-
-              waterdrop_integration.configure_fallback(matcher, waterdrop_options(karafka_config))
-            end
           end
 
           # Returns the WaterDrop settings that a Karafka configuration specifies.

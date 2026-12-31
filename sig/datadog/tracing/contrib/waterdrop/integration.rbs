@@ -7,6 +7,10 @@ module Datadog
 
           @resolver: Contrib::Configuration::Resolvers::PatternResolver
 
+          @topic_configuration_source: Contrib::Configurable::InstanceMethods?
+
+          attr_reader topic_configuration_source: Contrib::Configurable::InstanceMethods?
+
           MINIMUM_VERSION: Gem::Version
 
           def self.register_as: (untyped name, ?registry: untyped, ?auto_patch: bool, **untyped options) -> untyped
@@ -22,6 +26,12 @@ module Datadog
           def patcher: () -> untyped
 
           def resolver: () -> Contrib::Configuration::Resolvers::PatternResolver
+
+          def inherit_topic_configurations: (Contrib::Configurable::InstanceMethods integration) -> void
+
+          def matching_configuration: ((String | Symbol)? topic) -> Contrib::Configuration::Settings?
+
+          def reset_configuration!: () -> void
         end
       end
     end

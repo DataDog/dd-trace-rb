@@ -15,6 +15,8 @@ module Datadog
 
           def resolve: (untyped value) -> untyped
 
+          def matching_configuration: (untyped value) -> Contrib::Configuration::Settings?
+
           def configurations: () -> untyped
 
           def configure: (?Symbol matcher, ?Hash[untyped, untyped] options) ?{ () -> untyped } -> untyped

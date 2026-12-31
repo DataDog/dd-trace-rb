@@ -18,6 +18,10 @@ module Datadog
 
           register_as :waterdrop, auto_patch: false
 
+          # @return [Datadog::Tracing::Contrib::Integration, nil] the integration whose topic configurations
+          #   apply to topics that no WaterDrop topic configuration matches
+          attr_reader :topic_configuration_source
+
           def self.version
             Gem.loaded_specs["waterdrop"]&.version
           end
@@ -40,6 +44,34 @@ module Datadog
 
           def resolver
             @resolver ||= Contrib::Configuration::Resolvers::PatternResolver.new
+          end
+
+          # Applies the topic configurations of `integration` to the topics
+          # that no WaterDrop topic configuration matches.
+          #
+          # @param [Datadog::Tracing::Contrib::Integration] integration integration to inherit topic configurations from
+          def inherit_topic_configurations(integration)
+            @topic_configuration_source = integration
+          end
+
+          # Returns the WaterDrop topic configuration that matches `topic`.
+          # When none matches, returns the matching topic configuration of
+          # the integration set by {#inherit_topic_configurations}.
+          #
+          # Topic configurations are inherited at lookup time, so that changes to them
+          # after the inheritance starts apply to WaterDrop.
+          #
+          # @param [String, Symbol, nil] topic Kafka topic name
+          # @return [Datadog::Tracing::Contrib::Configuration::Settings, nil] the matching configuration,
+          #   or `nil` when no topic configuration matches
+          def matching_configuration(topic)
+            super || topic_configuration_source&.matching_configuration(topic)
+          end
+
+          # Resets all configuration options and stops the inheritance of topic configurations.
+          def reset_configuration!
+            @topic_configuration_source = nil
+            super
           end
         end
       end

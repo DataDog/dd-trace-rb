@@ -449,6 +449,48 @@ RSpec.describe "Karafka patcher" do
         end
       end
 
+      context "when a Karafka topic configuration is changed after initialization" do
+        let(:config_block) do
+          ->(c) {
+            c.tracing.instrument :karafka
+            c.tracing.instrument :karafka, describes: /special_/, distributed_tracing: true
+          }
+        end
+
+        it "applies the changed Karafka configuration to WaterDrop for that topic" do
+          Karafka::App.setup do |c|
+            c.kafka = {"bootstrap.servers": "127.0.0.1:9092"}
+          end
+          Datadog.configure do |c|
+            c.tracing.instrument :karafka, describes: /special_/, enabled: false, distributed_tracing: false
+          end
+
+          expect(Datadog.configuration.tracing[:waterdrop, "special_topic"][:enabled]).to be false
+          expect(Datadog.configuration.tracing[:waterdrop, "special_topic"][:distributed_tracing]).to be false
+        end
+      end
+
+      context "when a WaterDrop topic configuration is added after initialization for the topic of a Karafka topic configuration" do
+        let(:config_block) do
+          ->(c) {
+            c.tracing.instrument :karafka
+            c.tracing.instrument :karafka, describes: "orders-priority", distributed_tracing: true
+            c.tracing.instrument :waterdrop, describes: /^orders-/, distributed_tracing: true
+          }
+        end
+
+        it "applies the added WaterDrop configuration to that topic" do
+          Karafka::App.setup do |c|
+            c.kafka = {"bootstrap.servers": "127.0.0.1:9092"}
+          end
+          Datadog.configure do |c|
+            c.tracing.instrument :waterdrop, describes: "orders-priority", distributed_tracing: false
+          end
+
+          expect(Datadog.configuration.tracing[:waterdrop, "orders-priority"][:distributed_tracing]).to be false
+        end
+      end
+
       context "when user does not supply a custom producer" do
         it "sets up Karafka.producer with the datadog waterdrop middleware" do
           Karafka::App.setup do |c|

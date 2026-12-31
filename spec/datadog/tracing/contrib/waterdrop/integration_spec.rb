@@ -1,0 +1,60 @@
+require "datadog/tracing/contrib/support/spec_helper"
+
+require "datadog/tracing/contrib/waterdrop/integration"
+require "datadog/tracing/contrib/karafka/integration"
+
+RSpec.describe Datadog::Tracing::Contrib::WaterDrop::Integration do
+  subject(:integration) { described_class.new(:waterdrop) }
+
+  let(:karafka_integration) { Datadog::Tracing::Contrib::Karafka::Integration.new(:karafka) }
+
+  before do
+    integration.configure(/^orders-/, service_name: "waterdrop-orders")
+    karafka_integration.configure("orders-priority", service_name: "karafka-orders-priority")
+    karafka_integration.configure("payments", service_name: "karafka-payments")
+  end
+
+  describe "#resolve" do
+    context "without inherited topic configurations" do
+      it "resolves a topic that a WaterDrop topic configuration matches to that configuration" do
+        expect(integration.resolve("orders-priority").service_name).to eq("waterdrop-orders")
+      end
+
+      it "resolves a topic that no WaterDrop topic configuration matches to the default configuration" do
+        expect(integration.resolve("payments")).to be(integration.default_configuration)
+      end
+    end
+
+    context "with topic configurations inherited from another integration" do
+      before { integration.inherit_topic_configurations(karafka_integration) }
+
+      it "resolves a topic that both integrations match to the WaterDrop topic configuration" do
+        expect(integration.resolve("orders-priority").service_name).to eq("waterdrop-orders")
+      end
+
+      it "resolves a topic that only the other integration matches to the inherited topic configuration" do
+        expect(integration.resolve("payments").service_name).to eq("karafka-payments")
+      end
+
+      it "resolves a topic that neither integration matches to the WaterDrop default configuration" do
+        expect(integration.resolve("shipments")).to be(integration.default_configuration)
+      end
+
+      context "when the inherited topic configuration changes afterwards" do
+        it "resolves the topic to the changed inherited configuration" do
+          karafka_integration.configure("payments", service_name: "karafka-payments-changed")
+
+          expect(integration.resolve("payments").service_name).to eq("karafka-payments-changed")
+        end
+      end
+
+      context "when the WaterDrop configuration is reset" do
+        it "resolves a topic that only the other integration matches to the default configuration" do
+          integration.reset_configuration!
+
+          expect(integration.resolve("payments")).to be(integration.default_configuration)
+        end
+      end
+    end
+  end
+end
