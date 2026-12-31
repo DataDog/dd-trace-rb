@@ -34,22 +34,22 @@ RSpec.describe "Karafka patcher" do
     let(:span_name) { Datadog::Tracing::Contrib::Karafka::Ext::SPAN_MESSAGE_CONSUME }
     let(:topic_name) { "topic_a" }
     let(:message) do
-      metadata = ::Karafka::Messages::Metadata.new(offset: 412, timestamp: Time.now, topic: topic_name)
+      metadata = ::Karafka::Messages::Metadata.new(offset: 412, timestamp: Datadog::Core::Utils::Time.now, topic: topic_name)
       ::Karafka::Messages::Message.new(rand.to_s, metadata)
     end
     let(:messages) do
       topic = ::Karafka::Routing::Topic.new(topic_name, double(id: 0))
-      ::Karafka::Messages::Builders::Messages.call([message], topic, 0, Time.now)
+      ::Karafka::Messages::Builders::Messages.call([message], topic, 0, Datadog::Core::Utils::Time.now)
     end
 
     it "is expected to send a span" do
-      metadata = ::Karafka::Messages::Metadata.new(offset: 412, timestamp: Time.now, topic: "topic_a")
+      metadata = ::Karafka::Messages::Metadata.new(offset: 412, timestamp: Datadog::Core::Utils::Time.now, topic: "topic_a")
       raw_payload = rand.to_s
 
       message = ::Karafka::Messages::Message.new(raw_payload, metadata)
 
       topic = ::Karafka::Routing::Topic.new(message.topic, double(id: 0))
-      messages = ::Karafka::Messages::Builders::Messages.call([message], topic, 0, Time.now)
+      messages = ::Karafka::Messages::Builders::Messages.call([message], topic, 0, Datadog::Core::Utils::Time.now)
 
       expect(messages).to all(be_a(::Karafka::Messages::Message))
 
@@ -72,11 +72,11 @@ RSpec.describe "Karafka patcher" do
         metadata = ::Karafka::Messages::Metadata.new
         metadata["offset"] = 412
         message = ::Karafka::Messages::Message.new(rand.to_s, metadata)
-        allow(message).to receive(:timestamp).and_return(Time.now)
+        allow(message).to receive(:timestamp).and_return(Datadog::Core::Utils::Time.now)
         allow(message).to receive(:topic).and_return("topic_a")
         topic = ::Karafka::Routing::Topic.new("topic_a", double(id: 0))
 
-        messages = ::Karafka::Messages::Builders::Messages.call([message], topic, 0, Time.now)
+        messages = ::Karafka::Messages::Builders::Messages.call([message], topic, 0, Datadog::Core::Utils::Time.now)
         messages.each {}
 
         expect(span.get_tag("messaging.kafka.bootstrap.servers")).to eq "kafka-1:9092"
@@ -92,11 +92,11 @@ RSpec.describe "Karafka patcher" do
         metadata = ::Karafka::Messages::Metadata.new
         metadata["offset"] = 412
         message = ::Karafka::Messages::Message.new(rand.to_s, metadata)
-        allow(message).to receive(:timestamp).and_return(Time.now)
+        allow(message).to receive(:timestamp).and_return(Datadog::Core::Utils::Time.now)
         allow(message).to receive(:topic).and_return("topic_a")
         topic = ::Karafka::Routing::Topic.new("topic_a", double(id: 0))
 
-        messages = ::Karafka::Messages::Builders::Messages.call([message], topic, 0, Time.now)
+        messages = ::Karafka::Messages::Builders::Messages.call([message], topic, 0, Datadog::Core::Utils::Time.now)
         Datadog::Tracing::Contrib::Karafka::KafkaConfig.with_job_bootstrap_servers("other-kafka:9092") do
           messages.each {}
         end
@@ -116,7 +116,7 @@ RSpec.describe "Karafka patcher" do
           :offset => 412,
           headers_accessor => headers,
           :topic => topic_name,
-          :timestamp => Time.now,
+          :timestamp => Datadog::Core::Utils::Time.now,
         )
         raw_payload = rand.to_s
 
@@ -138,7 +138,7 @@ RSpec.describe "Karafka patcher" do
             consumer_trace = Datadog::Tracing.active_trace
 
             topic = ::Karafka::Routing::Topic.new(topic_name, double(id: 0))
-            messages = ::Karafka::Messages::Builders::Messages.call([message], topic, 0, Time.now)
+            messages = ::Karafka::Messages::Builders::Messages.call([message], topic, 0, Datadog::Core::Utils::Time.now)
             # NOTE: The following will iterate through the messages and create a new span representing
             #       the individual message processing (and `span` will refer to that particular span)
             expect(messages).to all(be_a(::Karafka::Messages::Message))
@@ -180,7 +180,7 @@ RSpec.describe "Karafka patcher" do
             consumer_trace = Datadog::Tracing.active_trace
 
             topic = ::Karafka::Routing::Topic.new(topic_name, double(id: 0))
-            messages = ::Karafka::Messages::Builders::Messages.call([message], topic, 0, Time.now)
+            messages = ::Karafka::Messages::Builders::Messages.call([message], topic, 0, Datadog::Core::Utils::Time.now)
             expect(messages).to all(be_a(::Karafka::Messages::Message))
 
             # assert that the current trace re-set to the original trace after iterating the messages
@@ -211,7 +211,7 @@ RSpec.describe "Karafka patcher" do
 
             topic = ::Karafka::Routing::Topic.new(topic_name, double(id: 0))
 
-            messages = ::Karafka::Messages::Builders::Messages.call([message], topic, 0, Time.now)
+            messages = ::Karafka::Messages::Builders::Messages.call([message], topic, 0, Datadog::Core::Utils::Time.now)
             # NOTE: The following will iterate through the messages and create a new span representing
             #       the individual message processing (and `span` will refer to that particular span)
             expect(messages).to all(be_a(::Karafka::Messages::Message))
