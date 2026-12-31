@@ -17,26 +17,20 @@ module Datadog
             # @see https://docs.aws.amazon.com/service-authorization/latest/reference/list_amazondynamodb.html
             TABLE_RESOURCE_FORMAT = %r{\Atable/(?<name>[^:/]+)\z}
 
+            # The name tags and `peer.service` keep `table_name` as given, the same
+            # as the other Datadog tracers. A table ARN also names the owning account.
             def add_tags(span, params)
-              table_name, table_arn, account_id = parse_table_arn(params[:table_name])
-              table_name ||= params[:table_name]
-
-              span.set_tag(Aws::Ext::TAG_TABLE_ARN, table_arn) if table_arn
-              span.set_tag(Aws::Ext::TAG_AWS_ACCOUNT, account_id) if account_id
+              table_name = params[:table_name]
               span.set_tag(Aws::Ext::TAG_TABLE_NAME, table_name)
-              return if table_name.nil? || table_name == "" || Aws::Arn.arn_like?(table_name)
+              return if table_name.nil? || table_name == ""
 
               span.set_tag(Aws::Ext::TAG_AWS_TABLE_NAME, table_name)
-            end
 
-            private
+              arn = Aws::Arn.parse(table_name)
+              return unless arn&.resource_name(SERVICE, TABLE_RESOURCE_FORMAT)
 
-            def parse_table_arn(value)
-              arn = Aws::Arn.parse(value)
-              name = arn&.resource_name(SERVICE, TABLE_RESOURCE_FORMAT)
-              return unless arn && name
-
-              [name, value, arn.account_id]
+              span.set_tag(Aws::Ext::TAG_TABLE_ARN, table_name)
+              span.set_tag(Aws::Ext::TAG_AWS_ACCOUNT, arn.account_id)
             end
           end
         end

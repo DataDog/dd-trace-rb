@@ -1,0 +1,7 @@
+{
+  "type": "Added",
+  "product": "Data Streams",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/5962",
+  "message": "Add Data Streams Monitoring support to the Racecar integration for consumed and produced messages, with a checkpoint for each message of a batch and consumer lag tracking on Racecar 2.x; enable it with `DD_DATA_STREAMS_ENABLED=true`.",
+  "author": "@dasch"
+}
