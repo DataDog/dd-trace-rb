@@ -94,9 +94,16 @@ RSpec.describe Datadog::Core::Environment::Process do
         skip "Rails 8 is only supported on CRuby" unless PlatformHelpers.mri?
       end
 
+      # Bundler resolves a relative BUNDLE_GEMFILE against the working
+      # directory, so the path is expanded before the change to the
+      # temporary directory.
       around do |example|
+        bundle_gemfile = Bundler.default_gemfile.to_s
+
         Dir.mktmpdir do |tmp_dir|
-          Dir.chdir(tmp_dir) { example.run }
+          ClimateControl.modify("BUNDLE_GEMFILE" => bundle_gemfile) do
+            Dir.chdir(tmp_dir) { example.run }
+          end
         end
       end
 
