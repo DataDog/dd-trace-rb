@@ -24,7 +24,13 @@ module Datadog
           end
 
           def call(worker, job, queue) # rubocop:disable Metrics/MethodLength
-            return DataStreams.consume(job, queue) { yield } unless Datadog::Tracing.enabled?
+            unless Datadog::Tracing.enabled?
+              return DataStreams.consume(job, queue) { yield } unless @distributed_tracing
+
+              return Datadog::Tracing.continue_trace!(Sidekiq.extract(job)) do
+                DataStreams.consume(job, queue) { yield }
+              end
+            end
 
             resource = job_resource(job)
 
