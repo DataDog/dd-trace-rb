@@ -199,6 +199,43 @@ RSpec.describe "Kafka Data Streams instrumentation" do
           .to include("intercepted" => "true", "dd-pathway-ctx-base64" => a_kind_of(String))
       end
     end
+
+    context "with a producer interceptor that returns a Kafka::PendingMessage subclass instance" do
+      let(:routed_message_class) do
+        Class.new(Kafka::PendingMessage) do
+          attr_accessor :routing_key
+        end
+      end
+      let(:producer_interceptors) do
+        message_class = routed_message_class
+        interceptor = Class.new do
+          define_method(:call) do |message|
+            routed_message = message_class.new(
+              value: message.value,
+              key: message.key,
+              headers: message.headers,
+              topic: message.topic,
+              partition: message.partition,
+              partition_key: message.partition_key,
+              create_time: message.create_time,
+            )
+            routed_message.routing_key = "routing-key"
+            routed_message
+          end
+        end
+        [interceptor.new]
+      end
+
+      it "buffers a copy that keeps the class and state of the intercepted message" do
+        producer.produce("test_value", topic: "test_topic", headers: {"custom" => "value"})
+
+        buffered_message = buffered_messages.last
+        expect(buffered_message).to be_an_instance_of(routed_message_class)
+        expect(buffered_message.routing_key).to eq("routing-key")
+        expect(buffered_message.headers)
+          .to include("custom" => "value", "dd-pathway-ctx-base64" => a_kind_of(String))
+      end
+    end
   end
 
   describe "writing to a pending message queue outside of a produce call" do

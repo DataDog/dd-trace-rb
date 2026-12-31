@@ -12,6 +12,8 @@ module Datadog
 
             def self.checkpointed_message: (::Kafka::PendingMessage message) -> ::Kafka::PendingMessage
 
+            def self.copy_message: (::Kafka::PendingMessage message, Hash[untyped, untyped] headers) -> ::Kafka::PendingMessage
+
             def write: (::Kafka::PendingMessage message) -> Integer
           end
         end

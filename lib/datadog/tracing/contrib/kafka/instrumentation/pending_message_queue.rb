@@ -53,18 +53,33 @@ module Datadog
                 end
               end
 
-              ::Kafka::PendingMessage.new(
-                value: message.value,
-                key: message.key,
-                headers: headers,
-                topic: message.topic,
-                partition: message.partition,
-                partition_key: message.partition_key,
-                create_time: message.create_time,
-              )
+              copy_message(message, headers)
             rescue => e
               Datadog.logger.debug("Error setting DSM checkpoint: #{e.class}: #{e.message}")
               message
+            end
+
+            # Returns a copy of `message` whose `headers` reader returns
+            # `headers`. A producer interceptor can return an instance of
+            # another class, such as a Kafka::PendingMessage subclass whose
+            # state a custom partitioner reads, so such a message is duplicated
+            # to keep its class and state.
+            def self.copy_message(message, headers)
+              if message.instance_of?(::Kafka::PendingMessage)
+                ::Kafka::PendingMessage.new(
+                  value: message.value,
+                  key: message.key,
+                  headers: headers,
+                  topic: message.topic,
+                  partition: message.partition,
+                  partition_key: message.partition_key,
+                  create_time: message.create_time,
+                )
+              else
+                message_copy = message.dup
+                message_copy.define_singleton_method(:headers) { headers }
+                message_copy
+              end
             end
 
             # Writes `message`, or its checkpointed copy when the produce call
