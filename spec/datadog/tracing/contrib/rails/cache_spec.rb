@@ -2,6 +2,7 @@ require "spec_helper"
 require "datadog/tracing/contrib/analytics_examples"
 
 require "securerandom"
+require "set"
 require "datadog/tracing/contrib/rails/ext"
 
 require "datadog/tracing/contrib/rails/rails_helper"
@@ -271,6 +272,32 @@ RSpec.describe "Rails cache", execute_in_fork: Rails.version.to_i >= 8 do
       it "expands key using ActiveSupport" do
         write
         expect(span.get_tag("rails.cache.key")).to eq("custom-key/x/y/User:3")
+      end
+    end
+
+    context "with a cache key object that does not implement #hash" do
+      let(:key) do
+        Class.new do
+          undef_method :hash
+
+          def cache_key
+            "unhashable-key"
+          end
+        end.new
+      end
+
+      it "sets the cache key from the object's cache_key" do
+        write
+        expect(span.get_tag("rails.cache.key")).to eq("unhashable-key")
+      end
+    end
+
+    context "with a Set cache key" do
+      let(:key) { Set["custom-key", "x"] }
+
+      it "sets the cache key expanded from every element" do
+        write
+        expect(span.get_tag("rails.cache.key")).to eq("custom-key/x")
       end
     end
 

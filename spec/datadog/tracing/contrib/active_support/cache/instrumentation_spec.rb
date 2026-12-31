@@ -20,8 +20,9 @@ RSpec.describe Datadog::Tracing::Contrib::ActiveSupport::Cache::Instrumentation 
 
       let(:key) { "custom-key" }
 
-      it "stores the original key in a Set in the options hash" do
-        expect { normalize_key }.to change { options[:dd_original_keys] }.from(nil).to(Set["custom-key"])
+      it "stores the original key in the options hash, keyed by its normalized key" do
+        expect { normalize_key }.to change { options[:dd_original_keys] }
+          .from(nil).to("normalized:custom-key" => "custom-key")
       end
 
       it "returns the normalized key" do
@@ -41,7 +42,17 @@ RSpec.describe Datadog::Tracing::Contrib::ActiveSupport::Cache::Instrumentation 
           store.normalize_key("custom-key-1", options)
           store.normalize_key("custom-key-2", options)
 
-          expect(options[:dd_original_keys].to_a).to eq(["custom-key-1", "custom-key-2"])
+          expect(options[:dd_original_keys].values).to eq(["custom-key-1", "custom-key-2"])
+        end
+      end
+
+      context "with a key that does not implement #hash" do
+        let(:key) { Class.new { undef_method :hash }.new }
+
+        it "stores the original key" do
+          normalize_key
+
+          expect(options[:dd_original_keys].values).to eq([key])
         end
       end
     end

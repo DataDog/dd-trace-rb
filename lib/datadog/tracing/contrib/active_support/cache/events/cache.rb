@@ -66,11 +66,6 @@ module Datadog
               end
 
               def self.on_start(span, event, _id, payload)
-                # Since Rails 8, `dd_original_keys` contains the denormalized keys provided
-                # by the user, as an insertion-ordered Set.
-                # In previous versions, the denormalized key is stored in the official `key` attribute.
-                # We fall back to `key`, even in Rails 8, as a defensive measure.
-                key = payload[:dd_original_keys] || payload[:key]
                 store = payload[:store]
 
                 mapping = MAPPING.fetch(event)
@@ -87,21 +82,31 @@ module Datadog
                 span.set_tag("EVENT", event)
 
                 if Datadog.configuration.tracing[:active_support][:cache_key].enabled
-                  set_cache_key(span, key, mapping[:multi_key])
+                  set_cache_key(span, payload, mapping[:multi_key])
                 end
               rescue => e
                 Datadog.logger.error("#{e.class}: #{e.message}")
                 Datadog::Core::Telemetry::Logger.report(e)
               end
 
-              def self.set_cache_key(span, key, multi_key)
+              def self.set_cache_key(span, payload, multi_key)
+                # Since Rails 8, `dd_original_keys` maps each normalized key to the denormalized key provided by the user.
+                # In previous versions, the denormalized key is stored in the official `key` attribute.
+                # We fall back to `key`, even in Rails 8, as a defensive measure.
+                original_keys = payload[:dd_original_keys]
+
                 if multi_key
-                  keys = key.is_a?(Hash) ? key.keys : key # `write`s use Hashes, while `read`s use Arrays
+                  keys = if original_keys
+                    original_keys.values
+                  else
+                    key = payload[:key]
+                    key.is_a?(Hash) ? key.keys : key # `write`s use Hashes, while `read`s use Arrays
+                  end
                   resolved_key = keys.map { |k| ::ActiveSupport::Cache.expand_cache_key(k) }
                   cache_key = Core::Utils.truncate(resolved_key, Ext::QUANTIZE_CACHE_MAX_KEY_SIZE)
                   span.set_tag(Ext::TAG_CACHE_KEY_MULTI, cache_key)
                 else
-                  key = key.first if key.is_a?(Set)
+                  key = original_keys ? original_keys.values.first : payload[:key]
                   resolved_key = ::ActiveSupport::Cache.expand_cache_key(key)
                   cache_key = Core::Utils.truncate(resolved_key, Ext::QUANTIZE_CACHE_MAX_KEY_SIZE)
                   span.set_tag(Ext::TAG_CACHE_KEY, cache_key)
