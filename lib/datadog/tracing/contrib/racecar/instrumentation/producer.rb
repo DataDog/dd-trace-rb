@@ -2,6 +2,7 @@
 
 require_relative "../ext"
 require_relative "../../kafka/instrumentation/producer"
+require_relative "../../utils/data_streams"
 
 module Datadog
   module Tracing
@@ -23,7 +24,7 @@ module Datadog
               begin
                 # Callers may pass frozen headers, such as those of a consumed rdkafka message.
                 injected_headers = headers.dup if headers
-                preserving_span_pathway_tag do
+                Contrib::Utils::DataStreams.preserving_span_pathway_tag(PROCESSING_SPAN_NAMES) do
                   Datadog::DataStreams.set_produce_checkpoint(
                     type: Ext::TAG_MESSAGING_SYSTEM,
                     destination: topic,
@@ -35,23 +36,6 @@ module Datadog
               end
 
               injected_headers
-            end
-
-            # Runs the block, then restores the pathway tag of the active span when it is
-            # a Racecar message or batch processing span. Racecar has no produce span: a
-            # consumer produces inside the processing span, whose tag links it to the
-            # consume checkpoint and which the produce checkpoint would overwrite. Other
-            # spans keep the tag of their latest checkpoint.
-            def self.preserving_span_pathway_tag
-              span = Datadog::Tracing.active_span
-              return yield unless span && PROCESSING_SPAN_NAMES.include?(span.name)
-
-              pathway_tag = span.get_tag(Datadog::DataStreams::Processor::PATHWAY_HASH_TAG)
-              begin
-                yield
-              ensure
-                span.set_tag(Datadog::DataStreams::Processor::PATHWAY_HASH_TAG, pathway_tag) if pathway_tag
-              end
             end
 
             # Instrumentation for `Racecar::Consumer#produce`.
