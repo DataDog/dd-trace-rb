@@ -129,6 +129,8 @@ module Datadog
 
       def start_probe_span: (Probe probe) { (Datadog::Tracing::SpanOperation interrupted_span) -> void } -> Datadog::Tracing::SpanOperation?
 
+      def interrupted_probe_span: (Probe probe, Integer? span_id) -> Datadog::Tracing::SpanOperation?
+
       def finish_probe_span: (Probe probe, untyped responder, Datadog::Tracing::SpanOperation? span, Exception? exc, Float di_duration) -> void
 
       def rate_limit_skip_limit: (String reason) -> String

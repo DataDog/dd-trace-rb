@@ -64,8 +64,10 @@ RSpec.describe Datadog::DI do
   end
 
   describe ".start_span" do
+    let(:span_id) { described_class.new_span_id }
+
     def start_test_span
-      described_class.start_span("dd.dynamic.span", resource: "Foo.bar", tags: {"debugger.probeid" => "probe-1"})
+      described_class.start_span("dd.dynamic.span", id: span_id, resource: "Foo.bar", tags: {"debugger.probeid" => "probe-1"})
     end
 
     context "with a built component tree" do
@@ -77,12 +79,13 @@ RSpec.describe Datadog::DI do
         Datadog.send(:reset!)
       end
 
-      it "starts the active span as a child of the active span, with the resource and the tags" do
+      it "starts the active span as a child of the active span, with the id, the resource and the tags" do
         Datadog::Tracing.trace("di start span parent") do |parent|
           span = start_test_span
 
           expect(Datadog::Tracing.active_span).to equal(span)
           expect(span.name).to eq "dd.dynamic.span"
+          expect(span.id).to eq span_id
           expect(span.resource).to eq "Foo.bar"
           expect(span.get_tag("debugger.probeid")).to eq "probe-1"
           expect(span.parent_id).to eq parent.id
@@ -108,6 +111,18 @@ RSpec.describe Datadog::DI do
         expect(Datadog).to receive(:components).with(allow_initialization: false).and_return(nil)
 
         expect(start_test_span).to be_nil
+      end
+    end
+  end
+
+  describe ".new_span_id" do
+    context "with tracing not loaded" do
+      before do
+        hide_const("Datadog::Tracing::Utils")
+      end
+
+      it "returns nil" do
+        expect(described_class.new_span_id).to be_nil
       end
     end
   end

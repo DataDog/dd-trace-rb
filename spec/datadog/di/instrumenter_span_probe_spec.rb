@@ -273,28 +273,37 @@ RSpec.describe "Datadog::DI::Instrumenter span probes" do
       end
     end
 
-    context "when an asynchronous exception arrives at a blocking call of a span start subscriber, after the tracer activated the span" do
+    context "when an asynchronous exception arrives at a blocking call of a span start subscriber" do
       let(:propagate_all_exceptions) { false }
 
       let(:probe) { install(span_probe("span-1", method_name: "yielding"), span_responder) }
+
+      let(:method_calls) { [] }
 
       before do
         stub_const("SpanProbeStartInterrupt", Class.new(Exception)) # rubocop:disable Lint/InheritException
       end
 
-      it "finishes the span with the exception, skips the method and raises the exception to the caller" do
+      # Calls the probed method in a worker thread, inside a request trace
+      # whose span start subscriber runs the given block for the probe span
+      # and then blocks, and interrupts the worker at the blocking call.
+      # Returns nil when the call returned, or the exception that the caller
+      # received and the active span after the call.
+      def call_with_interrupted_span_start(&before_blocking)
         subscriber_reached = Queue.new
-        method_calls = []
+        calls = method_calls
         worker = Thread.new do
           tracer.trace("request") do |_request_span, trace_op|
             trace_op.send(:events).span_before_start.subscribe do |span_op, _trace_op|
               if span_op.name == "dd.dynamic.span"
+                before_blocking&.call
                 subscriber_reached << true
                 Queue.new.pop
               end
             end
-            HookTestClass.new.yielding(1) { method_calls << :called }
+            HookTestClass.new.yielding(1) { calls << :called }
           end
+          nil
         rescue SpanProbeStartInterrupt => interrupt
           [interrupt, Datadog::DI.active_span]
         end
@@ -307,13 +316,34 @@ RSpec.describe "Datadog::DI::Instrumenter span probes" do
         worker.raise(SpanProbeStartInterrupt, "interrupt")
         joined = worker.join(5)
         worker.kill.join unless joined
-        expect(joined).to be(worker), "the blocking span start subscriber was not interrupted"
+        raise "the blocking span start subscriber was not interrupted" unless joined
 
-        caller_exception, active_span_after_call = worker.value
-        expect(caller_exception).to be_a(SpanProbeStartInterrupt)
-        expect(method_calls).to be_empty
-        expect(dynamic_spans.map { |span| span.get_tag("error.type") }).to eq ["SpanProbeStartInterrupt"]
-        expect(active_span_after_call).to be nil
+        worker.value
+      end
+
+      context "with the probe span active at the blocking call" do
+        it "finishes the span with the exception, skips the method and raises the exception to the caller" do
+          caller_exception, active_span_after_call = call_with_interrupted_span_start
+
+          expect(caller_exception).to be_a(SpanProbeStartInterrupt)
+          expect(method_calls).to be_empty
+          expect(dynamic_spans.map { |span| span.get_tag("error.type") }).to eq ["SpanProbeStartInterrupt"]
+          expect(active_span_after_call).to be nil
+        end
+      end
+
+      context "with a span that the subscriber started active at the blocking call" do
+        it "leaves the subscriber's span unfinished, reports the exception and runs the method without a span" do
+          subscriber_span = nil
+          result = call_with_interrupted_span_start { subscriber_span = tracer.trace("subscriber span") }
+
+          expect(result).to be nil
+          expect(subscriber_span.finished?).to be false
+          expect(method_calls).to eq [:called]
+          expect(debug_messages).to include(
+            a_string_starting_with("di: unhandled exception in span method probe: SpanProbeStartInterrupt: interrupt ("),
+          )
+        end
       end
     end
 
@@ -378,6 +408,22 @@ RSpec.describe "Datadog::DI::Instrumenter span probes" do
           )
           expect(telemetry).to have_received(:report)
             .with(an_instance_of(RuntimeError), description: "Unhandled exception in span method probe")
+        end
+
+        context "when the lookup of the active span after the failed start raises" do
+          before do
+            allow(Datadog::DI).to receive(:active_span).and_raise(RuntimeError, "active span lookup failure")
+          end
+
+          it "runs the method without a span and reports both exceptions" do
+            expect(HookTestClass.new.hook_test_method).to eq 42
+
+            expect(finished_probes).to be_empty
+            expect(debug_messages).to include(
+              a_string_starting_with("di: unhandled exception in span method probe: RuntimeError: active span lookup failure ("),
+              a_string_starting_with("di: unhandled exception in span method probe: RuntimeError: span start failure ("),
+            )
+          end
         end
       end
 
