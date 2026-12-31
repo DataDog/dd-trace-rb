@@ -2,6 +2,7 @@ require "datadog/profiling/spec_helper"
 require "datadog/profiling/stack_recorder"
 
 require "objspace"
+require "fiddle"
 
 RSpec.describe Datadog::Profiling::StackRecorder do
   before { skip_if_profiling_not_supported }
@@ -396,6 +397,34 @@ RSpec.describe Datadog::Profiling::StackRecorder do
         described_class::Testing._native_record_id_for(stack_recorder, obj)
       end
 
+      # Reproducer: keeps `address` on the machine stack of a blocked thread until the example ends, like a stale value
+      # that Ruby's conservative GC finds there. `address` is an Integer, so the blocks below capture no reference to
+      # the object at that address; libffi keeps the raw argument in its stack frames while the closure runs.
+      def leave_stale_word_on_blocked_thread(address)
+        return if @stale_word_thread
+
+        entered = Queue.new
+        @stale_word_release = Queue.new
+        release = @stale_word_release
+        @stale_word_closure = Fiddle::Closure::BlockCaller.new(Fiddle::TYPE_INT, [Fiddle::TYPE_VOIDP]) do |_stale_word|
+          entered << true
+          release.pop
+          0
+        end
+        closure = @stale_word_closure
+        @stale_word_thread = Thread.new do
+          Fiddle::Function.new(closure, [Fiddle::TYPE_VOIDP], Fiddle::TYPE_INT, need_gvl: true).call(address)
+        end
+        entered.pop
+      end
+
+      after do
+        if @stale_word_thread
+          @stale_word_release << true
+          @stale_word_thread.join
+        end
+      end
+
       def introduce_distinct_stacktraces(i, obj)
         if i.even?
           sample_allocation(obj) # standard:disable Style/IdenticalConditionalBranches
@@ -417,6 +446,7 @@ RSpec.describe Datadog::Profiling::StackRecorder do
         Thread.new do
           allocations = [a_string, an_array, "a fearsome interpolated string: #{sample_rate}", (-10..-1).to_a, a_hash,
             {"z" => -1, "y" => "-2", "x" => false}, Object.new]
+          leave_stale_word_on_blocked_thread(Fiddle.dlwrap(allocations[2]))
           allocations.each_with_index do |obj, i|
             introduce_distinct_stacktraces(i, obj)
             @num_allocations += 1
