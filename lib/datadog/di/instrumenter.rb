@@ -666,9 +666,11 @@ module Datadog
       # +cls+ prepends, in their current order, so the span probes of a
       # method run outside its other method probes. A copy of a module
       # carries the wrapper method, whose closure captures the probe and the
-      # responder. The instrumentation modules of the span probes on a
-      # module that +cls+ prepends stay in place, because other classes can
-      # prepend that module too. Call with the lock acquired.
+      # responder. The instrumentation modules of the span probes on another
+      # class or module in the ancestors of +cls+, such as a module that
+      # +cls+ prepends or a superclass, keep their places, because other
+      # classes use them too; a method probe on +cls+ runs outside the spans
+      # of those span probes. Call with the lock acquired.
       #
       # @param cls [Module] the target class
       # @param method_name [String] the name of the probed method
