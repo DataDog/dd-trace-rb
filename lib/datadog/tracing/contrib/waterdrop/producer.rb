@@ -30,7 +30,8 @@ module Datadog
           private
 
           def any_topic_enabled?(messages)
-            messages.any? { |message| Datadog.configuration.tracing[:waterdrop, message[:topic]][:enabled] }
+            integration = Datadog.configuration.tracing.fetch_integration(:waterdrop)
+            messages.any? { |message| integration.topic_configuration(message[:topic])[:enabled] }
           end
 
           def extract_span_tags(messages)

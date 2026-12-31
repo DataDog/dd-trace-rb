@@ -171,6 +171,21 @@ RSpec.describe "Waterdrop monitor" do
       end
     end
 
+    context "when tracing is disabled for the topic named default" do
+      before do
+        Datadog.configure do |c|
+          c.tracing.instrument :waterdrop, describes: "default", enabled: false
+        end
+      end
+
+      it "produces a message to the symbol topic :default without creating spans" do
+        producer.produce_sync(topic: :default, payload: "hello")
+
+        expect(producer.client.messages).to contain_exactly(include(topic: "default", payload: "hello"))
+        expect(spans).to be_empty
+      end
+    end
+
     context "when producing messages to that topic and to a topic with tracing enabled" do
       it "traces the producer job for all messages" do
         producer.produce_many_sync([

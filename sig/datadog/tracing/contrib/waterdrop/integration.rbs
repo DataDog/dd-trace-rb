@@ -37,6 +37,8 @@ module Datadog
 
           def inherit_topic_configurations: (Contrib::Configurable::InstanceMethods integration) -> void
 
+          def topic_configuration: ((String | Symbol)? topic) -> Configuration::Settings
+
           def matching_configuration: ((String | Symbol)? topic) -> Contrib::Configuration::Settings?
 
           def disabled?: () -> bool

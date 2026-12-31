@@ -22,6 +22,16 @@ RSpec.describe Datadog::Tracing::Contrib::WaterDrop::Integration do
     )
   end
 
+  describe "#topic_configuration" do
+    context "with a WaterDrop topic configuration for the topic named default" do
+      before { integration.configure("default", service_name: "waterdrop-default-topic") }
+
+      it "resolves the symbol topic :default to that topic configuration" do
+        expect(integration.topic_configuration(:default).service_name).to eq("waterdrop-default-topic")
+      end
+    end
+  end
+
   describe "#resolve" do
     context "without inherited topic configurations" do
       it "resolves a topic that a WaterDrop topic configuration matches to that configuration" do

@@ -44,7 +44,7 @@ module Datadog
             private
 
             def datadog_configuration(topic)
-              Datadog.configuration.tracing[:waterdrop, topic]
+              Datadog.configuration.tracing.fetch_integration(:waterdrop).topic_configuration(topic)
             end
           end
         end

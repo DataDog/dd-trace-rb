@@ -122,6 +122,24 @@ RSpec.describe "WaterDrop middleware" do
           expect(Datadog::DataStreams).not_to have_received(:set_produce_checkpoint)
         end
       end
+
+      context "when tracing is disabled for the topic named default" do
+        before do
+          Datadog.configure do |c|
+            c.tracing.instrument :waterdrop, describes: "default", enabled: false
+          end
+        end
+
+        it "returns a message of the symbol topic :default without headers or a DataStreams checkpoint" do
+          message = {topic: :default, payload: "foo"}
+          Datadog::Tracing.trace("test.span") do
+            expect(middleware.call(message)).to be(message)
+          end
+
+          expect(message[:headers]).to be_nil
+          expect(Datadog::DataStreams).not_to have_received(:set_produce_checkpoint)
+        end
+      end
     end
 
     context "when DataStreams is enabled" do

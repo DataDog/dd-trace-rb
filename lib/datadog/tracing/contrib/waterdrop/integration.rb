@@ -69,6 +69,18 @@ module Datadog
             clear_inheriting_configurations
           end
 
+          # Returns the configuration that applies to messages of the Kafka topic `topic`.
+          #
+          # WaterDrop accepts symbol topic names, and {#resolve} returns the default
+          # configuration for `:default`, so the topic is resolved by its name.
+          #
+          # @param [String, Symbol, nil] topic Kafka topic name
+          # @return [Datadog::Tracing::Contrib::Configuration::Settings] the matching configuration,
+          #   or the default configuration when no topic configuration matches
+          def topic_configuration(topic)
+            resolve(topic.to_s)
+          end
+
           # Returns the WaterDrop topic configuration that matches `topic`.
           # When none matches, returns WaterDrop settings that inherit the matching
           # topic configuration of the integration set by {#inherit_topic_configurations},
