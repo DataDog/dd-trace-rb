@@ -1,5 +1,8 @@
 # frozen_string_literal: true
 
+require_relative "../ext"
+require_relative "../../utils/data_streams"
+
 module Datadog
   module Tracing
     module Contrib
@@ -17,7 +20,8 @@ module Datadog
           # delivery, later checkpoints can have replaced it.
           module PendingMessageQueue
             CHECKPOINT_NEXT_WRITE_KEY = :datadog_kafka_checkpoint_next_write
-            private_constant :CHECKPOINT_NEXT_WRITE_KEY
+            PROCESSING_SPAN_NAMES = [Ext::SPAN_PROCESS_MESSAGE, Ext::SPAN_PROCESS_BATCH].freeze
+            private_constant :CHECKPOINT_NEXT_WRITE_KEY, :PROCESSING_SPAN_NAMES
 
             # Runs the block. When `checkpoint` is true, the next message that
             # the current fiber writes to a pending message queue during the
@@ -39,12 +43,14 @@ module Datadog
               # Callers may pass frozen headers or reuse one hash for many
               # messages.
               headers = message.headers ? message.headers.dup : {}
-              Datadog::DataStreams.set_produce_checkpoint(
-                type: "kafka",
-                destination: message.topic,
-                auto_instrumentation: true,
-              ) do |key, value|
-                headers[key] = value
+              Contrib::Utils::DataStreams.preserving_span_pathway_tag(PROCESSING_SPAN_NAMES) do
+                Datadog::DataStreams.set_produce_checkpoint(
+                  type: "kafka",
+                  destination: message.topic,
+                  auto_instrumentation: true,
+                ) do |key, value|
+                  headers[key] = value
+                end
               end
 
               ::Kafka::PendingMessage.new(

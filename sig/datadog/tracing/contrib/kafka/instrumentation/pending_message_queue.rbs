@@ -6,6 +6,8 @@ module Datadog
           module PendingMessageQueue
             CHECKPOINT_NEXT_WRITE_KEY: Symbol
 
+            PROCESSING_SPAN_NAMES: Array[String]
+
             def self.checkpointing_next_write: [T] (bool checkpoint) { () -> T } -> T
 
             def self.checkpointed_message: (::Kafka::PendingMessage message) -> ::Kafka::PendingMessage

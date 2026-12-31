@@ -126,6 +126,37 @@ RSpec.describe "Kafka Data Streams instrumentation" do
       end
     end
 
+    [
+      Datadog::Tracing::Contrib::Kafka::Ext::SPAN_PROCESS_MESSAGE,
+      Datadog::Tracing::Contrib::Kafka::Ext::SPAN_PROCESS_BATCH,
+    ].each do |processing_span_name|
+      context "inside a #{processing_span_name} span tagged by a consume checkpoint" do
+        it "keeps the span's consume pathway tag" do
+          Datadog::Tracing.trace(processing_span_name) do |span|
+            Datadog::DataStreams.set_consume_checkpoint(type: "kafka", source: "upstream_topic")
+            consume_pathway_tag = span.get_tag("pathway.hash")
+
+            producer.produce("test_value", topic: "test_topic")
+
+            expect(span.get_tag("pathway.hash")).to eq(consume_pathway_tag)
+          end
+        end
+      end
+    end
+
+    context "inside a span other than the ruby-kafka processing spans" do
+      it "tags the span with the pathway of the produce checkpoint" do
+        Datadog::Tracing.trace("web.request") do |span|
+          Datadog::DataStreams.set_consume_checkpoint(type: "kafka", source: "upstream_topic")
+          consume_pathway_tag = span.get_tag("pathway.hash")
+
+          producer.produce("test_value", topic: "test_topic")
+
+          expect(span.get_tag("pathway.hash")).not_to eq(consume_pathway_tag)
+        end
+      end
+    end
+
     context "when the producer buffer is full" do
       let(:max_buffer_size) { 1 }
 
