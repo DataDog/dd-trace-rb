@@ -1411,14 +1411,14 @@ RSpec.describe "AWS instrumentation" do
 
       it_behaves_like "schema version span"
       it_behaves_like "a peer service span" do
-        let(:peer_service_val) { "MyTable" }
+        let(:peer_service_val) { "arn:aws:dynamodb:us-east-1:123456789012:table/MyTable" }
         let(:peer_service_source) { "tablename" }
       end
 
-      it "resolves the table name and account out of the ARN" do
+      it "keeps the table name as given and reads the account out of the ARN" do
         expect(span.resource).to eq("dynamodb.get_item")
-        expect(span.get_tag("tablename")).to eq("MyTable")
-        expect(span.get_tag("aws.table.name")).to eq("MyTable")
+        expect(span.get_tag("tablename")).to eq("arn:aws:dynamodb:us-east-1:123456789012:table/MyTable")
+        expect(span.get_tag("aws.table.name")).to eq("arn:aws:dynamodb:us-east-1:123456789012:table/MyTable")
         expect(span.get_tag("aws_account")).to eq("123456789012")
       end
 
@@ -1452,13 +1452,13 @@ RSpec.describe "AWS instrumentation" do
 
       it_behaves_like "schema version span"
       it_behaves_like "a peer service span" do
-        let(:peer_service_val) { "CrossRegionTable" }
+        let(:peer_service_val) { "arn:aws:dynamodb:eu-central-1:999999999999:table/CrossRegionTable" }
         let(:peer_service_source) { "tablename" }
       end
 
-      it "resolves the target's name and owning account" do
-        expect(span.get_tag("tablename")).to eq("CrossRegionTable")
-        expect(span.get_tag("aws.table.name")).to eq("CrossRegionTable")
+      it "keeps the table name as given and reads the owning account" do
+        expect(span.get_tag("tablename")).to eq("arn:aws:dynamodb:eu-central-1:999999999999:table/CrossRegionTable")
+        expect(span.get_tag("aws.table.name")).to eq("arn:aws:dynamodb:eu-central-1:999999999999:table/CrossRegionTable")
         expect(span.get_tag("aws_account")).to eq("999999999999")
       end
 
@@ -1490,9 +1490,9 @@ RSpec.describe "AWS instrumentation" do
         {get_item: {item: {"AlbumTitle" => "Songs About Life"}}}
       end
 
-      it "keeps the value in the legacy tag and claims no identity" do
+      it "keeps the value as given and claims no identity" do
         expect(span.get_tag("tablename")).to eq("arn:aws:dynamodb::123456789012:global-table/MyTable")
-        expect(span.get_tag("aws.table.name")).to be_nil
+        expect(span.get_tag("aws.table.name")).to eq("arn:aws:dynamodb::123456789012:global-table/MyTable")
         expect(span.get_tag("aws.table.arn")).to be_nil
         expect(span.get_tag("aws_account")).to be_nil
       end
@@ -1510,9 +1510,9 @@ RSpec.describe "AWS instrumentation" do
         {get_item: {item: {"AlbumTitle" => "Songs About Life"}}}
       end
 
-      it "keeps the value in the legacy tag and claims no identity" do
+      it "keeps the value as given and claims no identity" do
         expect(span.get_tag("tablename")).to eq(stream_arn)
-        expect(span.get_tag("aws.table.name")).to be_nil
+        expect(span.get_tag("aws.table.name")).to eq(stream_arn)
         expect(span.get_tag("aws.table.arn")).to be_nil
         expect(span.get_tag("aws_account")).to be_nil
       end

@@ -58,10 +58,10 @@ RSpec.describe Datadog::Tracing::Contrib::Aws::Service::DynamoDB do
     let(:table_name) { "arn:aws:dynamodb:us-east-1:123456789012:table/MyTable" }
     let(:params) { {table_name: table_name} }
 
-    it "resolves the table name out of the ARN" do
+    it "keeps the table name tags as given" do
       dynamodb.add_tags(span, params)
-      expect(span).to have_received(:set_tag).with(ext::TAG_TABLE_NAME, "MyTable")
-      expect(span).to have_received(:set_tag).with(ext::TAG_AWS_TABLE_NAME, "MyTable")
+      expect(span).to have_received(:set_tag).with(ext::TAG_TABLE_NAME, table_name)
+      expect(span).to have_received(:set_tag).with(ext::TAG_AWS_TABLE_NAME, table_name)
     end
 
     it "sets the owning account from the ARN" do
@@ -79,10 +79,10 @@ RSpec.describe Datadog::Tracing::Contrib::Aws::Service::DynamoDB do
     let(:table_name) { "arn:aws:dynamodb:eu-central-1:999999999999:table/CrossRegionTable" }
     let(:params) { {table_name: table_name} }
 
-    it "reports the target's name, account and complete ARN" do
+    it "reports the target's account and complete ARN" do
       dynamodb.add_tags(span, params)
-      expect(span).to have_received(:set_tag).with(ext::TAG_TABLE_NAME, "CrossRegionTable")
-      expect(span).to have_received(:set_tag).with(ext::TAG_AWS_TABLE_NAME, "CrossRegionTable")
+      expect(span).to have_received(:set_tag).with(ext::TAG_TABLE_NAME, table_name)
+      expect(span).to have_received(:set_tag).with(ext::TAG_AWS_TABLE_NAME, table_name)
       expect(span).to have_received(:set_tag).with(ext::TAG_AWS_ACCOUNT, "999999999999")
       expect(span).to have_received(:set_tag).with(ext::TAG_TABLE_ARN, table_name)
     end
@@ -99,9 +99,9 @@ RSpec.describe Datadog::Tracing::Contrib::Aws::Service::DynamoDB do
     let(:table_name) { "arn:aws-us-gov:dynamodb:us-gov-west-1:123456789012:table/MyTable" }
     let(:params) { {table_name: table_name} }
 
-    it "resolves the table name, account and ARN" do
+    it "reports the account and ARN and keeps the name as given" do
       dynamodb.add_tags(span, params)
-      expect(span).to have_received(:set_tag).with(ext::TAG_TABLE_NAME, "MyTable")
+      expect(span).to have_received(:set_tag).with(ext::TAG_TABLE_NAME, table_name)
       expect(span).to have_received(:set_tag).with(ext::TAG_AWS_ACCOUNT, "123456789012")
       expect(span).to have_received(:set_tag).with(ext::TAG_TABLE_ARN, table_name)
     end
@@ -111,9 +111,9 @@ RSpec.describe Datadog::Tracing::Contrib::Aws::Service::DynamoDB do
     let(:table_name) { "arn:aws-cn:dynamodb:cn-north-1:123456789012:table/MyTable" }
     let(:params) { {table_name: table_name} }
 
-    it "resolves the table name, account and ARN" do
+    it "reports the account and ARN and keeps the name as given" do
       dynamodb.add_tags(span, params)
-      expect(span).to have_received(:set_tag).with(ext::TAG_TABLE_NAME, "MyTable")
+      expect(span).to have_received(:set_tag).with(ext::TAG_TABLE_NAME, table_name)
       expect(span).to have_received(:set_tag).with(ext::TAG_AWS_ACCOUNT, "123456789012")
       expect(span).to have_received(:set_tag).with(ext::TAG_TABLE_ARN, table_name)
     end
@@ -123,10 +123,10 @@ RSpec.describe Datadog::Tracing::Contrib::Aws::Service::DynamoDB do
     let(:table_name) { "arn:aws:dynamodb::123456789012:global-table/MyTable" }
     let(:params) { {table_name: table_name} }
 
-    it "keeps the value in the legacy tag but reports no table name" do
+    it "keeps the value as given in both name tags" do
       dynamodb.add_tags(span, params)
       expect(span).to have_received(:set_tag).with(ext::TAG_TABLE_NAME, table_name)
-      expect(span).not_to have_received(:set_tag).with(ext::TAG_AWS_TABLE_NAME, anything)
+      expect(span).to have_received(:set_tag).with(ext::TAG_AWS_TABLE_NAME, table_name)
     end
 
     it "claims neither an account nor a table ARN" do
@@ -140,10 +140,10 @@ RSpec.describe Datadog::Tracing::Contrib::Aws::Service::DynamoDB do
     let(:table_name) { "arn:aws:dynamodb:us-east-1:oops:table/MyTable" }
     let(:params) { {table_name: table_name} }
 
-    it "keeps the value in the legacy tag but reports no table name" do
+    it "keeps the value as given in both name tags" do
       dynamodb.add_tags(span, params)
       expect(span).to have_received(:set_tag).with(ext::TAG_TABLE_NAME, table_name)
-      expect(span).not_to have_received(:set_tag).with(ext::TAG_AWS_TABLE_NAME, anything)
+      expect(span).to have_received(:set_tag).with(ext::TAG_AWS_TABLE_NAME, table_name)
     end
 
     it "does not invent an account or an ARN" do
@@ -157,10 +157,10 @@ RSpec.describe Datadog::Tracing::Contrib::Aws::Service::DynamoDB do
     let(:table_name) { "arn:aws:kinesis:us-east-1:123456789012:stream/my-stream" }
     let(:params) { {table_name: table_name} }
 
-    it "keeps the value in the legacy tag and claims no name, account or ARN" do
+    it "keeps the value as given and claims no account or ARN" do
       dynamodb.add_tags(span, params)
       expect(span).to have_received(:set_tag).with(ext::TAG_TABLE_NAME, table_name)
-      expect(span).not_to have_received(:set_tag).with(ext::TAG_AWS_TABLE_NAME, anything)
+      expect(span).to have_received(:set_tag).with(ext::TAG_AWS_TABLE_NAME, table_name)
       expect(span).not_to have_received(:set_tag).with(ext::TAG_AWS_ACCOUNT, anything)
       expect(span).not_to have_received(:set_tag).with(ext::TAG_TABLE_ARN, anything)
     end
@@ -179,10 +179,10 @@ RSpec.describe Datadog::Tracing::Contrib::Aws::Service::DynamoDB do
       context "with #{description}" do
         let(:params) { {table_name: value} }
 
-        it "keeps the value in the legacy tag and claims no identity" do
+        it "keeps the value as given and claims no identity" do
           dynamodb.add_tags(span, params)
           expect(span).to have_received(:set_tag).with(ext::TAG_TABLE_NAME, value)
-          expect(span).not_to have_received(:set_tag).with(ext::TAG_AWS_TABLE_NAME, anything)
+          expect(span).to have_received(:set_tag).with(ext::TAG_AWS_TABLE_NAME, value)
           expect(span).not_to have_received(:set_tag).with(ext::TAG_TABLE_ARN, anything)
           expect(span).not_to have_received(:set_tag).with(ext::TAG_AWS_ACCOUNT, anything)
         end
@@ -217,9 +217,9 @@ RSpec.describe Datadog::Tracing::Contrib::Aws::Service::DynamoDB do
       expect(span).not_to have_received(:set_tag).with(ext::TAG_TABLE_ARN, anything)
     end
 
-    it "reports no table name" do
+    it "keeps the value as given in the aws.table.name tag" do
       dynamodb.add_tags(span, params)
-      expect(span).not_to have_received(:set_tag).with(ext::TAG_AWS_TABLE_NAME, anything)
+      expect(span).to have_received(:set_tag).with(ext::TAG_AWS_TABLE_NAME, table_name)
     end
   end
 
