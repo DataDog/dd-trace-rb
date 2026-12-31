@@ -398,6 +398,13 @@ RSpec.describe "Rails cache", execute_in_fork: Rails.version.to_i >= 8 do
         end
       end
 
+      context "with distinct keys of separate cache entries that expand to the same tag value" do
+        it "sets the expanded value of every key on the write span" do
+          cache.write_multi({{a: "b"} => 1, ["a", "b"] => 2})
+          expect(JSON.parse(span.get_tag("rails.cache.keys"))).to eq(["a/b", "a/b"])
+        end
+      end
+
       context "when cache_key.enabled is false" do
         before do
           Datadog.configuration.tracing[:active_support][:cache_key].enabled = false

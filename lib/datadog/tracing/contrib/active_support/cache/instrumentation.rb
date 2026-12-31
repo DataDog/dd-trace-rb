@@ -196,9 +196,13 @@ module Datadog
               # Composite operations normalize the same key more than once with
               # the same options hash (e.g. `#fetch` delegates to `#write` on a
               # cache miss), and each normalization appends the key again.
+              #
+              # `dd_normalized_keys` holds the normalized key at the same index.
               def normalize_key(key, options)
+                normalized_key = super
                 (options[:dd_original_keys] ||= []) << key
-                super
+                (options[:dd_normalized_keys] ||= []) << normalized_key
+                normalized_key
               end
 
               # Ensure we don't pollute the default Store instance `options` in {PreserveOriginalKey#normalize_key}.

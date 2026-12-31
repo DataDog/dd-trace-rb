@@ -22,6 +22,9 @@ module Datadog
               def self.on_start: (untyped span, untyped event, untyped _id, untyped payload) -> untyped
 
               def self.set_cache_key: (SpanOperation span, Hash[Symbol, untyped] payload, bool? multi_key) -> void
+
+              def self.expand_distinct_keys: (Array[any] original_keys, Array[String] normalized_keys) -> Array[String]
+
               def self.cache_backend: (untyped store) -> untyped
             end
           end
