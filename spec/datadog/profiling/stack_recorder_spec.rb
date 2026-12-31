@@ -16,7 +16,9 @@ RSpec.describe Datadog::Profiling::StackRecorder do
   let(:heap_sample_every) { 1 }
   let(:heap_clean_after_gc_enabled) { true }
 
-  subject(:stack_recorder) do
+  subject(:stack_recorder) { new_stack_recorder }
+
+  def new_stack_recorder
     described_class.new(
       alloc_samples_enabled: alloc_samples_enabled,
       heap_samples_enabled: heap_samples_enabled,
@@ -387,14 +389,14 @@ RSpec.describe Datadog::Profiling::StackRecorder do
       let(:samples) { samples_from_pprof(encoded_pprof) }
 
       # Returns the record id the heap recorder is using to track `obj`, or nil if the allocation wasn't sampled
-      def sample_allocation(obj)
+      def sample_allocation(obj, recorder: stack_recorder)
         Datadog::Profiling::Collectors::Stack::Testing._native_sample(
-          Thread.current, stack_recorder, metric_values, labels, numeric_labels,
+          Thread.current, recorder, metric_values, labels, numeric_labels,
           heap_sample: {new_object: obj, alloc_class: obj.class.name},
         )
         # Heap recordings are deferred and need to be committed after the sample is recorded
-        described_class::Testing._native_commit_heap_recordings(stack_recorder)
-        described_class::Testing._native_record_id_for(stack_recorder, obj)
+        described_class::Testing._native_commit_heap_recordings(recorder)
+        described_class::Testing._native_record_id_for(recorder, obj)
       end
 
       # Reproducer: keeps `address` on the machine stack of a blocked thread until the example ends, like a stale value
@@ -425,13 +427,15 @@ RSpec.describe Datadog::Profiling::StackRecorder do
         end
       end
 
-      def introduce_distinct_stacktraces(i, obj)
+      def introduce_distinct_stacktraces(i, obj, recorder)
         if i.even?
-          sample_allocation(obj) # standard:disable Style/IdenticalConditionalBranches
+          sample_allocation(obj, recorder: recorder) # standard:disable Style/IdenticalConditionalBranches
         else # rubocop:disable Lint/DuplicateBranch
-          sample_allocation(obj) # standard:disable Style/IdenticalConditionalBranches
+          sample_allocation(obj, recorder: recorder) # standard:disable Style/IdenticalConditionalBranches
         end
       end
+
+      subject(:stack_recorder) { @stack_recorder_with_collected_temporaries }
 
       before do
         # NOTE: This needs to be checked before the allocations below, since those already go through the heap
@@ -440,23 +444,26 @@ RSpec.describe Datadog::Profiling::StackRecorder do
           skip "Heap profiling is only supported on Ruby >= 3.1"
         end
 
-        @num_allocations = 0
+        # Each attempt needs a new recorder, since a recorder that sampled a surviving temporary keeps reporting it. This
+        # runs in `before` because the allocations happen on another thread that reads `let`s, and RSpec blocks other
+        # threads from reading `let`s while it computes the subject.
+        @stack_recorder_with_collected_temporaries = retry_until_garbage_collected do |register_garbage|
+          recorder = new_stack_recorder
+          @num_allocations = 0
 
-        # Use the `Thread.new { allocations; nil }.join; GC.start` trick to reliably GC the allocations
-        Thread.new do
           allocations = [a_string, an_array, "a fearsome interpolated string: #{sample_rate}", (-10..-1).to_a, a_hash,
             {"z" => -1, "y" => "-2", "x" => false}, Object.new]
           leave_stale_word_on_blocked_thread(Fiddle.dlwrap(allocations[2]))
           allocations.each_with_index do |obj, i|
-            introduce_distinct_stacktraces(i, obj)
+            introduce_distinct_stacktraces(i, obj, recorder)
             @num_allocations += 1
+            register_garbage.call(obj) unless [a_string, an_array, a_hash].any? { |kept| kept.equal?(obj) }
             GC.start # Force each allocation to be done in its own GC epoch for interesting GC age labels
           end
           allocations.clear
-          nil # to avoid Thread#value to hold onto allocations
-        end.join
 
-        GC.start # This clears the literals above, leaving only the non-literals which are still pointed to by the lets
+          recorder
+        end
       end
 
       after do |example|
@@ -779,34 +786,16 @@ RSpec.describe Datadog::Profiling::StackRecorder do
 
         describe "#recorder_heap_update" do
           def sample_and_clear
-            # Use the `Thread.new { allocations; nil }.join; GC.start` trick to reliably GC the allocations.
-            # However we have seen that CRuby's conservative GC sometimes still keeps the object alive in CI.
-            # Retry up to 10 times in that case.
-            max_attempts = 10
-            max_attempts.times do
-              record_id = Thread.new do
-                object = Object.new
-                id = sample_allocation(object)
-                @sampled_objects[id] = object
-                id
-              end.value
-
-              GC.start
-              if @sampled_objects[record_id].nil?
-                return record_id
-              else
-                # Try again
-              end
+            retry_until_garbage_collected do |register_garbage|
+              object = Object.new
+              record_id = sample_allocation(object)
+              register_garbage.call(object)
+              record_id
             end
-
-            raise "Ruby's conservative GC kept the sampled object alive: #{@sampled_objects.inspect}"
           end
 
           before do
             GC.disable
-
-            # Weak references to the objects tracked below, so we can check whether Ruby really collected them
-            @sampled_objects = ObjectSpace::WeakMap.new
 
             @record_ids = Array.new(4) { sample_and_clear }
 
@@ -845,8 +834,8 @@ RSpec.describe Datadog::Profiling::StackRecorder do
 
                 described_class::Testing._native_start_fake_slow_heap_serialization(stack_recorder)
 
-                # `ensure` because `sample_and_clear` can `skip` out of the example, and we don't want to leave the
-                # fake serialization dangling when it does
+                # `ensure` because `sample_and_clear` can raise, and we don't want to leave the fake serialization
+                # dangling when it does
                 begin
                   test_record_id = sample_and_clear
 
@@ -1102,35 +1091,38 @@ RSpec.describe Datadog::Profiling::StackRecorder do
         skip "Heap profiling is only supported on Ruby >= 3.1" unless RubyVersion.is?(">= 3.1")
       end
 
-      def sample_allocation(obj)
+      def sample_allocation(obj, recorder:)
         Datadog::Profiling::Collectors::Stack::Testing._native_sample(
-          Thread.current, stack_recorder, {"alloc-samples" => 1}, [], [],
+          Thread.current, recorder, {"alloc-samples" => 1}, [], [],
           heap_sample: {new_object: obj, alloc_class: obj.class.name},
         )
         # Heap recordings are deferred and need to be committed after the sample is recorded
-        described_class::Testing._native_commit_heap_recordings(stack_recorder)
+        described_class::Testing._native_commit_heap_recordings(recorder)
       end
 
       it "includes heap recorder snapshot" do
         live_objects = []
 
-        # Use the `Thread.new { allocations; nil }.join; GC.start` trick to reliably GC the allocations
         dead_heap_samples = 10
-        Thread.new do
+        # Each attempt needs a new recorder, since a recorder that sampled a surviving object keeps reporting it
+        recorder = retry_until_garbage_collected do |register_garbage|
+          recorder_for_attempt = new_stack_recorder
           dead_heap_samples.times do |i|
-            sample_allocation([i])
+            dead_object = [i]
+            sample_allocation(dead_object, recorder: recorder_for_attempt)
+            register_garbage.call(dead_object)
           end
-          nil
-        end.join
+          recorder_for_attempt
+        end
 
         live_heap_samples = 6
         live_heap_samples.times do |i|
           obj = Object.new
           obj.freeze if i.odd? # Freeze every other object
-          sample_allocation(obj)
+          sample_allocation(obj, recorder: recorder)
           live_objects << obj
         end
-        GC.start # All dead objects above will be GCed, all living strings will have age = 0
+        GC.start # Gives the live objects above an age > 0
 
         begin
           # Allocate some extra objects in a block with GC disabled and ask for a serialization
@@ -1139,14 +1131,14 @@ RSpec.describe Datadog::Profiling::StackRecorder do
           age0_heap_samples = 3
           age0_heap_samples.times do |_i|
             obj = Object.new
-            sample_allocation(obj)
+            sample_allocation(obj, recorder: recorder)
           end
-          stack_recorder.serialize
+          recorder.serialize
         ensure
           GC.enable
         end
 
-        expect(stack_recorder.stats.fetch(:heap_recorder_snapshot)).to include(
+        expect(recorder.stats.fetch(:heap_recorder_snapshot)).to include(
           # Records for dead objects should have gone away
           num_object_records: live_heap_samples + age0_heap_samples,
           # We allocate from 3 different locations in this test but only 2
@@ -1159,7 +1151,7 @@ RSpec.describe Datadog::Profiling::StackRecorder do
           last_update_objects_dead: dead_heap_samples,
           last_update_objects_skipped: age0_heap_samples,
           last_update_objects_frozen: live_heap_samples / 2,
-        ), "Heap recorder debugging info: #{described_class::Testing._native_debug_heap_recorder(stack_recorder)}"
+        ), "Heap recorder debugging info: #{described_class::Testing._native_debug_heap_recorder(recorder)}"
       end
     end
   end
