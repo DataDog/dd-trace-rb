@@ -848,6 +848,30 @@ RSpec.describe Datadog::DI::Instrumenter do
       end
     end
 
+    context "when the probe is not installed" do
+      let(:probe_args) do
+        {type_name: "HookTestClass", method_name: "hook_test_method"}
+      end
+
+      it "returns true" do
+        expect(hook_method(probe) {}).to be true
+      end
+    end
+
+    context "when the probe is already installed" do
+      let(:probe_args) do
+        {type_name: "HookTestClass", method_name: "hook_test_method"}
+      end
+
+      before do
+        hook_method(probe) {}
+      end
+
+      it "returns nil" do
+        expect(hook_method(probe) {}).to be nil
+      end
+    end
+
     context "when hooking two identical but different probes" do
       include_context "with code tracking"
 

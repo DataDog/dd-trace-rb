@@ -77,7 +77,7 @@ module Datadog
 
       def record_rate_limit_skip: (String reason, Probe probe) -> void
 
-      def hook_method: (Probe probe, untyped responder) -> void
+      def hook_method: (Probe probe, untyped responder) -> bool?
 
       def unhook_method: (Probe probe) -> void
       def hook_line: (Probe probe, untyped responder) -> bool?

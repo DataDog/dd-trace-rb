@@ -382,6 +382,7 @@ module Datadog
           move_span_probes_outermost(cls, method_name)
           method_probes_by_module[mod] = probe
         end
+        true
       end
 
       def unhook_method(probe)
