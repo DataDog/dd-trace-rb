@@ -98,7 +98,10 @@ module Datadog
       # leaving a started span active or being reported by the rescue clauses
       # of the span processing. SpanOperation#start nests its own mask, which
       # lets such an exception through at a blocking call of a span start
-      # subscriber.
+      # subscriber. The mask also covers the trace export that the finish of
+      # a trace's root span performs: the tracer deactivates the finished
+      # trace after the export, and its flush logs and discards a
+      # StandardError raised during the export.
       # @return [Hash{Class => Symbol}]
       SPAN_PROBE_INTERRUPT_MASK = {Exception => :never}.freeze
 
