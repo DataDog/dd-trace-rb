@@ -96,12 +96,12 @@ RSpec.describe "Datadog::DI::Instrumenter span probes" do
     installed_probes.each { |installed_probe| instrumenter.unhook(installed_probe) }
   end
 
-  def span_probe(id, method_name: "hook_test_method", tags: ["team:debugger"])
-    Datadog::DI::Probe.new(id: id, type: :span, type_name: "HookTestClass", method_name: method_name, tags: tags)
+  def span_probe(id, type_name: "HookTestClass", method_name: "hook_test_method", tags: ["team:debugger"])
+    Datadog::DI::Probe.new(id: id, type: :span, type_name: type_name, method_name: method_name, tags: tags)
   end
 
-  def log_probe(id, method_name: "hook_test_method")
-    Datadog::DI::Probe.new(id: id, type: :log, type_name: "HookTestClass", method_name: method_name)
+  def log_probe(id, type_name: "HookTestClass", method_name: "hook_test_method")
+    Datadog::DI::Probe.new(id: id, type: :log, type_name: type_name, method_name: method_name)
   end
 
   def install(probe, responder)
@@ -362,6 +362,29 @@ RSpec.describe "Datadog::DI::Instrumenter span probes" do
         expect(spans_by_probe_id.fetch("span-second").parent_id).to eq spans_by_probe_id.fetch("span-first").id
         expect(log_contexts.first.admission_span.id).to eq spans_by_probe_id.fetch("span-second").id
         expect(finished_probes).to eq [second, first]
+      end
+    end
+
+    context "with a span probe on a module that two classes prepend, and a log probe installed on one of the classes" do
+      before do
+        shared_module = Module.new do
+          def shared_method
+            42
+          end
+        end
+        stub_const("SpanProbeSharedModule", shared_module)
+        install(span_probe("span-1", type_name: "SpanProbeSharedModule", method_name: "shared_method"), span_responder)
+        stub_const("SpanProbeFirstConsumer", Class.new { prepend shared_module })
+        stub_const("SpanProbeSecondConsumer", Class.new { prepend shared_module })
+        install(log_probe("log-1", type_name: "SpanProbeFirstConsumer", method_name: "shared_method"), log_responder)
+      end
+
+      it "creates the span of the span probe on the calls of both classes" do
+        expect(SpanProbeFirstConsumer.new.shared_method).to eq 42
+        expect(SpanProbeSecondConsumer.new.shared_method).to eq 42
+
+        expect(dynamic_spans.length).to eq 2
+        expect(log_contexts.length).to eq 1
       end
     end
 

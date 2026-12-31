@@ -47,6 +47,8 @@ module Datadog
 
       @method_probes_by_module: Hash[Module, Probe]
 
+      @method_probe_targets_by_module: Hash[Module, Module]
+
       def initialize: (Datadog::Core::Configuration::Settings settings, Serializer serializer, DI::Logger logger, guardrails_telemetry: GuardrailsTelemetry, capture_expression_evaluator: CaptureExpressionEvaluator, correlation_sampler: CorrelationSampler, ?metric_emitter: MetricEmitter?, ?code_tracker: CodeTracker?, ?telemetry: Core::Telemetry::Component?) -> void
 
       attr_reader settings: Datadog::Core::Configuration::Settings
@@ -110,6 +112,12 @@ module Datadog
       attr_reader lock: Thread::Mutex
 
       attr_reader method_probes_by_module: Hash[Module, Probe]
+
+      attr_reader method_probe_targets_by_module: Hash[Module, Module]
+
+      def track_method_probe_module: (Module mod, Probe probe, Module cls) -> void
+
+      def untrack_method_probe_module: (Module mod) -> void
 
       def probed_method: (Module cls, String method_name) -> UnboundMethod?
 

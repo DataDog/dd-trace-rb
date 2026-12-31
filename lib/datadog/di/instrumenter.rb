@@ -131,6 +131,7 @@ module Datadog
         @global_log_rate_limiter = Datadog::Core::TokenBucket.new(GLOBAL_LOG_RATE_LIMIT)
         @correlation_sampler = correlation_sampler
         @method_probes_by_module = {}.compare_by_identity
+        @method_probe_targets_by_module = {}.compare_by_identity
 
         @lock = Mutex.new
       end
@@ -380,7 +381,7 @@ module Datadog
           DI.instrumented_count_inc(:method)
 
           move_span_probes_outermost(cls, method_name)
-          method_probes_by_module[mod] = probe
+          track_method_probe_module(mod, probe, cls)
         end
         true
       end
@@ -394,7 +395,7 @@ module Datadog
           if mod = probe.instrumentation_module
             mod.send(:remove_method, probe.method_name)
             probe.instrumentation_module = nil
-            method_probes_by_module.delete(mod)
+            untrack_method_probe_module(mod)
 
             DI.instrumented_count_dec(:method)
           end
@@ -596,6 +597,37 @@ module Datadog
       # @return [Hash{Module => Probe}]
       attr_reader :method_probes_by_module
 
+      # The classes and modules that the instrumentation modules of the
+      # installed method probes are prepended to, by instrumentation
+      # module, compared by identity. Read and changed under the lock.
+      # @return [Hash{Module => Module}]
+      attr_reader :method_probe_targets_by_module
+
+      # Records the instrumentation module of an installed method probe and
+      # the class or module that the instrumentation module is prepended
+      # to. Call with the lock acquired.
+      #
+      # @param mod [Module] the instrumentation module
+      # @param probe [Probe] the method probe
+      # @param cls [Module] the class or module that +mod+ is prepended to
+      # @return [void]
+      def track_method_probe_module(mod, probe, cls)
+        method_probes_by_module[mod] = probe
+        method_probe_targets_by_module[mod] = cls
+        nil
+      end
+
+      # Deletes the records of the instrumentation module of a method probe.
+      # Call with the lock acquired.
+      #
+      # @param mod [Module] the instrumentation module
+      # @return [void]
+      def untrack_method_probe_module(mod)
+        method_probes_by_module.delete(mod)
+        method_probe_targets_by_module.delete(mod)
+        nil
+      end
+
       # Returns the method of +cls+ that a method probe on +method_name+
       # wraps, past the wrapper methods of the installed method probes, or
       # nil when the class does not define the method yet or provides it
@@ -615,26 +647,30 @@ module Datadog
         nil
       end
 
-      # Moves the instrumentation modules of the span probes on
-      # +method_name+ ahead of the other modules that +cls+ prepends, in
-      # their current order, so the span probes of a method run outside its
-      # other method probes. A copy of a module carries the wrapper method,
-      # whose closure captures the probe and the responder. Call with the
-      # lock acquired.
+      # Moves the instrumentation modules that the span probes on
+      # +method_name+ prepended to +cls+ ahead of the other modules that
+      # +cls+ prepends, in their current order, so the span probes of a
+      # method run outside its other method probes. A copy of a module
+      # carries the wrapper method, whose closure captures the probe and the
+      # responder. The instrumentation modules of the span probes on a
+      # module that +cls+ prepends stay in place, because other classes can
+      # prepend that module too. Call with the lock acquired.
       #
       # @param cls [Module] the target class
       # @param method_name [String] the name of the probed method
       # @return [void]
       def move_span_probes_outermost(cls, method_name)
         cls.ancestors.take_while { |ancestor| !ancestor.equal?(cls) }.reverse_each do |mod|
-          probe = method_probes_by_module[mod]
-          next unless probe && probe.type == :span && probe.method_name == method_name
+          next unless method_probe_targets_by_module[mod].equal?(cls)
+
+          probe = method_probes_by_module.fetch(mod)
+          next unless probe.type == :span && probe.method_name == method_name
 
           moved_mod = mod.dup
           mod.send(:remove_method, method_name)
           cls.send(:prepend, moved_mod)
-          method_probes_by_module.delete(mod)
-          method_probes_by_module[moved_mod] = probe
+          untrack_method_probe_module(mod)
+          track_method_probe_module(moved_mod, probe, cls)
           probe.instrumentation_module = moved_mod
           logger.trace { "di: moved span probe #{probe.id} outside the other method probes on #{probe.location}" }
         end
