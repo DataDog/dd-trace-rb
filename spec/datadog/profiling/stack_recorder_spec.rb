@@ -401,7 +401,8 @@ RSpec.describe Datadog::Profiling::StackRecorder do
       # that Ruby's conservative GC finds there. `address` is an Integer, so the blocks below capture no reference to
       # the object at that address; libffi keeps the raw argument in its stack frames while the closure runs.
       def leave_stale_word_on_blocked_thread(address)
-        return if @stale_word_thread
+        # The targeted examples need heap profiling (Ruby 3.1+), and the Fiddle of Ruby 2.5 to 2.7 rejects `need_gvl:`
+        return if @stale_word_thread || RubyVersion.is?("< 3.1")
 
         entered = Queue.new
         @stale_word_release = Queue.new
