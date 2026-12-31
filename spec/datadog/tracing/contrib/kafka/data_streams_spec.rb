@@ -263,6 +263,29 @@ RSpec.describe "Kafka Data Streams instrumentation" do
         end
       end
     end
+
+    context "with a producer interceptor that sets an attribute that the application added to Kafka::PendingMessage" do
+      before do
+        Kafka::PendingMessage.attr_accessor(:datadog_spec_routing_key)
+      end
+
+      after do
+        Kafka::PendingMessage.remove_method(:datadog_spec_routing_key, :datadog_spec_routing_key=)
+      end
+
+      let(:producer_interceptors) do
+        [->(message) { message.tap { |intercepted| intercepted.datadog_spec_routing_key = "routing-key" } }]
+      end
+
+      it "buffers a copy that keeps the attribute of the intercepted message" do
+        producer.produce("test_value", topic: "test_topic", headers: {"custom" => "value"})
+
+        buffered_message = buffered_messages.last
+        expect(buffered_message.datadog_spec_routing_key).to eq("routing-key")
+        expect(buffered_message.headers)
+          .to include("custom" => "value", "dd-pathway-ctx-base64" => a_kind_of(String))
+      end
+    end
   end
 
   describe "writing to a pending message queue outside of a produce call" do

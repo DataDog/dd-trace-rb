@@ -59,28 +59,14 @@ module Datadog
               message
             end
 
-            # Returns a copy of `message` whose `headers` reader returns
-            # `headers`. A producer interceptor can return an instance of
-            # another class, such as a Kafka::PendingMessage subclass, or extend
-            # the message with singleton methods. A partitioner can read the
-            # state and methods of such a message, so the message is cloned to
-            # keep its class, singleton methods and state.
+            # Returns a clone of `message` whose `headers` reader returns
+            # `headers`. A partitioner can read the class, singleton methods
+            # and instance variables that the application or a producer
+            # interceptor gave the message, and the clone keeps them.
             def self.copy_message(message, headers)
-              if message.instance_of?(::Kafka::PendingMessage) && message.singleton_methods.empty?
-                ::Kafka::PendingMessage.new(
-                  value: message.value,
-                  key: message.key,
-                  headers: headers,
-                  topic: message.topic,
-                  partition: message.partition,
-                  partition_key: message.partition_key,
-                  create_time: message.create_time,
-                )
-              else
-                message_copy = message.clone(freeze: false)
-                message_copy.define_singleton_method(:headers) { headers }
-                message_copy
-              end
+              message_copy = message.clone(freeze: false)
+              message_copy.define_singleton_method(:headers) { headers }
+              message_copy
             end
 
             # Writes `message`, or its checkpointed copy when the produce call
