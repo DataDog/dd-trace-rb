@@ -7,6 +7,7 @@ require_relative "scope_batcher"
 require_relative "uploader"
 require_relative "../core/utils/time"
 require_relative "../di/fatal_exceptions"
+require_relative "../di/reentrancy_guard"
 
 module Datadog
   module SymbolDatabase
@@ -512,7 +513,7 @@ module Datadog
       # @return [void]
       def ensure_scheduler_thread
         return if @scheduler_thread&.alive?
-        @scheduler_thread = Thread.new { scheduler_loop }
+        @scheduler_thread = Thread.new { Datadog::DI.with_reentrancy_guard { scheduler_loop } }
       end
 
       # Scheduler thread main loop. Waits for the debounce window to elapse,
