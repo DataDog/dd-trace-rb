@@ -6,6 +6,7 @@ require "datadog/core/ddsketch"
 require "ostruct"
 require "logger"
 require "ruby-kafka"
+require "active_support"
 require "datadog/tracing/contrib/kafka/integration"
 require "datadog/tracing/contrib/kafka/instrumentation/producer"
 require "datadog/tracing/contrib/kafka/instrumentation/consumer"
@@ -27,43 +28,42 @@ RSpec.describe "Kafka Data Streams instrumentation" do
     Datadog.registry[:kafka].reset_configuration!
   end
 
-  # Accepts the arguments of Kafka::Producer#produce and records each message.
-  let(:test_producer_class) do
-    Class.new do
-      attr_reader :produced_messages
+  # Builds a ruby-kafka producer, which buffers produced messages without
+  # connecting to a broker, and exposes the messages it buffers.
+  shared_context "with a ruby-kafka producer" do
+    let(:kafka_logger) { Logger.new(File::NULL) }
+    let(:producer_interceptors) { [] }
+    let(:max_buffer_size) { 1000 }
+    let(:pending_message_queues) { [] }
+    let(:producer) do
+      Kafka.new(["localhost:9092"], client_id: "data-streams-spec", logger: kafka_logger)
+        .producer(max_buffer_size: max_buffer_size, interceptors: producer_interceptors)
+    end
+    let(:buffered_messages) { pending_message_queues.flat_map { |queue| queue.each.to_a } }
 
-      def initialize
-        @produced_messages = []
+    before do
+      allow(Kafka::PendingMessageQueue).to receive(:new).and_wrap_original do |original|
+        original.call.tap { |queue| pending_message_queues << queue }
       end
+    end
 
-      def produce(value, topic:, key: nil, headers: {}, partition: nil, partition_key: nil, create_time: nil)
-        @produced_messages << {
-          value: value,
-          key: key,
-          headers: headers,
-          topic: topic,
-          partition: partition,
-          partition_key: partition_key,
-          create_time: create_time,
-        }
-        nil
-      end
-
-      prepend Datadog::Tracing::Contrib::Kafka::Instrumentation::Producer
+    after do
+      producer.shutdown
+      kafka_logger.close
     end
   end
 
-  let(:producer) { test_producer_class.new }
+  describe "producing a message" do
+    include_context "with a ruby-kafka producer"
 
-  describe "pathway context" do
     before do
       skip_if_libdatadog_not_supported
     end
 
-    it "automatically injects pathway context when producing messages" do
+    it "buffers the message with pathway context in its headers" do
       producer.produce("test_value", topic: "test_topic")
 
-      encoded_ctx = producer.produced_messages.last[:headers]["dd-pathway-ctx-base64"]
+      encoded_ctx = buffered_messages.last.headers["dd-pathway-ctx-base64"]
       expect(encoded_ctx).to be_a(String)
       expect(encoded_ctx).not_to be_empty
 
@@ -78,12 +78,28 @@ RSpec.describe "Kafka Data Streams instrumentation" do
     end
 
     context "with frozen caller headers" do
-      it "injects pathway context into a copy of the headers" do
+      it "buffers a copy of the headers with pathway context" do
         producer.produce("test_value", topic: "test_topic", headers: {"custom" => "value"}.freeze)
 
-        headers = producer.produced_messages.last[:headers]
+        headers = buffered_messages.last.headers
         expect(headers).to include("custom" => "value")
         expect(headers["dd-pathway-ctx-base64"]).to be_a(String)
+      end
+    end
+
+    context "with caller headers that cannot be copied" do
+      let(:caller_headers) do
+        Class.new(Hash) do
+          def dup
+            raise TypeError, "can't dup"
+          end
+        end.new
+      end
+
+      it "buffers the message with the caller's headers" do
+        producer.produce("test_value", topic: "test_topic", headers: caller_headers)
+
+        expect(buffered_messages.last.headers).to be(caller_headers)
       end
     end
 
@@ -97,21 +113,90 @@ RSpec.describe "Kafka Data Streams instrumentation" do
         ).encode_b64
       end
 
-      it "injects the pathway context that is current when each message is produced" do
+      it "buffers each message with the pathway context that is current when it is produced" do
         producer.produce("first", topic: "test_topic")
         Datadog::DataStreams.set_consume_checkpoint(type: "kafka", source: "upstream_topic") { upstream_context }
         producer.produce("second", topic: "test_topic")
 
-        first_context, second_context = producer.produced_messages.map do |message|
-          Datadog::DataStreams::PathwayContext.decode_b64(message[:headers]["dd-pathway-ctx-base64"])
+        first_context, second_context = buffered_messages.map do |message|
+          Datadog::DataStreams::PathwayContext.decode_b64(message.headers["dd-pathway-ctx-base64"])
         end
         expect(first_context.pathway_start).not_to be_within(0.001).of(upstream_pathway_start)
         expect(second_context.pathway_start).to be_within(0.001).of(upstream_pathway_start)
       end
     end
+
+    context "when the producer buffer is full" do
+      let(:max_buffer_size) { 1 }
+
+      it "sets a checkpoint only for the buffered message" do
+        allow(Datadog::DataStreams).to receive(:set_produce_checkpoint).and_call_original
+
+        producer.produce("first", topic: "test_topic")
+        expect { producer.produce("second", topic: "test_topic") }.to raise_error(Kafka::BufferOverflow)
+
+        expect(Datadog::DataStreams).to have_received(:set_produce_checkpoint).once
+      end
+    end
+
+    context "with a producer interceptor that replaces the topic and the headers" do
+      let(:producer_interceptors) do
+        interceptor = Class.new do
+          def call(message)
+            Kafka::PendingMessage.new(
+              value: message.value,
+              key: message.key,
+              headers: {"intercepted" => "true"},
+              topic: "intercepted_topic",
+              partition: message.partition,
+              partition_key: message.partition_key,
+              create_time: message.create_time,
+            )
+          end
+        end
+        [interceptor.new]
+      end
+
+      it "checkpoints the intercepted topic and buffers pathway context in the intercepted headers" do
+        allow(Datadog::DataStreams).to receive(:set_produce_checkpoint).and_call_original
+
+        producer.produce("test_value", topic: "test_topic", headers: {"custom" => "value"})
+
+        expect(Datadog::DataStreams).to have_received(:set_produce_checkpoint)
+          .with(type: "kafka", destination: "intercepted_topic", auto_instrumentation: true)
+        expect(buffered_messages.last.headers)
+          .to include("intercepted" => "true", "dd-pathway-ctx-base64" => a_kind_of(String))
+      end
+    end
+  end
+
+  describe "writing to a pending message queue outside of a produce call" do
+    let(:pending_message_queue) { Kafka::PendingMessageQueue.new }
+    let(:message) do
+      Kafka::PendingMessage.new(
+        value: "test_value",
+        key: nil,
+        headers: {},
+        topic: "test_topic",
+        partition: nil,
+        partition_key: nil,
+        create_time: Time.at(0),
+      )
+    end
+
+    it "writes the message without setting a checkpoint" do
+      allow(Datadog::DataStreams).to receive(:set_produce_checkpoint)
+
+      pending_message_queue.write(message)
+
+      expect(pending_message_queue.each.to_a.first).to be(message)
+      expect(Datadog::DataStreams).not_to have_received(:set_produce_checkpoint)
+    end
   end
 
   describe "checkpointing" do
+    include_context "with a ruby-kafka producer"
+
     before do
       skip_if_libdatadog_not_supported
     end
@@ -139,7 +224,7 @@ RSpec.describe "Kafka Data Streams instrumentation" do
       producer.produce("test", topic: "test_topic")
 
       # Capture the producer pathway context
-      producer_ctx_b64 = producer.produced_messages.last[:headers]["dd-pathway-ctx-base64"]
+      producer_ctx_b64 = buffered_messages.last.headers["dd-pathway-ctx-base64"]
       producer_ctx = Datadog::DataStreams::PathwayContext.decode_b64(producer_ctx_b64)
 
       # Step 2: Consume the message (instrumentation automatically processes pathway context)
@@ -194,10 +279,14 @@ RSpec.describe "Kafka Data Streams instrumentation" do
       end
     end
 
-    it "producer does not inject DSM headers when disabled" do
-      producer.produce("test", topic: "test_topic")
+    context "with a ruby-kafka producer" do
+      include_context "with a ruby-kafka producer"
 
-      expect(producer.produced_messages.last[:headers]).not_to include("dd-pathway-ctx-base64")
+      it "producer does not inject DSM headers when disabled" do
+        producer.produce("test", topic: "test_topic")
+
+        expect(buffered_messages.last.headers).not_to include("dd-pathway-ctx-base64")
+      end
     end
 
     it "consumer does not process DSM headers when disabled" do
@@ -278,20 +367,19 @@ RSpec.describe "Kafka Data Streams instrumentation" do
   end
 
   describe "producer whose checkpoints another integration sets" do
+    include_context "with a ruby-kafka producer"
+
     before do
       skip_if_libdatadog_not_supported
+      producer.extend(Datadog::Tracing::Contrib::Kafka::Instrumentation::Producer::ExternallyCheckpointed)
     end
 
-    let(:producer) do
-      test_producer_class.new.extend(Datadog::Tracing::Contrib::Kafka::Instrumentation::Producer::ExternallyCheckpointed)
-    end
-
-    it "produces messages without setting checkpoints" do
+    it "buffers messages without setting checkpoints" do
       allow(Datadog::DataStreams).to receive(:set_produce_checkpoint)
 
       producer.produce("test", topic: "test_topic")
 
-      expect(producer.produced_messages.length).to eq(1)
+      expect(buffered_messages.length).to eq(1)
       expect(Datadog::DataStreams).not_to have_received(:set_produce_checkpoint)
     end
   end
@@ -417,30 +505,25 @@ RSpec.describe "Kafka Data Streams instrumentation" do
       end
     end
 
-    it "passes every produce argument through" do
-      create_time = Time.at(0)
-      producer.produce(
-        "value",
-        key: "key",
-        topic: "topic",
-        partition: 1,
-        partition_key: "partition-key",
-        create_time: create_time,
-      )
+    context "with a ruby-kafka producer" do
+      include_context "with a ruby-kafka producer"
 
-      expect(producer.produced_messages).to eq(
-        [
-          {
-            value: "value",
-            key: "key",
-            headers: {},
-            topic: "topic",
-            partition: 1,
-            partition_key: "partition-key",
-            create_time: create_time,
-          },
-        ],
-      )
+      it "passes every produce argument through" do
+        create_time = Time.at(0)
+        producer.produce(
+          "value",
+          key: "key",
+          topic: "topic",
+          partition: 1,
+          partition_key: "partition-key",
+          create_time: create_time,
+        )
+
+        buffered_attributes = buffered_messages.map do |message|
+          [message.value, message.key, message.headers, message.topic, message.partition, message.partition_key, message.create_time]
+        end
+        expect(buffered_attributes).to eq([["value", "key", {}, "topic", 1, "partition-key", create_time]])
+      end
     end
   end
 end

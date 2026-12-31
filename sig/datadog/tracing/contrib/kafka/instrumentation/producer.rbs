@@ -10,7 +10,7 @@ module Datadog
             end
 
             module InstanceMethods
-              def produce: (any value, topic: String, ?headers: Hash[String, String]?, **any options) -> nil
+              def produce: (any value, topic: String, **any options) -> nil
             end
           end
         end

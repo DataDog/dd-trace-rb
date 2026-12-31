@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "pending_message_queue"
+
 module Datadog
   module Tracing
     module Contrib
@@ -16,28 +18,11 @@ module Datadog
             module ExternallyCheckpointed
             end
 
+            # Instance methods for producer instrumentation
             module InstanceMethods
-              # Checkpoints at produce time: by delivery, later checkpoints
-              # can have replaced the caller's pathway context.
-              def produce(value, topic:, headers: {}, **options)
-                return super if is_a?(ExternallyCheckpointed)
-                return super unless Datadog::DataStreams.enabled?
-
-                begin
-                  # Callers may pass frozen headers or reuse one hash for many messages.
-                  headers = headers ? headers.dup : {}
-                  Datadog::DataStreams.set_produce_checkpoint(
-                    type: "kafka",
-                    destination: topic,
-                    auto_instrumentation: true,
-                  ) do |key, header_value|
-                    headers[key] = header_value
-                  end
-                rescue => e
-                  Datadog.logger.debug("Error setting DSM checkpoint: #{e.class}: #{e.message}")
-                end
-
-                super
+              def produce(value, topic:, **options)
+                checkpoint = !is_a?(ExternallyCheckpointed) && Datadog::DataStreams.enabled?
+                PendingMessageQueue.checkpointing_next_write(checkpoint) { super }
               end
             end
           end

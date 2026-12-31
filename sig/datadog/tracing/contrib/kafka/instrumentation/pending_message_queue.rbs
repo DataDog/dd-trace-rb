@@ -1,0 +1,19 @@
+module Datadog
+  module Tracing
+    module Contrib
+      module Kafka
+        module Instrumentation
+          module PendingMessageQueue
+            CHECKPOINT_NEXT_WRITE_KEY: Symbol
+
+            def self.checkpointing_next_write: [T] (bool checkpoint) { () -> T } -> T
+
+            def self.checkpointed_message: (::Kafka::PendingMessage message) -> ::Kafka::PendingMessage
+
+            def write: (::Kafka::PendingMessage message) -> Integer
+          end
+        end
+      end
+    end
+  end
+end
