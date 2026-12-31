@@ -185,7 +185,6 @@ target :datadog do
   ignore "lib/datadog/tracing/contrib/aws/patcher.rb"
   ignore "lib/datadog/tracing/contrib/aws/service/base.rb"
   ignore "lib/datadog/tracing/contrib/aws/service/eventbridge.rb"
-  ignore "lib/datadog/tracing/contrib/aws/service/s3.rb"
   ignore "lib/datadog/tracing/contrib/aws/service/sqs.rb"
   ignore "lib/datadog/tracing/contrib/aws/services.rb"
   ignore "lib/datadog/tracing/contrib/concurrent_ruby/async_patch.rb"
