@@ -1,0 +1,11 @@
+module Datadog
+  module Tracing
+    module Contrib
+      module Utils
+        module DataStreams
+          def self.preserving_span_pathway_tag: [T] (Array[String] span_names) { () -> T } -> T
+        end
+      end
+    end
+  end
+end
