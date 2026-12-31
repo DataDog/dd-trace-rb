@@ -27,7 +27,7 @@ RSpec.describe "Kafka Data Streams instrumentation" do
     Datadog.registry[:kafka].reset_configuration!
   end
 
-  # Stands in for Kafka::Producer#produce and records the produced messages.
+  # Accepts the arguments of Kafka::Producer#produce and records each message.
   let(:test_producer_class) do
     Class.new do
       attr_reader :produced_messages

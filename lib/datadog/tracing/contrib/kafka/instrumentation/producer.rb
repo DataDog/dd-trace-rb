@@ -17,8 +17,8 @@ module Datadog
             end
 
             module InstanceMethods
-              # Checkpoints at produce time: by delivery, the caller's pathway context
-              # may belong to a later message.
+              # Checkpoints at produce time: by delivery, later checkpoints
+              # can have replaced the caller's pathway context.
               def produce(value, topic:, headers: {}, **options)
                 return super if is_a?(ExternallyCheckpointed)
                 return super unless Datadog::DataStreams.enabled?
