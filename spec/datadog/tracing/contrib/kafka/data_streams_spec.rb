@@ -56,6 +56,19 @@ RSpec.describe "Kafka Data Streams instrumentation" do
   describe "producing a message" do
     include_context "with a ruby-kafka producer"
 
+    def intercepted_message(message, message_class: Kafka::PendingMessage, **replaced_attributes)
+      attributes = {
+        value: message.value,
+        key: message.key,
+        headers: message.headers,
+        topic: message.topic,
+        partition: message.partition,
+        partition_key: message.partition_key,
+        create_time: message.create_time,
+      }
+      message_class.new(**attributes.merge(replaced_attributes))
+    end
+
     before do
       skip_if_libdatadog_not_supported
     end
@@ -172,20 +185,7 @@ RSpec.describe "Kafka Data Streams instrumentation" do
 
     context "with a producer interceptor that replaces the topic and the headers" do
       let(:producer_interceptors) do
-        interceptor = Class.new do
-          def call(message)
-            Kafka::PendingMessage.new(
-              value: message.value,
-              key: message.key,
-              headers: {"intercepted" => "true"},
-              topic: "intercepted_topic",
-              partition: message.partition,
-              partition_key: message.partition_key,
-              create_time: message.create_time,
-            )
-          end
-        end
-        [interceptor.new]
+        [->(message) { intercepted_message(message, headers: {"intercepted" => "true"}, topic: "intercepted_topic") }]
       end
 
       it "checkpoints the intercepted topic and buffers pathway context in the intercepted headers" do
@@ -207,23 +207,13 @@ RSpec.describe "Kafka Data Streams instrumentation" do
         end
       end
       let(:producer_interceptors) do
-        message_class = routed_message_class
-        interceptor = Class.new do
-          define_method(:call) do |message|
-            routed_message = message_class.new(
-              value: message.value,
-              key: message.key,
-              headers: message.headers,
-              topic: message.topic,
-              partition: message.partition,
-              partition_key: message.partition_key,
-              create_time: message.create_time,
-            )
-            routed_message.routing_key = "routing-key"
-            routed_message
-          end
-        end
-        [interceptor.new]
+        [
+          lambda do |message|
+            intercepted_message(message, message_class: routed_message_class).tap do |routed_message|
+              routed_message.routing_key = "routing-key"
+            end
+          end,
+        ]
       end
 
       it "buffers a copy that keeps the class and state of the intercepted message" do
