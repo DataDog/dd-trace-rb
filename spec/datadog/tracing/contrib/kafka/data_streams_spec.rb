@@ -264,6 +264,42 @@ RSpec.describe "Kafka Data Streams instrumentation" do
       end
     end
 
+    context "with a producer interceptor that returns a frozen message" do
+      let(:producer_interceptors) { [->(message) { intercepted_message(message).freeze }] }
+
+      it "buffers a clone with pathway context in its headers" do
+        producer.produce("test_value", topic: "test_topic", headers: {"custom" => "value"})
+
+        expect(buffered_messages.last.headers)
+          .to include("custom" => "value", "dd-pathway-ctx-base64" => a_kind_of(String))
+      end
+    end
+
+    context "with a producer interceptor that returns a Kafka::PendingMessage subclass instance with a one-argument initialize_clone" do
+      let(:cloneable_message_class) do
+        Class.new(Kafka::PendingMessage) do
+          attr_reader :cloned
+
+          def initialize_clone(original)
+            super
+            @cloned = true
+          end
+        end
+      end
+      let(:producer_interceptors) do
+        [->(message) { intercepted_message(message, message_class: cloneable_message_class) }]
+      end
+
+      it "buffers a clone with pathway context in its headers" do
+        producer.produce("test_value", topic: "test_topic", headers: {"custom" => "value"})
+
+        buffered_message = buffered_messages.last
+        expect(buffered_message.cloned).to be(true)
+        expect(buffered_message.headers)
+          .to include("custom" => "value", "dd-pathway-ctx-base64" => a_kind_of(String))
+      end
+    end
+
     context "with a producer interceptor that sets an attribute that the application added to Kafka::PendingMessage" do
       before do
         Kafka::PendingMessage.attr_accessor(:datadog_spec_routing_key)

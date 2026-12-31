@@ -64,7 +64,9 @@ module Datadog
             # and instance variables that the application or a producer
             # interceptor gave the message, and the clone keeps them.
             def self.copy_message(message, headers)
-              message_copy = message.clone(freeze: false)
+              # Ruby 3.0+ passes the freeze keyword to initialize_clone, which a
+              # one-argument initialize_clone rejects.
+              message_copy = message.frozen? ? message.clone(freeze: false) : message.clone
               message_copy.define_singleton_method(:headers) { headers }
               message_copy
             end
