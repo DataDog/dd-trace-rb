@@ -7,6 +7,7 @@ RSpec.describe "Sidekiq Data Streams" do
 
   let(:pathway_key) { Datadog::DataStreams::Processor::PROPAGATION_KEY }
   let(:data_streams_enabled) { true }
+  let(:tracing_enabled) { true }
   let(:running_jid_key) { Datadog::Tracing::Contrib::Sidekiq::DataStreams::RUNNING_JID_KEY }
 
   let!(:orders_worker) do
@@ -64,6 +65,7 @@ RSpec.describe "Sidekiq Data Streams" do
     skip_if_libdatadog_not_supported
 
     Datadog.configure do |c|
+      c.tracing.enabled = tracing_enabled
       c.tracing.instrument :sidekiq
       c.data_streams.enabled = data_streams_enabled
     end
@@ -268,6 +270,29 @@ RSpec.describe "Sidekiq Data Streams" do
 
         expect(Datadog::DataStreams).not_to have_received(:set_consume_checkpoint)
       end
+    end
+  end
+
+  context "when tracing is disabled" do
+    let(:tracing_enabled) { false }
+
+    it "sets a produce checkpoint on the queue of a pushed job and carries the context in the payload" do
+      allow(Datadog::DataStreams).to receive(:set_produce_checkpoint).and_call_original
+
+      in_fresh_thread { OrdersWorker.perform_async("1") }
+
+      expect(Datadog::DataStreams).to have_received(:set_produce_checkpoint)
+        .with(type: "sidekiq", destination: "orders", auto_instrumentation: true)
+      expect(decode(OrdersWorker.jobs.first).hash).to be > 0
+    end
+
+    it "links the consume checkpoint of a running job to the checkpoint of its push" do
+      in_fresh_thread { OrdersWorker.perform_async("1") }
+      produced = decode(OrdersWorker.jobs.first)
+
+      in_fresh_thread { OrdersWorker.drain }
+
+      expect(OrdersWorker.observed[:in_parent_hash]).to eq(produced.hash)
     end
   end
 
