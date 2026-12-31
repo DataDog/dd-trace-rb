@@ -273,6 +273,45 @@ RSpec.describe "Datadog::DI::Instrumenter span probes" do
       end
     end
 
+    context "when an asynchronous exception arrives at a blocking call of a span start subscriber, after the tracer activated the span" do
+      let(:propagate_all_exceptions) { false }
+
+      let(:probe) { install(span_probe("span-1", method_name: "yielding"), span_responder) }
+
+      before do
+        stub_const("SpanProbeStartInterrupt", Class.new(Exception)) # rubocop:disable Lint/InheritException
+      end
+
+      it "finishes the span with the exception, skips the method and raises the exception to the caller" do
+        subscriber_reached = Queue.new
+        method_calls = []
+        worker = Thread.new do
+          tracer.trace("request") do |_request_span, trace_op|
+            trace_op.send(:events).span_before_start.subscribe do |span_op, _trace_op|
+              if span_op.name == "dd.dynamic.span"
+                subscriber_reached << true
+                Queue.new.pop
+              end
+            end
+            HookTestClass.new.yielding(1) { method_calls << :called }
+          end
+        rescue SpanProbeStartInterrupt => interrupt
+          [interrupt, Datadog::DI.active_span]
+        end
+        subscriber_reached.pop
+        worker.raise(SpanProbeStartInterrupt, "interrupt")
+        joined = worker.join(5)
+        worker.kill.join unless joined
+        expect(joined).to be(worker), "the blocking span start subscriber was not interrupted"
+
+        caller_exception, active_span_after_call = worker.value
+        expect(caller_exception).to be_a(SpanProbeStartInterrupt)
+        expect(method_calls).to be_empty
+        expect(dynamic_spans.map { |span| span.get_tag("error.type") }).to eq ["SpanProbeStartInterrupt"]
+        expect(active_span_after_call).to be nil
+      end
+    end
+
     context "when an asynchronous exception arrives while the span finishes" do
       let(:propagate_all_exceptions) { false }
 

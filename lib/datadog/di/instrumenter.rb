@@ -94,9 +94,11 @@ module Datadog
       # Interrupt mask that defers asynchronous exceptions, such as the ones
       # that Timeout raises through Thread#raise, while a span probe starts
       # and finishes its span. Deferred to the end of the masked block, the
-      # exception reaches the caller with the span finished, instead of
+      # exception propagates to the caller with the span finished, instead of
       # leaving a started span active or being reported by the rescue clauses
-      # of the span processing.
+      # of the span processing. SpanOperation#start nests its own mask, which
+      # lets such an exception through at a blocking call of a span start
+      # subscriber.
       # @return [Hash{Class => Symbol}]
       SPAN_PROBE_INTERRUPT_MASK = {Exception => :never}.freeze
 
@@ -1164,7 +1166,7 @@ module Datadog
           begin
             Thread.handle_interrupt(SPAN_PROBE_INTERRUPT_MASK) do
               di_start_time = Process.clock_gettime(Process::CLOCK_THREAD_CPUTIME_ID)
-              span = start_probe_span(probe)
+              span = start_probe_span(probe) { |interrupted_span| span = interrupted_span }
               di_duration = Process.clock_gettime(Process::CLOCK_THREAD_CPUTIME_ID) - di_start_time
             end
 
@@ -1187,18 +1189,36 @@ module Datadog
       end
 
       # Starts the span of a span probe execution. An exception of the start
-      # is reported, and the execution continues without a span.
+      # is reported, and the execution continues without a span, unless the
+      # tracer activated the span before the exception. Such an exception is
+      # the one that SpanOperation#start lets through at a blocking call of a
+      # span start subscriber, such as an asynchronous exception of Timeout:
+      # the method yields the activated span, so the caller finishes it, and
+      # raises the exception, which skips the probed method.
       #
       # @param probe [Datadog::DI::Probe] the span probe
+      # @yieldparam interrupted_span [Datadog::Tracing::SpanOperation] the span
+      #   that the tracer activated before its start raised
       # @return [Datadog::Tracing::SpanOperation, nil] the span, or nil when
       #   the tracer is disabled or not built, or the start failed
+      # @raise [Exception] the exception of the start, after the tracer
+      #   activated the span
       def start_probe_span(probe)
+        enclosing_span = DI.active_span
         span = DI.start_span(SPAN_PROBE_OPERATION_NAME, resource: probe.span_resource, tags: probe.span_tags)
         unless span
           logger.trace { "di: span probe #{probe.id} created no span: the tracer is disabled or not built" }
         end
         span
       rescue Exception => exc # standard:disable Lint/RescueException
+        # The tracer activates the span before it runs the span start
+        # subscribers, so a changed active span is the span of this start.
+        activated_span = DI.active_span
+        if activated_span && !activated_span.equal?(enclosing_span)
+          yield activated_span
+          raise exc
+        end
+
         report_probe_runner_failure(probe, exc)
         nil
       end

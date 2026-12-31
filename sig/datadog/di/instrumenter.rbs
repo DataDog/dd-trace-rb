@@ -127,7 +127,7 @@ module Datadog
 
       def run_span_probe: (Probe probe, untyped responder) { () -> untyped } -> untyped
 
-      def start_probe_span: (Probe probe) -> Datadog::Tracing::SpanOperation?
+      def start_probe_span: (Probe probe) { (Datadog::Tracing::SpanOperation interrupted_span) -> void } -> Datadog::Tracing::SpanOperation?
 
       def finish_probe_span: (Probe probe, untyped responder, Datadog::Tracing::SpanOperation? span, Exception? exc, Float di_duration) -> void
 
