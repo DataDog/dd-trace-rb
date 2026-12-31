@@ -1061,35 +1061,38 @@ RSpec.describe Datadog::Profiling::StackRecorder do
         skip "Heap profiling is only supported on Ruby >= 3.1" unless RubyVersion.is?(">= 3.1")
       end
 
-      def sample_allocation(obj)
+      def sample_allocation(obj, recorder:)
         Datadog::Profiling::Collectors::Stack::Testing._native_sample(
-          Thread.current, stack_recorder, {"alloc-samples" => 1}, [], [],
+          Thread.current, recorder, {"alloc-samples" => 1}, [], [],
           heap_sample: {new_object: obj, alloc_class: obj.class.name},
         )
         # Heap recordings are deferred and need to be committed after the sample is recorded
-        described_class::Testing._native_commit_heap_recordings(stack_recorder)
+        described_class::Testing._native_commit_heap_recordings(recorder)
       end
 
       it "includes heap recorder snapshot" do
         live_objects = []
 
-        # Use the `Thread.new { allocations; nil }.join; GC.start` trick to reliably GC the allocations
         dead_heap_samples = 10
-        Thread.new do
+        # Each attempt needs a new recorder, since a recorder that sampled a surviving object keeps reporting it
+        recorder = retry_until_garbage_collected do |dead_objects|
+          recorder_for_attempt = new_stack_recorder
           dead_heap_samples.times do |i|
-            sample_allocation([i])
+            dead_object = [i]
+            sample_allocation(dead_object, recorder: recorder_for_attempt)
+            dead_objects[dead_object] = dead_object
           end
-          nil
-        end.join
+          recorder_for_attempt
+        end
 
         live_heap_samples = 6
         live_heap_samples.times do |i|
           obj = Object.new
           obj.freeze if i.odd? # Freeze every other object
-          sample_allocation(obj)
+          sample_allocation(obj, recorder: recorder)
           live_objects << obj
         end
-        GC.start # All dead objects above will be GCed, all living strings will have age = 0
+        GC.start # Gives the live objects above an age > 0
 
         begin
           # Allocate some extra objects in a block with GC disabled and ask for a serialization
@@ -1098,14 +1101,14 @@ RSpec.describe Datadog::Profiling::StackRecorder do
           age0_heap_samples = 3
           age0_heap_samples.times do |_i|
             obj = Object.new
-            sample_allocation(obj)
+            sample_allocation(obj, recorder: recorder)
           end
-          stack_recorder.serialize
+          recorder.serialize
         ensure
           GC.enable
         end
 
-        expect(stack_recorder.stats.fetch(:heap_recorder_snapshot)).to include(
+        expect(recorder.stats.fetch(:heap_recorder_snapshot)).to include(
           # Records for dead objects should have gone away
           num_object_records: live_heap_samples + age0_heap_samples,
           # We allocate from 3 different locations in this test but only 2
@@ -1118,7 +1121,7 @@ RSpec.describe Datadog::Profiling::StackRecorder do
           last_update_objects_dead: dead_heap_samples,
           last_update_objects_skipped: age0_heap_samples,
           last_update_objects_frozen: live_heap_samples / 2,
-        ), "Heap recorder debugging info: #{described_class::Testing._native_debug_heap_recorder(stack_recorder)}"
+        ), "Heap recorder debugging info: #{described_class::Testing._native_debug_heap_recorder(recorder)}"
       end
     end
   end
