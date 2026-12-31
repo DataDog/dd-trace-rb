@@ -4,9 +4,14 @@ module Datadog
       module Kafka
         module Instrumentation
           module Producer
-            def self.included: (untyped base) -> untyped
+            def self.prepended: (Module base) -> void
+
+            module ExternallyCheckpointed
+            end
+
             module InstanceMethods
               def deliver_messages: () -> untyped
+
               def send_messages: (untyped messages) -> untyped
             end
           end

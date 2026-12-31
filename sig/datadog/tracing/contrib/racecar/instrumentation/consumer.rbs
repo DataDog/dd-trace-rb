@@ -1,0 +1,95 @@
+module Datadog
+  module Tracing
+    module Contrib
+      module Racecar
+        module Instrumentation
+          module Consumer
+            interface _ConsumedMessage
+              def topic: () -> String
+
+              def partition: () -> Integer
+
+              def offset: () -> Integer
+
+              def headers: () -> Rdkafka::Consumer::Message::headers?
+            end
+
+            interface _ConsumedBatch
+              def messages: () -> Array[_ConsumedMessage]
+            end
+
+            PENDING_BATCH_KEY: Symbol
+
+            BATCH_PATHWAY_CONTEXTS_KEY: Symbol
+
+            def self.set_consume_checkpoint: (_ConsumedMessage message) -> void
+
+            def self.track_stored_offset: (_ConsumedMessage message) -> void
+
+            def self.tracking_batch_offsets: [T] (Array[_ConsumedMessage] messages) { () -> T } -> T
+
+            def self.instrument_processor: (untyped racecar_consumer) -> void
+
+            def self.instrument_processing_method: (untyped racecar_consumer, Symbol method_name, Module single_argument_instrumentation, Module optional_arguments_instrumentation) -> void
+
+            def self.accepts_single_argument?: (Method method) -> bool
+
+            def self.checkpointing_batch: [T] (_ConsumedBatch | Array[_ConsumedMessage] batch) { () -> T } -> T
+
+            def self.set_message_checkpoint: (_ConsumedMessage message) -> void
+
+            def self.header_value: (Rdkafka::Consumer::Message::headers? headers, String key) -> String?
+
+            def self.prepended: (Module base) -> void
+
+            module InstanceMethods
+              def process: (Rdkafka::Consumer::Message message) -> void
+
+              def process_batch: (Array[Rdkafka::Consumer::Message] messages) -> void
+            end
+
+            module RunnerProcessor
+              def processor: () -> untyped
+            end
+
+            module MessageProcessor
+              def process: (_ConsumedMessage message) -> void
+            end
+
+            module MessageProcessorWithOptionalArguments
+              def process: (_ConsumedMessage message, *untyped arguments) ?{ (*untyped) -> untyped } -> void
+            end
+
+            module BatchProcessor
+              def process_batch: (_ConsumedBatch | Array[_ConsumedMessage] batch) -> void
+            end
+
+            module BatchProcessorWithOptionalArguments
+              def process_batch: (_ConsumedBatch | Array[_ConsumedMessage] batch, *untyped arguments) ?{ (*untyped) -> untyped } -> void
+            end
+
+            module ConsumerSet
+              def current: () -> untyped
+            end
+
+            module RdkafkaConsumer
+              def store_offset: (Rdkafka::Consumer::Message message, *untyped) -> void
+            end
+
+            module LegacyRunner
+              def consumer: () -> untyped
+            end
+
+            module LegacyKafkaConsumer
+              include Contrib::Kafka::Instrumentation::Consumer::ExternallyCheckpointed
+
+              def each_message: (**untyped kwargs) { (_ConsumedMessage message) -> void } -> void
+
+              def each_batch: (**untyped kwargs) { (_ConsumedBatch batch) -> void } -> void
+            end
+          end
+        end
+      end
+    end
+  end
+end
