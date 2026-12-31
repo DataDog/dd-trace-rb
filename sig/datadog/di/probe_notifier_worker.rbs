@@ -4,6 +4,8 @@ module Datadog
 
       MIN_SEND_INTERVAL: 1
 
+      EVENT_TYPES: Array[[Symbol, String]]
+
       @settings: Datadog::Core::Configuration::Settings
 
       @status_queue: Array[Hash[Symbol, untyped]]
@@ -30,7 +32,7 @@ module Datadog
 
       @flush: Integer
 
-      @last_sent: Numeric?
+      @last_sent: Float?
 
       @status_transport: DI::Transport::Diagnostics::Transport?
 
@@ -96,6 +98,8 @@ module Datadog
       def status_transport: () -> DI::Transport::Diagnostics::Transport
 
       def snapshot_transport: () -> DI::Transport::Input::Transport
+
+      def snapshot_event_type_tag: (DI::Probe? probe) -> String
 
       def do_send_status: (Array[Hash[Symbol, untyped]] batch) -> void
 

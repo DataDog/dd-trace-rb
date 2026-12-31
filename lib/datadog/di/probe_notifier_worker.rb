@@ -359,6 +359,16 @@ module Datadog
         add_status(payload, probe: probe)
       end
 
+      # Returns the guardrails event type tag for a snapshot firing,
+      # defaulting to the snapshot classification when no probe is
+      # available for attribution.
+      #
+      # @param probe [Probe, nil] the probe that produced the snapshot
+      # @return [String] GuardrailsTelemetry::EVENT_TYPE_SNAPSHOT or EVENT_TYPE_LOG
+      def snapshot_event_type_tag(probe)
+        probe ? GuardrailsTelemetry.probe_event_type_tag(probe) : GuardrailsTelemetry::EVENT_TYPE_SNAPSHOT
+      end
+
       def tags
         # DEV: The tags could be cached but they need to be recreated
         # when process forks (since the child receives new runtime IDs).
@@ -367,10 +377,14 @@ module Datadog
         )
       end
 
-      [
+      # Each queue's event type paired with the human-readable name used in
+      # diagnostics.
+      EVENT_TYPES = [
         [:status, "probe status"],
         [:snapshot, "snapshot"],
-      ].each do |(event_type, event_name)|
+      ] #: Array[[Symbol, String]]
+
+      EVENT_TYPES.each do |(event_type, event_name)|
         attr_reader "#{event_type}_queue"
 
         # Adds a status or a snapshot to the queue to be sent to the agent
@@ -388,54 +402,48 @@ module Datadog
         #   snapshot event's guardrails event type
         # @return [void]
         define_method("add_#{event_type}") do |event, probe: nil|
-          # Steep cannot type the receiver inside this define_method block,
-          # so the attr_reader, private method, and instance variable reads
-          # below wrongly report NoMethod and FallbackAny diagnostics; each
-          # occurrence is marked.
-          with_reentrancy_guard do # steep:ignore NoMethod
-            @lock.synchronize do # steep:ignore FallbackAny
-              queue = send("#{event_type}_queue") # steep:ignore NoMethod
-              guardrails_event_type = if event_type == :snapshot
-                probe ? GuardrailsTelemetry.probe_event_type_tag(probe) : GuardrailsTelemetry::EVENT_TYPE_SNAPSHOT # steep:ignore FallbackAny
-              end
-              if queue.length > settings.dynamic_instrumentation.internal.snapshot_queue_capacity # steep:ignore NoMethod
+          # @type self: ProbeNotifierWorker
+          # @type var event: Hash[Symbol, untyped]
+          # @type var probe: DI::Probe?
+          with_reentrancy_guard do
+            @lock.synchronize do
+              queue = send("#{event_type}_queue")
+              if queue.length > settings.dynamic_instrumentation.internal.snapshot_queue_capacity
                 if event_type == :status && probe
                   status = event.dig(:debugger, :diagnostics, :status)
-                  logger.debug do # steep:ignore NoMethod
+                  logger.debug do
                     "di: dropping status for #{probe.type} probe at #{probe.location}" \
                       " (#{probe.id}): #{status} because queue is full" \
                       " (#{GuardrailsTelemetry::Reason::QUEUE_FULL})"
                   end
                 else
-                  logger.debug do # steep:ignore NoMethod
-                    # steep:ignore:start
+                  logger.debug do
                     "di: #{self.class.name}: dropping #{event_type} event because queue is full" \
                       " (#{GuardrailsTelemetry::Reason::QUEUE_FULL})"
-                    # steep:ignore:end
                   end
                 end
                 if event_type == :snapshot
-                  guardrails_telemetry.dropped( # steep:ignore NoMethod
+                  guardrails_telemetry.dropped(
                     reason: GuardrailsTelemetry::Reason::QUEUE_FULL,
-                    event_type: guardrails_event_type,
+                    event_type: snapshot_event_type_tag(probe),
                   )
                 end
               else
                 if event_type == :status && probe
                   status = event.dig(:debugger, :diagnostics, :status)
-                  logger.trace { "di: queueing status for #{probe.type} probe at #{probe.location} (#{probe.id}): #{status}" } # steep:ignore NoMethod
+                  logger.trace { "di: queueing status for #{probe.type} probe at #{probe.location} (#{probe.id}): #{status}" }
                 else
-                  logger.trace { "di: #{self.class.name}: queueing #{event_type} event" } # steep:ignore NoMethod
+                  logger.trace { "di: #{self.class.name}: queueing #{event_type} event" }
                 end
                 queue << if event_type == :snapshot
-                  SnapshotEvent.new(payload: event, event_type: guardrails_event_type) # steep:ignore ArgumentTypeMismatch
+                  SnapshotEvent.new(payload: event, event_type: snapshot_event_type_tag(probe))
                 else
                   event
                 end
               end
             end
 
-            wake_for_send # steep:ignore NoMethod
+            wake_for_send
           end
         end
 
@@ -449,42 +457,39 @@ module Datadog
         # types of events. Therefore on most wake-ups we expect to only
         # send one type of events.
         define_method("maybe_send_#{event_type}") do
-          # Steep cannot type the receiver inside this define_method block,
-          # so the logger, Kernel, local, and instance variable reads below
-          # wrongly report NoMethod, UnknownInstanceVariable, and FallbackAny
-          # diagnostics; each occurrence is marked.
-          batch = nil
-          @lock.synchronize do # steep:ignore FallbackAny
-            batch = instance_variable_get("@#{event_type}_queue") # steep:ignore NoMethod
-            instance_variable_set("@#{event_type}_queue", []) # steep:ignore NoMethod
-            @io_in_progress = batch.any? # steep:ignore NoMethod, UnknownInstanceVariable
+          # @type self: ProbeNotifierWorker
+          batch = @lock.synchronize do
+            queue = instance_variable_get("@#{event_type}_queue")
+            instance_variable_set("@#{event_type}_queue", [])
+            @io_in_progress = queue.any?
+            queue
           end
-          logger.trace { "di: #{self.class.name}: checking #{event_type} queue - #{batch.length} entries" } # steep:ignore NoMethod
-          if batch.any? # steep:ignore NoMethod
+          logger.trace { "di: #{self.class.name}: checking #{event_type} queue - #{batch.length} entries" }
+          if batch.any?
             begin
-              logger.trace { "di: sending #{batch.length} #{event_type} event(s) to agent" } # steep:ignore NoMethod
-              send("do_send_#{event_type}", batch) # steep:ignore NoMethod
+              logger.trace { "di: sending #{batch.length} #{event_type} event(s) to agent" }
+              send("do_send_#{event_type}", batch)
               time = Core::Utils::Time.get_time
-              @lock.synchronize do # steep:ignore FallbackAny
-                @last_sent = time # steep:ignore UnknownInstanceVariable
+              @lock.synchronize do
+                @last_sent = time
               end
             rescue Exception => exc # standard:disable Lint/RescueException
               Datadog::DI.reraise_if_fatal(exc)
-              raise if settings.dynamic_instrumentation.internal.propagate_all_exceptions # steep:ignore NoMethod
-              logger.debug { "di: failed to send #{event_name}: #{exc.class}: #{exc.message} (at #{exc.backtrace&.first})" } # steep:ignore NoMethod
-              telemetry&.report(exc, description: "Error sending #{event_type}") # steep:ignore NoMethod
+              raise if settings.dynamic_instrumentation.internal.propagate_all_exceptions
+              logger.debug { "di: failed to send #{event_name}: #{exc.class}: #{exc.message} (at #{exc.backtrace&.first})" }
+              telemetry&.report(exc, description: "Error sending #{event_type}")
             end
           end
-          batch.any? # steep:ignore NoMethod
+          batch.any?
         rescue ThreadError => exc
           # Normally the queue should only be consumed in this method,
           # however if anyone consumes it elsewhere we don't want to block
           # while consuming it here. Rescue ThreadError and return.
-          logger.debug { "di: unexpected #{event_name} queue underflow - consumed elsewhere?" } # steep:ignore NoMethod
-          telemetry&.report(exc, description: "Unexpected #{event_name} queue underflow") # steep:ignore NoMethod
+          logger.debug { "di: unexpected #{event_name} queue underflow - consumed elsewhere?" }
+          telemetry&.report(exc, description: "Unexpected #{event_name} queue underflow")
         ensure
-          @lock.synchronize do # steep:ignore FallbackAny
-            @io_in_progress = false # steep:ignore UnknownInstanceVariable
+          @lock.synchronize do
+            @io_in_progress = false
           end
         end
       end
