@@ -9,6 +9,8 @@ require "datadog/di/proc_responder"
 require "datadog/di/redactor"
 require "datadog/di/serializer"
 require "datadog/core/telemetry/component"
+require "datadog/error_tracking/collector"
+require "datadog/tracing/span_event"
 require "datadog/tracing/tracer"
 require "datadog/tracing/writer"
 require_relative "hook_method"
@@ -187,6 +189,40 @@ RSpec.describe "Datadog::DI::Instrumenter span probes" do
         end.to raise_error(HookTestClass::TestException, "Test exception")
 
         expect(dynamic_spans.map { |span| span.get_tag("error.type") }).to include "HookTestClass::TestException"
+      end
+    end
+
+    context "with error tracking recording handled exceptions on the span" do
+      let(:probe) { install(span_probe("span-1", method_name: "yielding"), span_responder) }
+
+      # Stands in for the handled-exception TracePoint of error tracking.
+      def record_handled_exception(exception)
+        span_op = Datadog::DI.active_span
+        collector = span_op.get_collector_or_initialize { Datadog::ErrorTracking::Collector.new }
+        span_event = Datadog::Tracing::SpanEvent.new("exception", attributes: {"exception.message" => exception.message})
+        collector.add_span_event(span_op, span_event, exception)
+      end
+
+      context "when the method handles an exception" do
+        it "keeps the span event of the handled exception on the span" do
+          HookTestClass.new.yielding(1) { record_handled_exception(RuntimeError.new("handled")) }
+
+          expect(dynamic_spans.first.events.map { |event| event.attributes["exception.message"] }).to eq ["handled"]
+        end
+      end
+
+      context "when an exception that the method handled escapes the method" do
+        it "removes the span event of the escaping exception from the span" do
+          escaping_error = RuntimeError.new("escaping")
+          expect do
+            HookTestClass.new.yielding(1) do
+              record_handled_exception(escaping_error)
+              raise escaping_error
+            end
+          end.to raise_error(escaping_error)
+
+          expect(dynamic_spans.first.events).to be_empty
+        end
       end
     end
 

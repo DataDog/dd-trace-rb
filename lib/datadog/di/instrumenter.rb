@@ -1190,6 +1190,9 @@ module Datadog
       # and runs the CPU circuit breaker. An exception of this processing is
       # reported, so the caller receives the method's own outcome. The span
       # finishes even when recording the method's exception on it raises.
+      # The span's stop event receives the method's exception, as in
+      # SpanOperation#measure, so error tracking reports an exception that
+      # escapes the method as unhandled.
       #
       # @param probe [Datadog::DI::Probe] the span probe
       # @param responder [#probe_span_finished_callback, #probe_disabled_callback] callback target for the EMITTING
@@ -1202,7 +1205,10 @@ module Datadog
         di_start_time = Process.clock_gettime(Process::CLOCK_THREAD_CPUTIME_ID)
         if span
           begin
-            span.set_error(exc) if exc
+            if exc
+              span.stop(exception: exc)
+              span.set_error(exc)
+            end
           ensure
             span.finish
           end
