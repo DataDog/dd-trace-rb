@@ -10,7 +10,12 @@ module Datadog
         module Service
           # S3 tag handlers.
           class S3 < Base
-            ENDPOINT_LABEL = /\As3(?:-fips|-accelerate|-external-1|-accesspoint(?:-fips)?|-[a-z]{2}(?:-[a-z]+)+-\d+)?\z/
+            ENDPOINT_LABEL = /
+              \As3(?:
+                -fips|-accelerate|-external-1|-accesspoint(?:-fips)?|
+                (?:-fips)?-[a-z]{2}(?:-[a-z]+)+-\d+
+              )?\z
+            /x
             # An Object Lambda Access Point alias goes to the regular S3
             # endpoint, and a Lambda function chooses the response status.
             # @see https://docs.aws.amazon.com/AmazonS3/latest/userguide/olap-use.html

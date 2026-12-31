@@ -31,6 +31,7 @@ RSpec.describe Datadog::Tracing::Contrib::Aws::Service::Base do
         "a path-style commercial endpoint" => "s3.us-east-1.amazonaws.com",
         "the global endpoint" => "s3.amazonaws.com",
         "a legacy dash-region endpoint" => "s3-us-west-2.amazonaws.com",
+        "a legacy dash-region FIPS endpoint" => "s3-fips-us-gov-west-1.amazonaws.com",
         "a dual-stack endpoint" => "s3.dualstack.us-east-1.amazonaws.com",
         "a FIPS endpoint" => "s3-fips.us-east-1.amazonaws.com",
         "a FIPS dual-stack endpoint" => "my-bucket.s3-fips.dualstack.us-west-2.amazonaws.com",
