@@ -1,0 +1,6 @@
+{
+  "type": "Fixed",
+  "product": "Dynamic Instrumentation",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6916",
+  "message": "Fix method probes created before their class loads showing RECEIVED in the Live Debugger until their first emission; they report INSTALLED once the class is defined."
+}
