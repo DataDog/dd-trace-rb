@@ -28,6 +28,7 @@ module Datadog
           def self.patch_producer
             require_relative "instrumentation/producer"
             ::Kafka::Producer.prepend(Instrumentation::Producer)
+            ::Kafka::PendingMessageQueue.prepend(Instrumentation::PendingMessageQueue)
           end
 
           def self.patch_consumer
