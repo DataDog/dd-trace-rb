@@ -15,7 +15,9 @@ RSpec.describe Datadog::Profiling::StackRecorder do
   let(:heap_sample_every) { 1 }
   let(:heap_clean_after_gc_enabled) { true }
 
-  subject(:stack_recorder) do
+  subject(:stack_recorder) { new_stack_recorder }
+
+  def new_stack_recorder
     described_class.new(
       alloc_samples_enabled: alloc_samples_enabled,
       heap_samples_enabled: heap_samples_enabled,
@@ -386,23 +388,25 @@ RSpec.describe Datadog::Profiling::StackRecorder do
       let(:samples) { samples_from_pprof(encoded_pprof) }
 
       # Returns the record id the heap recorder is using to track `obj`, or nil if the allocation wasn't sampled
-      def sample_allocation(obj)
+      def sample_allocation(obj, recorder: stack_recorder)
         Datadog::Profiling::Collectors::Stack::Testing._native_sample(
-          Thread.current, stack_recorder, metric_values, labels, numeric_labels,
+          Thread.current, recorder, metric_values, labels, numeric_labels,
           heap_sample: {new_object: obj, alloc_class: obj.class.name},
         )
         # Heap recordings are deferred and need to be committed after the sample is recorded
-        described_class::Testing._native_commit_heap_recordings(stack_recorder)
-        described_class::Testing._native_record_id_for(stack_recorder, obj)
+        described_class::Testing._native_commit_heap_recordings(recorder)
+        described_class::Testing._native_record_id_for(recorder, obj)
       end
 
-      def introduce_distinct_stacktraces(i, obj)
+      def introduce_distinct_stacktraces(i, obj, recorder)
         if i.even?
-          sample_allocation(obj) # standard:disable Style/IdenticalConditionalBranches
+          sample_allocation(obj, recorder: recorder) # standard:disable Style/IdenticalConditionalBranches
         else # rubocop:disable Lint/DuplicateBranch
-          sample_allocation(obj) # standard:disable Style/IdenticalConditionalBranches
+          sample_allocation(obj, recorder: recorder) # standard:disable Style/IdenticalConditionalBranches
         end
       end
+
+      subject(:stack_recorder) { @stack_recorder_with_collected_temporaries }
 
       before do
         # NOTE: This needs to be checked before the allocations below, since those already go through the heap
@@ -411,22 +415,25 @@ RSpec.describe Datadog::Profiling::StackRecorder do
           skip "Heap profiling is only supported on Ruby >= 3.1"
         end
 
-        @num_allocations = 0
+        # Each attempt needs a new recorder, since a recorder that sampled a surviving temporary keeps reporting it. This
+        # runs in `before` because the allocations happen on another thread that reads `let`s, and RSpec blocks other
+        # threads from reading `let`s while it computes the subject.
+        @stack_recorder_with_collected_temporaries = retry_until_garbage_collected do |temporaries|
+          recorder = new_stack_recorder
+          @num_allocations = 0
 
-        # Use the `Thread.new { allocations; nil }.join; GC.start` trick to reliably GC the allocations
-        Thread.new do
           allocations = [a_string, an_array, "a fearsome interpolated string: #{sample_rate}", (-10..-1).to_a, a_hash,
             {"z" => -1, "y" => "-2", "x" => false}, Object.new]
           allocations.each_with_index do |obj, i|
-            introduce_distinct_stacktraces(i, obj)
+            introduce_distinct_stacktraces(i, obj, recorder)
             @num_allocations += 1
+            temporaries[obj] = obj unless [a_string, an_array, a_hash].any? { |kept| kept.equal?(obj) }
             GC.start # Force each allocation to be done in its own GC epoch for interesting GC age labels
           end
           allocations.clear
-          nil # to avoid Thread#value to hold onto allocations
-        end.join
 
-        GC.start # This clears the literals above, leaving only the non-literals which are still pointed to by the lets
+          recorder
+        end
       end
 
       after do |example|
