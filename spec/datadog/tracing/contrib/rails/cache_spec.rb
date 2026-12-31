@@ -179,6 +179,23 @@ RSpec.describe "Rails cache", execute_in_fork: Rails.version.to_i >= 8 do
         expect(get.get_tag("rails.cache.keys")).to be_nil
       end
     end
+
+    context "with a key object whose #== raises when given a String, and a String key with the same cache entry" do
+      let(:key_object_class) do
+        Struct.new(:cache_key) do
+          def ==(other)
+            cache_key == other.cache_key
+          end
+        end
+      end
+      let(:key_object) { key_object_class.new("shared-key") }
+
+      before { cache.write("shared-key", 50) }
+
+      it "reads both keys" do
+        expect(cache.read_multi(key_object, "shared-key")).to eq(key_object => 50, "shared-key" => 50)
+      end
+    end
   end
 
   describe "#write" do
@@ -364,14 +381,20 @@ RSpec.describe "Rails cache", execute_in_fork: Rails.version.to_i >= 8 do
         end
       end
 
-      context "with distinct versioned keys that share a cache entry" do
-        let(:versioned_key_class) { Struct.new(:cache_key, :cache_key_with_version, :cache_version) }
+      context "with distinct versioned keys that share a cache entry and compare equal, separated by an unrelated key" do
+        let(:versioned_key_class) do
+          Struct.new(:cache_key, :cache_key_with_version, :cache_version) do
+            def ==(other)
+              cache_key == other.cache_key
+            end
+          end
+        end
         let(:first_version) { versioned_key_class.new("versioned-key", "versioned-key-1", "1") }
         let(:second_version) { versioned_key_class.new("versioned-key", "versioned-key-2", "2") }
 
-        it "sets every versioned key on the write span" do
-          cache.write_multi(first_version => 1, second_version => 2)
-          expect(JSON.parse(span.get_tag("rails.cache.keys"))).to eq(["versioned-key-1", "versioned-key-2"])
+        it "sets every versioned key on the write span in the order the keys were given" do
+          cache.write_multi(first_version => 1, "unrelated-key" => 2, second_version => 3)
+          expect(JSON.parse(span.get_tag("rails.cache.keys"))).to eq(["versioned-key-1", "unrelated-key", "versioned-key-2"])
         end
       end
 

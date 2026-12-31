@@ -20,48 +20,35 @@ RSpec.describe Datadog::Tracing::Contrib::ActiveSupport::Cache::Instrumentation 
 
       let(:key) { "custom-key" }
 
-      it "stores the original key in the options hash, grouped by its normalized key" do
-        expect { normalize_key }.to change { options[:dd_original_keys] }
-          .from(nil).to("normalized:custom-key" => ["custom-key"])
+      it "stores the original key in the options hash" do
+        expect { normalize_key }.to change { options[:dd_original_keys] }.from(nil).to(["custom-key"])
       end
 
       it "returns the normalized key" do
         is_expected.to eq("normalized:custom-key")
       end
 
-      context "when the same key is normalized twice with the same options" do
-        it "does not duplicate the key" do
-          store.normalize_key(key, options)
-
-          expect { normalize_key }.to_not(change { options[:dd_original_keys] })
-        end
-      end
-
-      context "with multiple distinct keys" do
-        it "stores all keys in insertion order" do
+      context "when other keys and the same key were normalized earlier with the same options" do
+        before do
           store.normalize_key("custom-key-1", options)
-          store.normalize_key("custom-key-2", options)
+          store.normalize_key(key, options)
+        end
 
-          expect(options[:dd_original_keys].values).to eq([["custom-key-1"], ["custom-key-2"]])
+        it "appends the key again after the stored keys" do
+          expect { normalize_key }.to change { options[:dd_original_keys] }
+            .from(["custom-key-1", "custom-key"]).to(["custom-key-1", "custom-key", "custom-key"])
         end
       end
 
-      context "with distinct keys that normalize to the same key" do
-        it "stores every distinct key under the shared normalized key" do
-          store.normalize_key(:custom, options)
-          store.normalize_key("custom", options)
+      context "with a key that implements neither #hash nor #==, normalized earlier with the same options" do
+        let(:key) { Class.new { undef_method :hash, :== }.new }
 
-          expect(options[:dd_original_keys]).to eq("normalized:custom" => [:custom, "custom"])
-        end
-      end
+        before { store.normalize_key(key, options) }
 
-      context "with a key that does not implement #hash" do
-        let(:key) { Class.new { undef_method :hash }.new }
-
-        it "stores the original key" do
+        it "appends the key again" do
           normalize_key
 
-          expect(options[:dd_original_keys].values).to eq([[key]])
+          expect(options[:dd_original_keys]).to eq([key, key])
         end
       end
     end

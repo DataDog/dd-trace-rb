@@ -188,19 +188,17 @@ module Datadog
             # Also, the user is never exposed to the normalized key, and only sets/gets using the
             # original key.
             module PreserveOriginalKey
-              # Stores the original keys in the options hash, grouped by normalized key,
-              # keeping all keys for multi-key operations.
+              # Stores the original keys in the options hash, as an array of keys.
+              # It's important to keep all the keys for multi-key operations.
+              # For single-key operations, the key is the first element of
+              # the array.
               #
-              # Composite operations normalize the same key more than once with the
-              # same options hash (e.g. `#fetch` delegates to `#write` on a cache miss).
-              # Grouping by the normalized String deduplicates repeats without calling
-              # `#hash` on caller-supplied keys, which Rails does not require them to have.
-              # Distinct original keys that share a normalized key are all kept.
+              # Composite operations normalize the same key more than once with
+              # the same options hash (e.g. `#fetch` delegates to `#write` on a
+              # cache miss), and each normalization appends the key again.
               def normalize_key(key, options)
-                normalized_key = super
-                original_keys = (options[:dd_original_keys] ||= {})[normalized_key] ||= []
-                original_keys << key unless original_keys.include?(key)
-                normalized_key
+                (options[:dd_original_keys] ||= []) << key
+                super
               end
 
               # Ensure we don't pollute the default Store instance `options` in {PreserveOriginalKey#normalize_key}.
