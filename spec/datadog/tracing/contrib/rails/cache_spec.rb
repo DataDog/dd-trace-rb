@@ -582,50 +582,64 @@ RSpec.describe "Rails cache", execute_in_fork: Rails.version.to_i >= 8 do
 
       it_behaves_like "an instrumented cache method"
 
-      context "with all keys missing" do
-        let(:multi_keys) { %w[fetch-multi-miss-1 fetch-multi-miss-2 fetch-multi-miss-3].map { |k| "#{SecureRandom.uuid}-#{k}" } }
-
+      context "when the store defines #write_multi" do
         before do
           unless ::ActiveSupport::Cache::Store.public_method_defined?(:write_multi)
             skip "Test is not applicable to this Rails version"
           end
         end
 
-        it "sets the cache keys on both read and write spans" do
-          expect(fetch_multi).to eq(multi_keys.zip([51, 52, 53]).to_h)
+        context "with all keys missing" do
+          let(:multi_keys) { %w[fetch-multi-miss-1 fetch-multi-miss-2 fetch-multi-miss-3].map { |k| "#{SecureRandom.uuid}-#{k}" } }
 
-          expect(spans).to have(2).items
-          mget, mset = spans
-          expect(mget.resource).to eq("MGET")
-          expect(JSON.parse(mget.get_tag("rails.cache.keys"))).to eq(multi_keys)
-          expect(mset.resource).to eq("MSET")
-          expect(JSON.parse(mset.get_tag("rails.cache.keys"))).to eq(multi_keys)
+          it "sets the cache keys on both read and write spans" do
+            expect(fetch_multi).to eq(multi_keys.zip([51, 52, 53]).to_h)
+
+            expect(spans).to have(2).items
+            mget, mset = spans
+            expect(mget.resource).to eq("MGET")
+            expect(JSON.parse(mget.get_tag("rails.cache.keys"))).to eq(multi_keys)
+            expect(mset.resource).to eq("MSET")
+            expect(JSON.parse(mset.get_tag("rails.cache.keys"))).to eq(multi_keys)
+          end
         end
-      end
 
-      context "with a subset of keys missing" do
-        let(:multi_keys) { %w[fetch-multi-part-1 fetch-multi-part-2 fetch-multi-part-3].map { |k| "#{SecureRandom.uuid}-#{k}" } }
+        context "with a subset of keys missing" do
+          let(:multi_keys) { %w[fetch-multi-part-1 fetch-multi-part-2 fetch-multi-part-3].map { |k| "#{SecureRandom.uuid}-#{k}" } }
 
-        before do
-          unless ::ActiveSupport::Cache::Store.public_method_defined?(:write_multi)
-            skip "Test is not applicable to this Rails version"
+          before { cache.write(multi_keys[0], 51) }
+
+          it "sets every requested key on the read span and only the missing keys on the write span" do
+            expect(fetch_multi).to eq(multi_keys.zip([51, 52, 53]).to_h)
+
+            expect(spans).to have(3).items
+            mget, mset, _set = spans
+            expect(mget.resource).to eq("MGET")
+            expect(JSON.parse(mget.get_tag("rails.cache.keys"))).to eq(multi_keys)
+            expect(mset.resource).to eq("MSET")
+            expect(JSON.parse(mset.get_tag("rails.cache.keys"))).to eq(multi_keys.drop(1))
+          end
+        end
+
+        context "with all keys missing and a namespace whose value changes while the missing values are computed" do
+          subject(:fetch_multi) do
+            namespace = "read-namespace"
+            cache.fetch_multi(*multi_keys, namespace: -> { namespace }) do |key|
+              namespace = "write-namespace"
+              key
+            end
           end
 
-          cache.write(multi_keys[0], 51)
-        end
+          let(:multi_keys) { %w[fetch-multi-namespace-1 fetch-multi-namespace-2].map { |k| "#{SecureRandom.uuid}-#{k}" } }
 
-        it "does not duplicate keys on the write span" do
-          expect(fetch_multi).to eq(multi_keys.zip([51, 52, 53]).to_h)
+          it "sets each missing key once on the write span" do
+            fetch_multi
 
-          expect(spans).to have(3).items
-          mget, mset, _set = spans
-          expect(mget.resource).to eq("MGET")
-          expect(JSON.parse(mget.get_tag("rails.cache.keys"))).to eq(multi_keys)
-          expect(mset.resource).to eq("MSET")
-
-          mset_keys = JSON.parse(mset.get_tag("rails.cache.keys"))
-          expect(mset_keys).to eq(mset_keys.uniq)
-          expect(mset_keys).to include(multi_keys[1], multi_keys[2])
+            expect(spans).to have(2).items
+            _mget, mset = spans
+            expect(mset.resource).to eq("MSET")
+            expect(JSON.parse(mset.get_tag("rails.cache.keys"))).to eq(multi_keys)
+          end
         end
       end
 

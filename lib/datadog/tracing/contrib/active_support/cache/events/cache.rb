@@ -96,13 +96,13 @@ module Datadog
                 original_keys = payload[:dd_original_keys]
 
                 if multi_key
-                  resolved_key = if original_keys
-                    expand_distinct_keys(original_keys, payload[:dd_normalized_keys])
+                  keys = if original_keys
+                    original_keys
                   else
                     key = payload[:key]
-                    keys = key.is_a?(Hash) ? key.keys : key # `write`s use Hashes, while `read`s use Arrays
-                    keys.map { |k| ::ActiveSupport::Cache.expand_cache_key(k) }
+                    key.is_a?(Hash) ? key.keys : key # `write`s use Hashes, while `read`s use Arrays
                   end
+                  resolved_key = keys.map { |k| ::ActiveSupport::Cache.expand_cache_key(k) }
                   cache_key = Core::Utils.truncate(resolved_key, Ext::QUANTIZE_CACHE_MAX_KEY_SIZE)
                   span.set_tag(Ext::TAG_CACHE_KEY_MULTI, cache_key)
                 else
@@ -111,19 +111,6 @@ module Datadog
                   cache_key = Core::Utils.truncate(resolved_key, Ext::QUANTIZE_CACHE_MAX_KEY_SIZE)
                   span.set_tag(Ext::TAG_CACHE_KEY, cache_key)
                 end
-              end
-
-              # Removes the repeats that composite operations add to
-              # `dd_original_keys` by comparing Strings: user key objects may
-              # lack `#hash`, and their `#==` can raise or load database
-              # records. Pairing each expanded key with its normalized key
-              # keeps distinct cache entries that expand to the same String,
-              # such as `{a: "b"}` and `["a", "b"]`.
-              def self.expand_distinct_keys(original_keys, normalized_keys)
-                expanded_keys = original_keys.map { |key| ::ActiveSupport::Cache.expand_cache_key(key) }
-                entries = normalized_keys.zip(expanded_keys)
-                entries.uniq!
-                entries.map!(&:last)
               end
 
               # The name of the `store` is never saved by Rails.

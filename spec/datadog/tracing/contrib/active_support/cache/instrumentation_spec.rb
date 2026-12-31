@@ -24,10 +24,6 @@ RSpec.describe Datadog::Tracing::Contrib::ActiveSupport::Cache::Instrumentation 
         expect { normalize_key }.to change { options[:dd_original_keys] }.from(nil).to(["custom-key"])
       end
 
-      it "stores the normalized key in the options hash" do
-        expect { normalize_key }.to change { options[:dd_normalized_keys] }.from(nil).to(["normalized:custom-key"])
-      end
-
       it "returns the normalized key" do
         is_expected.to eq("normalized:custom-key")
       end
@@ -41,12 +37,6 @@ RSpec.describe Datadog::Tracing::Contrib::ActiveSupport::Cache::Instrumentation 
         it "appends the key again after the stored keys" do
           expect { normalize_key }.to change { options[:dd_original_keys] }
             .from(["custom-key-1", "custom-key"]).to(["custom-key-1", "custom-key", "custom-key"])
-        end
-
-        it "appends the normalized key again after the stored normalized keys" do
-          expect { normalize_key }.to change { options[:dd_normalized_keys] }
-            .from(["normalized:custom-key-1", "normalized:custom-key"])
-            .to(["normalized:custom-key-1", "normalized:custom-key", "normalized:custom-key"])
         end
       end
 

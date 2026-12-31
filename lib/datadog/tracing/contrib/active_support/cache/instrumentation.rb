@@ -190,32 +190,27 @@ module Datadog
             module PreserveOriginalKey
               # Stores the original keys in the options hash, as an array of keys.
               # It's important to keep all the keys for multi-key operations.
-              # For single-key operations, the key is the first element of
-              # the array.
-              #
-              # Composite operations normalize the same key more than once with
-              # the same options hash (e.g. `#fetch` delegates to `#write` on a
-              # cache miss), and each normalization appends the key again.
-              #
-              # `dd_normalized_keys` holds the normalized key at the same index.
+              # For single-key operations, the key is stored as an array of a single element.
               def normalize_key(key, options)
-                normalized_key = super
-                (options[:dd_original_keys] ||= []) << key
-                (options[:dd_normalized_keys] ||= []) << normalized_key
-                normalized_key
+                orig_keys = options[:dd_original_keys] || []
+                orig_keys << key
+                options[:dd_original_keys] = orig_keys
+
+                super
               end
 
               # Ensure we don't pollute the default Store instance `options` in {PreserveOriginalKey#normalize_key}.
               # In most cases, `merged_options` returns a new hash,
               # but we check for cases where it reuses the instance hash.
+              #
+              # Composite operations pass their options to a nested operation
+              # (e.g. `#fetch` to `#write` on a cache miss), so the returned hash
+              # can carry the original keys of the enclosing operation.
               def merged_options(call_options)
                 ret = super
-
-                if ret.equal?(options)
-                  ret.dup
-                else
-                  ret
-                end
+                ret = ret.dup if ret.equal?(options)
+                ret.delete(:dd_original_keys)
+                ret
               end
             end
           end
