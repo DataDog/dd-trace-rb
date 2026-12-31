@@ -22,7 +22,7 @@ module Datadog
 
             def add_tags: (untyped span, untyped params) -> nil
 
-            def add_owner_tags: (SpanOperation span, Hash[Symbol, untyped] params, ParsedContext context) -> void
+            def add_owner_tags: (SpanOperation span, Hash[Symbol, any] params, ParsedContext context) -> void
 
             private
 

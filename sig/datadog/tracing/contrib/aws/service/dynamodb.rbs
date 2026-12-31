@@ -14,7 +14,7 @@ module Datadog
 
             def add_tags: (Datadog::Tracing::SpanOperation span, Hash[Symbol, any] params) -> void
 
-            def add_owner_tags: (SpanOperation span, Hash[Symbol, untyped] params, ParsedContext context) -> void
+            def add_owner_tags: (SpanOperation span, Hash[Symbol, any] params, ParsedContext context) -> void
           end
         end
       end
