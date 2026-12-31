@@ -5,6 +5,8 @@ module Datadog
         class Integration
           include Contrib::Integration
 
+          include Contrib::Configurable::InstanceMethods
+
           @resolver: Contrib::Configuration::Resolvers::PatternResolver
 
           @topic_configuration_source: Contrib::Configurable::InstanceMethods?

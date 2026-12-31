@@ -55,8 +55,8 @@ module Datadog
           end
 
           # Returns the WaterDrop topic configuration that matches `topic`.
-          # When none matches, returns the matching topic configuration of
-          # the integration set by {#inherit_topic_configurations}.
+          # When none matches and WaterDrop tracing is enabled, returns the matching
+          # topic configuration of the integration set by {#inherit_topic_configurations}.
           #
           # Topic configurations are inherited at lookup time, so that changes to them
           # after the inheritance starts apply to WaterDrop.
@@ -65,7 +65,10 @@ module Datadog
           # @return [Datadog::Tracing::Contrib::Configuration::Settings, nil] the matching configuration,
           #   or `nil` when no topic configuration matches
           def matching_configuration(topic)
-            super || topic_configuration_source&.matching_configuration(topic)
+            configuration = super
+            return configuration if configuration || !default_configuration.enabled
+
+            topic_configuration_source&.matching_configuration(topic)
           end
 
           # Resets all configuration options and stops the inheritance of topic configurations.

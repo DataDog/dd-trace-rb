@@ -48,6 +48,14 @@ RSpec.describe Datadog::Tracing::Contrib::WaterDrop::Integration do
         end
       end
 
+      context "when WaterDrop tracing is disabled" do
+        before { integration.configure(:default, enabled: false) }
+
+        it "resolves a topic that only the other integration matches to the default configuration" do
+          expect(integration.resolve("payments")).to be(integration.default_configuration)
+        end
+      end
+
       context "when the WaterDrop configuration is reset" do
         it "resolves a topic that only the other integration matches to the default configuration" do
           integration.reset_configuration!
