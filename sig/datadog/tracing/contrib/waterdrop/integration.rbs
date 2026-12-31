@@ -7,7 +7,7 @@ module Datadog
 
           include Contrib::Configurable::InstanceMethods
 
-          @resolver: Contrib::Configuration::Resolvers::PatternResolver
+          include Contrib::Registerable::InstanceMethods
 
           @topic_configuration_source: Contrib::Configurable::InstanceMethods?
 
