@@ -298,7 +298,12 @@ RSpec.describe "Datadog::DI::Instrumenter span probes" do
         rescue SpanProbeStartInterrupt => interrupt
           [interrupt, Datadog::DI.active_span]
         end
-        subscriber_reached.pop
+        begin
+          Timeout.timeout(5) { subscriber_reached.pop }
+        rescue Timeout::Error
+          worker.kill.join
+          raise
+        end
         worker.raise(SpanProbeStartInterrupt, "interrupt")
         joined = worker.join(5)
         worker.kill.join unless joined
