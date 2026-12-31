@@ -81,6 +81,15 @@ module Datadog
               Thread.current[CHECKPOINT_NEXT_WRITE_KEY] = false
               super(PendingMessageQueue.checkpointed_message(message))
             end
+
+            # Replaces the queued messages without setting checkpoints and
+            # keeps the checkpoint request of the current produce call for its
+            # own message. Kafka::Producer requeues the messages whose
+            # partition assignment failed through this method, and a producer
+            # interceptor can trigger that delivery during a produce call.
+            def replace(messages)
+              PendingMessageQueue.checkpointing_next_write(false) { super }
+            end
           end
         end
       end

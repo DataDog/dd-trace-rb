@@ -21,5 +21,7 @@ module Kafka
 
   class PendingMessageQueue
     def write: (PendingMessage message) -> Integer
+
+    def replace: (Array[PendingMessage] messages) -> Array[PendingMessage]
   end
 end

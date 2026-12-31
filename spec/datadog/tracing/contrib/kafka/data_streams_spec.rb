@@ -29,7 +29,8 @@ RSpec.describe "Kafka Data Streams instrumentation" do
   end
 
   # Builds a ruby-kafka producer, which buffers produced messages without
-  # connecting to a broker, and exposes the messages it buffers.
+  # connecting to a broker, and exposes the messages it buffers. Deliveries
+  # make a single attempt, since no broker accepts them.
   shared_context "with a ruby-kafka producer" do
     let(:kafka_logger) { Logger.new(File::NULL) }
     let(:producer_interceptors) { [] }
@@ -37,9 +38,12 @@ RSpec.describe "Kafka Data Streams instrumentation" do
     let(:pending_message_queues) { [] }
     let(:producer) do
       Kafka.new(["localhost:9092"], client_id: "data-streams-spec", logger: kafka_logger)
-        .producer(max_buffer_size: max_buffer_size, interceptors: producer_interceptors)
+        .producer(max_buffer_size: max_buffer_size, max_retries: 0, interceptors: producer_interceptors)
     end
-    let(:buffered_messages) { pending_message_queues.flat_map { |queue| queue.each.to_a } }
+
+    def buffered_messages
+      pending_message_queues.flat_map { |queue| queue.each.to_a }
+    end
 
     before do
       allow(Kafka::PendingMessageQueue).to receive(:new).and_wrap_original do |original|
@@ -323,6 +327,45 @@ RSpec.describe "Kafka Data Streams instrumentation" do
         expect(buffered_message.headers).to eq("custom" => "value")
         expect(Datadog::DataStreams).not_to have_received(:set_produce_checkpoint)
         expect(Datadog.logger).to have_received(:debug).with("Error setting DSM checkpoint: TypeError: can't clone")
+      end
+    end
+
+    context "with a producer interceptor that delivers the buffered messages when partition assignment fails" do
+      let(:delivery_failures) { [] }
+      let(:producer_interceptors) do
+        [
+          lambda do |message|
+            if message.value == "second"
+              begin
+                producer.deliver_messages
+              rescue Kafka::DeliveryFailed => e
+                delivery_failures << e
+              end
+            end
+            message
+          end,
+        ]
+      end
+
+      before do
+        allow(Kafka::Cluster).to receive(:new).and_wrap_original do |original, **options|
+          original.call(**options).tap do |cluster|
+            allow(cluster).to receive(:add_target_topics)
+            allow(cluster).to receive(:refresh_metadata_if_necessary!)
+            allow(cluster).to receive(:partitions_for).and_raise(Kafka::LeaderNotAvailable)
+          end
+        end
+      end
+
+      it "keeps the requeued message and sets a checkpoint for the produced message" do
+        producer.produce("first", topic: "test_topic")
+        first_buffered_message = buffered_messages.last
+        producer.produce("second", topic: "test_topic")
+
+        expect(delivery_failures).to contain_exactly(a_kind_of(Kafka::DeliveryFailed))
+        expect(buffered_messages.first).to be(first_buffered_message)
+        expect(buffered_messages.last.value).to eq("second")
+        expect(buffered_messages.last.headers["dd-pathway-ctx-base64"]).to be_a(String)
       end
     end
 
