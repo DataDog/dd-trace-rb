@@ -112,6 +112,24 @@ module ProfileHelpers
     skip "Skipped test to avoid flakiness in ASAN builds" if asan_build?
   end
 
+  # Ruby's GC scans the machine stacks of live threads conservatively, so a stale value there can keep an object alive
+  # (https://bugs.ruby-lang.org/issues/19460). Running the block on a thread that we join keeps that thread's stack out
+  # of the scan, but the stacks of the other threads are still scanned, so we retry with new objects when one survives.
+  #
+  # The block receives an `ObjectSpace::WeakMap` for the objects that it expects to be garbage. Its result must not
+  # reference them.
+  def retry_until_garbage_collected(&block)
+    max_attempts = 10
+    max_attempts.times do
+      garbage = ObjectSpace::WeakMap.new
+      result = Thread.new { block.call(garbage) }.value
+      GC.start
+      return result if garbage.keys.empty?
+    end
+
+    raise "Ruby's conservative GC kept an object alive in all #{max_attempts} attempts"
+  end
+
   def loop_until(timeout_seconds: 5, check_condition_every_seconds: 0)
     started_at = Datadog::Core::Utils::Time.get_time
 

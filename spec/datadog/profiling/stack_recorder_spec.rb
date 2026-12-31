@@ -749,34 +749,16 @@ RSpec.describe Datadog::Profiling::StackRecorder do
 
         describe "#recorder_heap_update" do
           def sample_and_clear
-            # Use the `Thread.new { allocations; nil }.join; GC.start` trick to reliably GC the allocations.
-            # However we have seen that CRuby's conservative GC sometimes still keeps the object alive in CI.
-            # Retry up to 10 times in that case.
-            max_attempts = 10
-            max_attempts.times do
-              record_id = Thread.new do
-                object = Object.new
-                id = sample_allocation(object)
-                @sampled_objects[id] = object
-                id
-              end.value
-
-              GC.start
-              if @sampled_objects[record_id].nil?
-                return record_id
-              else
-                # Try again
-              end
+            retry_until_garbage_collected do |garbage|
+              object = Object.new
+              record_id = sample_allocation(object)
+              garbage[record_id] = object
+              record_id
             end
-
-            raise "Ruby's conservative GC kept the sampled object alive: #{@sampled_objects.inspect}"
           end
 
           before do
             GC.disable
-
-            # Weak references to the objects tracked below, so we can check whether Ruby really collected them
-            @sampled_objects = ObjectSpace::WeakMap.new
 
             @record_ids = Array.new(4) { sample_and_clear }
 
@@ -815,8 +797,8 @@ RSpec.describe Datadog::Profiling::StackRecorder do
 
                 described_class::Testing._native_start_fake_slow_heap_serialization(stack_recorder)
 
-                # `ensure` because `sample_and_clear` can `skip` out of the example, and we don't want to leave the
-                # fake serialization dangling when it does
+                # `ensure` because `sample_and_clear` can raise, and we don't want to leave the fake serialization
+                # dangling when it does
                 begin
                   test_record_id = sample_and_clear
 
