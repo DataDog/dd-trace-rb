@@ -112,9 +112,8 @@ module Datadog
           end
         end
 
-        # All cgroup entries have the same container identity.
-        # The first valid one is sufficient.
-        # v2 entries are preferred over v1.
+        # Prefer a container ID over an inode.
+        # When choosing between container IDs, prefer v2 entries over v1.
         def self.entry
           return @entry if defined?(@entry)
 
@@ -127,6 +126,9 @@ module Datadog
           # All v2 entries have the `hierarchy` set to zero.
           # v1 entries have a non-zero `hierarchy`.
           entries = Cgroup.entries.partition { |d| d.hierarchy == "0" }.flatten(1)
+          # The marker distinguishes a v2 mount from the tmpfs root used in hybrid layouts.
+          unified_v2 = File.exist?("/sys/fs/cgroup/cgroup.controllers")
+          inode_entry = nil #: Entry?
           entries.each do |entry_obj|
             path = entry_obj.path
             next unless path
@@ -136,12 +138,7 @@ module Datadog
             path.delete_prefix!("/")
             parts = path.split("/")
 
-            # With not path information, we can still use the inode
-            if parts.empty? && entry_obj.inode && !running_on_host?
-              return @entry = Entry.new(nil, nil, nil, entry_obj.inode)
-            end
-
-            platform = parts[0][PLATFORM_REGEX, :platform]
+            platform = parts.empty? ? nil : parts[0][PLATFORM_REGEX, :platform]
 
             # Extract container_id and task_uid based on path structure
             container_id = task_uid = nil
@@ -158,16 +155,18 @@ module Datadog
               end
             end
 
+            inode_eligible = (entry_obj.hierarchy == "0") ? unified_v2 : true
+
             # container_id is a better container identifier than inode.
             # We MUST only populate one of them, to avoid container identification ambiguity.
             if container_id
               return @entry = Entry.new(platform, task_uid, container_id)
-            elsif entry_obj.inode && !running_on_host?
-              return @entry = Entry.new(platform, task_uid, nil, entry_obj.inode)
+            elsif inode_eligible && entry_obj.inode && !running_on_host?
+              inode_entry ||= Entry.new(platform, task_uid, nil, entry_obj.inode)
             end
           end
 
-          @entry = Entry.new # Empty entry if no valid cgroup entry is found
+          @entry = inode_entry || Entry.new
         rescue => e
           Datadog.logger.debug(
             "Error while reading container entry. Cause: #{e.class}: #{e.message} Location: #{Array(e.backtrace).first}",

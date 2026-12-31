@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "transport"
+require_relative "transport/agentless"
 require_relative "evaluation_engine"
 require_relative "../core/utils/time"
 require_relative "configuration/source"
@@ -51,14 +52,21 @@ module Datadog
         new(
           settings,
           agent_settings,
+          resolution: resolution,
           on_configuration_change: on_configuration_change,
           logger: logger,
           telemetry: telemetry,
         )
       end
 
-      def initialize(settings, agent_settings, logger:, telemetry:, on_configuration_change: nil)
-        transport = Transport::HTTP.build(agent_settings: agent_settings, logger: logger)
+      def initialize(settings, agent_settings, logger:, telemetry:, on_configuration_change: nil,
+        resolution: Configuration::Source.resolve(settings))
+        if resolution.source == Configuration::Source::AGENTLESS
+          @event_transport = Transport::Agentless.new(
+            agent_settings: agent_settings, site: settings.site, api_key: settings.api_key, logger: logger,
+          )
+        end
+        transport = @event_transport || Transport::HTTP.build(agent_settings: agent_settings, logger: logger)
         @worker = Exposures::Worker.new(settings: settings, transport: transport, telemetry: telemetry, logger: logger)
 
         @engine = EvaluationEngine.new(telemetry: telemetry, logger: logger)
@@ -84,7 +92,9 @@ module Datadog
         @engine.warn_raw_data_logging
       end
 
-      def reconfigure!(configuration)
+      # Without notify, providers get no event and the caller gets it back: a handover seed repeats configuration
+      # providers already have, and agentless delivery saves the payload before it notifies them.
+      def reconfigure!(configuration, notify: true)
         event = @reconfiguration_mutex.synchronize do
           return if configuration_shutdown?
 
@@ -105,7 +115,10 @@ module Datadog
           end
         end
 
+        return event unless notify
+
         @on_configuration_change&.call(event) if event
+        nil
       end
 
       # Retried until the OpenFeature SDK loads, since Remote Configuration can build this component first.
@@ -126,10 +139,15 @@ module Datadog
         @debug_logging_hook ||= create_debug_logging_hook
       end
 
-      def wait_for_configuration(&cancelled)
-        timeout_ms = @settings.feature_flags.initialization_timeout_ms
-        @logger.debug { "Feature Flags: waiting up to #{timeout_ms}ms for configuration" }
-        deadline = Core::Utils::Time.get_time + timeout_ms / 1000.0
+      def initialization_deadline
+        Core::Utils::Time.get_time + @settings.feature_flags.initialization_timeout_ms / 1000.0
+      end
+
+      def wait_for_configuration(deadline = initialization_deadline, &cancelled)
+        @logger.debug do
+          remaining_ms = [((deadline - Core::Utils::Time.get_time) * 1000).round, 0].max
+          "Feature Flags: waiting up to #{remaining_ms}ms for configuration"
+        end
 
         @configuration_mutex.synchronize do
           loop do
@@ -159,8 +177,11 @@ module Datadog
           @configuration_condition.broadcast
         end
 
+        @event_transport&.shutdown!(timeout: 5)
+        @flag_eval_evp_writer&.request_stop
         @worker.graceful_shutdown
         @flag_eval_evp_writer&.stop
+        @event_transport&.close
         # Symmetric teardown: drop any accumulated span-enrichment state and
         # subscriptions (Ruby CLAUDE.md mandates closing resources).
         @span_enrichment_hook&.shutdown
@@ -196,7 +217,7 @@ module Datadog
         return unless @settings.open_feature.evaluation_counts_enabled
         return unless Hooks::FlagEvalEVPHook.available?
 
-        evp_transport = Transport::HTTP.build_flagevaluations(
+        evp_transport = @event_transport || Transport::HTTP.build_flagevaluations(
           agent_settings: @agent_settings,
           logger: @logger,
         )

@@ -146,6 +146,15 @@ module Datadog
         @finished == true
       end
 
+      # Returns whether a span has started in this trace operation.
+      # The result remains true after that span finishes and after the
+      # finished spans are flushed.
+      #
+      # @return [Boolean]
+      def started?
+        !root_span.nil?
+      end
+
       # Will this trace be flushed by the tracer transport?
       # This includes cases where the span is kept solely due to priority sampling.
       #

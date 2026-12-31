@@ -173,6 +173,23 @@ RSpec.describe "Native transport wire-level conformance" do
     end
   end
 
+  describe "client-computed top-level header" do
+    it "tells the Agent to use the tracer's top-level markings" do
+      trace = make_trace([
+        {name: "service.entry", id: 1, parent_id: 99, service_entry: true},
+        {name: "partially.flushed.child", id: 2, parent_id: 98},
+      ])
+      expect(transport.send_traces([trace])).to all(be_ok)
+      request = mock_agent.read_request
+
+      expect(request.fetch(:headers).fetch("datadog-client-computed-top-level")).to eq("true")
+      spans = MessagePack.unpack(request.fetch(:body)).fetch(0)
+      expect(spans[0]["metrics"]).to include("_dd.top_level" => 1.0)
+      expect(spans[1]).to include("name" => "partially.flushed.child", "span_id" => 2, "parent_id" => 98)
+      expect(spans[1].fetch("metrics")).not_to have_key("_dd.top_level")
+    end
+  end
+
   def make_trace(spans_attrs)
     trace_id = rand(1 << 62)
     spans = spans_attrs.map do |attrs|
@@ -185,6 +202,7 @@ RSpec.describe "Native transport wire-level conformance" do
         parent_id: attrs[:parent_id] || 0,
         trace_id: attrs[:trace_id] || trace_id,
         status: attrs[:error] || 0,
+        service_entry: attrs[:service_entry] || false,
       ).tap do |span|
         (attrs[:meta] || {}).each { |k, v| span.set_tag(k, v) }
         (attrs[:metrics] || {}).each { |k, v| span.set_metric(k, v) }

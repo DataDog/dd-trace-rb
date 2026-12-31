@@ -25,6 +25,9 @@ module Datadog
 
       PROPAGATION_KEY = "dd-pathway-ctx-base64"
 
+      # Tag that links an APM span to the pathway of a checkpoint set while it was active
+      PATHWAY_HASH_TAG = "pathway.hash"
+
       # Default buffer size for lock-free event queue
       # Set to handle high-throughput scenarios (e.g., 10k events/sec for 10s interval)
       DEFAULT_BUFFER_SIZE = 100_000
@@ -165,6 +168,9 @@ module Datadog
       # @yield [key] Block to extract context from carrier
       # @return [String] Base64 encoded pathway context
       def set_consume_checkpoint(type:, source:, manual_checkpoint: true, tags: {}, &block)
+        # A message without a valid pathway header would otherwise chain onto this thread's last checkpoint.
+        self.pathway_context = nil
+
         if block
           pathway_ctx = yield(PROPAGATION_KEY)
           if pathway_ctx
@@ -310,7 +316,7 @@ module Datadog
         new_hash = compute_pathway_hash(parent_hash, tags)
 
         # Tag the APM span with the pathway hash to link DSM and APM
-        span&.set_tag("pathway.hash", new_hash.to_s)
+        span&.set_tag(PATHWAY_HASH_TAG, new_hash.to_s)
 
         edge_latency_sec = [now - current_context.current_edge_start, 0.0].max
         full_pathway_latency_sec = [now - current_context.pathway_start, 0.0].max

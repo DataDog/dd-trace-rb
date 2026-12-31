@@ -2,6 +2,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #include <ruby.h>
 
@@ -34,7 +35,7 @@ typedef struct {
   // Sampling interval/skip that drives the systematic sampling done by this sampler.
   // NOTE: This is an inverted view of the probability.
   // NOTE: A value of 0 works as +inf, effectively disabling sampling (to align with probability=0)
-  unsigned long sampling_interval;
+  uint32_t sampling_interval;
   // Max allowed value for an individual sampling time measurement.
   long max_sampling_time_ns;
 

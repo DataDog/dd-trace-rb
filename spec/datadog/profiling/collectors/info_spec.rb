@@ -41,7 +41,7 @@ RSpec.describe Datadog::Profiling::Collectors::Info do
       settings.profiling.advanced.max_frames = 600
       settings.profiling.advanced.experimental_heap_enabled = true
 
-      expect(info[:profiler][:settings][:advanced]).to match(
+      expect(info.dig(:profiler, :settings, :advanced)).to match(
         a_hash_including(
           max_frames: 600,
           experimental_heap_enabled: true,

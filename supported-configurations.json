@@ -301,6 +301,20 @@
         "default": null
       }
     ],
+    "DD_DOGSTATSD_SOCKET": [
+      {
+        "version": "A",
+        "type": "string",
+        "default": null
+      }
+    ],
+    "DD_DOGSTATSD_URL": [
+      {
+        "version": "A",
+        "type": "string",
+        "default": "http://localhost:8125"
+      }
+    ],
     "DD_DYNAMIC_INSTRUMENTATION_CAPTURE_TIMEOUT_MS": [
       {
         "version": "C",
@@ -476,10 +490,9 @@
     ],
     "DD_EXPERIMENTAL_NATIVE_TRANSPORT_ENABLED": [
       {
-        "__comment": "Default is true on CRuby 4.0.0 and later",
-        "version": "A",
+        "version": "B",
         "type": "boolean",
-        "default": "false"
+        "default": "true"
       }
     ],
     "DD_EXPERIMENTAL_PROPAGATE_PROCESS_TAGS_ENABLED": [
@@ -801,6 +814,13 @@
         "version": "A",
         "type": "decimal",
         "default": "1.0"
+      }
+    ],
+    "DD_RUNTIME_METRICS_CLASS_COUNT_ENABLED": [
+      {
+        "version": "A",
+        "type": "boolean",
+        "default": "false"
       }
     ],
     "DD_RUNTIME_METRICS_ENABLED": [
@@ -2189,6 +2209,14 @@
         "default": "100"
       }
     ],
+    "DD_TRACE_RDS_TAGS_ENABLED": [
+      {
+        "version": "A",
+        "type": "boolean",
+        "propertyKeys": ["tracing.rds_tags_enabled"],
+        "default": "true"
+      }
+    ],
     "DD_TRACE_REDIS_ANALYTICS_ENABLED": [
       {
         "version": "A",
@@ -2468,6 +2496,13 @@
         "version": "B",
         "type": "boolean",
         "default": null
+      }
+    ],
+    "DD_TRACE_STORE_MODEL_ENABLED": [
+      {
+        "version": "A",
+        "type": "boolean",
+        "default": "true"
       }
     ],
     "DD_TRACE_STRIPE_ANALYTICS_ENABLED": [

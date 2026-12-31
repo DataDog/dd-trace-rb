@@ -96,8 +96,12 @@ RSpec.describe "Data Streams Monitoring remote configuration" do
     it "stops the processor, flushes it and releases its thread when remote config disables it" do
       enable_via_rc
       running = processor
-      expect(running).to receive(:stop).with(true).ordered.and_call_original
-      expect(running).to receive(:flush).ordered.and_call_original
+      # The worker thread calls #flush until #stop joins it, and stubbing a method while another thread calls it races.
+      expect(running).to receive(:stop).with(true).and_wrap_original do |original, *args|
+        original.call(*args)
+      ensure
+        expect(running).to receive(:flush).and_call_original
+      end
 
       disable_via_rc
 
@@ -178,13 +182,13 @@ RSpec.describe "Data Streams Monitoring remote configuration" do
 
       expect(Datadog::DataStreams.enabled?).to be true
     end
+  end
 
-    it "ignores a config targeting another service" do
+  describe "with a config targeting a service other than the local service" do
+    it "enables DSM, because Remote Configuration delivered the config to this tracer" do
       other = ["other", {"service_target" => {"service" => "api", "env" => "prod"}, "lib_config" => {"data_streams_enabled" => true}}]
 
-      apply_rc_configs([other])
-
-      expect(Datadog::DataStreams.enabled?).to be false
+      expect { apply_rc_configs([other]) }.to change { Datadog::DataStreams.enabled? }.from(false).to(true)
     end
   end
 

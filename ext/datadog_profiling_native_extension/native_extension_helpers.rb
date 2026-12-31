@@ -101,6 +101,19 @@ module Datadog
           suggested: CONTACT_SUPPORT,
         )
 
+        NO_MATCHING_HEADERS = explain_issue(
+          "we couldn't find matching internal headers for #{RUBY_DESCRIPTION}.",
+          suggested: [
+            "Try updating to the latest version of the `datadog` and",
+            "`datadog-ruby_core_source` gems.",
+          ],
+        )
+
+        FAILED_TO_CREATE_MAKEFILE = explain_issue(
+          "an internal error occurred while building the profiler.",
+          suggested: CONTACT_SUPPORT,
+        )
+
         private_class_method def self.disabled_via_env?
           report_disabled = [
             "If you needed to use this, please tell us why on",
