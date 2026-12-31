@@ -3,6 +3,7 @@
 require_relative "../patcher"
 require_relative "ext"
 require_relative "../kafka/ext"
+require_relative "../kafka/distributed/fetcher"
 require_relative "kafka_config"
 require_relative "distributed/propagation"
 
@@ -49,12 +50,13 @@ module Datadog
                     else
                       message.metadata.headers
                     end
+                    header_fetcher = Contrib::Kafka::Distributed::Fetcher.new(headers)
 
                     Datadog::DataStreams.set_consume_checkpoint(
                       type: "kafka",
                       source: message.topic,
                       auto_instrumentation: true,
-                    ) { |key| headers[key] }
+                    ) { |key| header_fetcher[key] }
                   rescue => e
                     Datadog.logger.debug("Error setting DSM checkpoint: #{e.class}: #{e.message}")
                   end
