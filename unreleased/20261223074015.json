@@ -1,0 +1,6 @@
+{
+  "type": "Fixed",
+  "product": "Dynamic Instrumentation",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6866",
+  "message": "Fix extra snapshots from log probes on methods that the tracer calls while it extracts and uploads application symbols, such as `Array#each`."
+}
