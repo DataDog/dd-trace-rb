@@ -90,14 +90,14 @@ module Datadog
               end
 
               def self.set_cache_key(span, payload, multi_key)
-                # Since Rails 8, `dd_original_keys` maps each normalized key to the denormalized key provided by the user.
+                # Since Rails 8, `dd_original_keys` maps each normalized key to the denormalized keys provided by the user.
                 # In previous versions, the denormalized key is stored in the official `key` attribute.
                 # We fall back to `key`, even in Rails 8, as a defensive measure.
                 original_keys = payload[:dd_original_keys]
 
                 if multi_key
                   keys = if original_keys
-                    original_keys.values
+                    original_keys.values.flatten(1)
                   else
                     key = payload[:key]
                     key.is_a?(Hash) ? key.keys : key # `write`s use Hashes, while `read`s use Arrays
@@ -106,7 +106,7 @@ module Datadog
                   cache_key = Core::Utils.truncate(resolved_key, Ext::QUANTIZE_CACHE_MAX_KEY_SIZE)
                   span.set_tag(Ext::TAG_CACHE_KEY_MULTI, cache_key)
                 else
-                  key = original_keys ? original_keys.values.first : payload[:key]
+                  key = original_keys ? original_keys.values.first.first : payload[:key]
                   resolved_key = ::ActiveSupport::Cache.expand_cache_key(key)
                   cache_key = Core::Utils.truncate(resolved_key, Ext::QUANTIZE_CACHE_MAX_KEY_SIZE)
                   span.set_tag(Ext::TAG_CACHE_KEY, cache_key)

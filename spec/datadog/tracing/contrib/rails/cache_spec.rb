@@ -364,6 +364,17 @@ RSpec.describe "Rails cache", execute_in_fork: Rails.version.to_i >= 8 do
         end
       end
 
+      context "with distinct versioned keys that share a cache entry" do
+        let(:versioned_key_class) { Struct.new(:cache_key, :cache_key_with_version, :cache_version) }
+        let(:first_version) { versioned_key_class.new("versioned-key", "versioned-key-1", "1") }
+        let(:second_version) { versioned_key_class.new("versioned-key", "versioned-key-2", "2") }
+
+        it "sets every versioned key on the write span" do
+          cache.write_multi(first_version => 1, second_version => 2)
+          expect(JSON.parse(span.get_tag("rails.cache.keys"))).to eq(["versioned-key-1", "versioned-key-2"])
+        end
+      end
+
       context "when cache_key.enabled is false" do
         before do
           Datadog.configuration.tracing[:active_support][:cache_key].enabled = false
