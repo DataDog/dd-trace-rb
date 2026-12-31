@@ -2,6 +2,7 @@ require "spec_helper"
 require "datadog/tracing/contrib/analytics_examples"
 
 require "securerandom"
+require "set"
 require "datadog/tracing/contrib/rails/ext"
 
 require "datadog/tracing/contrib/rails/rails_helper"
@@ -178,6 +179,23 @@ RSpec.describe "Rails cache", execute_in_fork: Rails.version.to_i >= 8 do
         expect(get.get_tag("rails.cache.keys")).to be_nil
       end
     end
+
+    context "with a key object whose #== raises when given a String, and a String key with the same cache entry" do
+      let(:key_object_class) do
+        Struct.new(:cache_key) do
+          def ==(other)
+            cache_key == other.cache_key
+          end
+        end
+      end
+      let(:key_object) { key_object_class.new("shared-key") }
+
+      before { cache.write("shared-key", 50) }
+
+      it "reads both keys" do
+        expect(cache.read_multi(key_object, "shared-key")).to eq(key_object => 50, "shared-key" => 50)
+      end
+    end
   end
 
   describe "#write" do
@@ -274,6 +292,32 @@ RSpec.describe "Rails cache", execute_in_fork: Rails.version.to_i >= 8 do
       end
     end
 
+    context "with a cache key object that does not implement #hash" do
+      let(:key) do
+        Class.new do
+          undef_method :hash
+
+          def cache_key
+            "unhashable-key"
+          end
+        end.new
+      end
+
+      it "sets the cache key from the object's cache_key" do
+        write
+        expect(span.get_tag("rails.cache.key")).to eq("unhashable-key")
+      end
+    end
+
+    context "with a Set cache key" do
+      let(:key) { Set["custom-key", "x"] }
+
+      it "sets the cache key expanded from every element" do
+        write
+        expect(span.get_tag("rails.cache.key")).to eq("custom-key/x")
+      end
+    end
+
     context "when cache_key.enabled is false" do
       before do
         Datadog.configuration.tracing[:active_support][:cache_key].enabled = false
@@ -334,6 +378,30 @@ RSpec.describe "Rails cache", execute_in_fork: Rails.version.to_i >= 8 do
         it "expands key using ActiveSupport" do
           cache.write_multi(key => 0)
           expect(span.get_tag("rails.cache.keys")).to eq('["custom-key/x/y/User:3"]')
+        end
+      end
+
+      context "with distinct versioned keys that share a cache entry and compare equal, separated by an unrelated key" do
+        let(:versioned_key_class) do
+          Struct.new(:cache_key, :cache_key_with_version, :cache_version) do
+            def ==(other)
+              cache_key == other.cache_key
+            end
+          end
+        end
+        let(:first_version) { versioned_key_class.new("versioned-key", "versioned-key-1", "1") }
+        let(:second_version) { versioned_key_class.new("versioned-key", "versioned-key-2", "2") }
+
+        it "sets every versioned key on the write span in the order the keys were given" do
+          cache.write_multi(first_version => 1, "unrelated-key" => 2, second_version => 3)
+          expect(JSON.parse(span.get_tag("rails.cache.keys"))).to eq(["versioned-key-1", "unrelated-key", "versioned-key-2"])
+        end
+      end
+
+      context "with distinct keys of separate cache entries that expand to the same tag value" do
+        it "sets the expanded value of every key on the write span" do
+          cache.write_multi({{a: "b"} => 1, ["a", "b"] => 2})
+          expect(JSON.parse(span.get_tag("rails.cache.keys"))).to eq(["a/b", "a/b"])
         end
       end
 
@@ -423,6 +491,36 @@ RSpec.describe "Rails cache", execute_in_fork: Rails.version.to_i >= 8 do
 
     it_behaves_like "an instrumented cache method"
 
+    context "with a cache miss" do
+      let(:key) { "fetch-miss-key-#{SecureRandom.uuid}" }
+
+      it "sets the cache key on both read and write spans" do
+        expect(fetch).to eq("default")
+
+        expect(spans).to have(2).items
+        get, set = spans
+        expect(get.resource).to eq("GET")
+        expect(get.get_tag("rails.cache.key")).to eq(key)
+        expect(set.resource).to eq("SET")
+        expect(set.get_tag("rails.cache.key")).to eq(key)
+      end
+    end
+
+    context "with a cache hit" do
+      let(:key) { "fetch-hit-key" }
+
+      before { cache.write(key, "cached") }
+
+      it "sets the cache key on the read span" do
+        expect(fetch).to eq("cached")
+
+        expect(spans).to have(2).items
+        get, _set = spans
+        expect(get.resource).to eq("GET")
+        expect(get.get_tag("rails.cache.key")).to eq(key)
+      end
+    end
+
     context "with exception" do
       subject(:fetch) { cache.fetch("exception") { raise "oops" } }
 
@@ -483,6 +581,67 @@ RSpec.describe "Rails cache", execute_in_fork: Rails.version.to_i >= 8 do
       end
 
       it_behaves_like "an instrumented cache method"
+
+      context "when the store defines #write_multi" do
+        before do
+          unless ::ActiveSupport::Cache::Store.public_method_defined?(:write_multi)
+            skip "Test is not applicable to this Rails version"
+          end
+        end
+
+        context "with all keys missing" do
+          let(:multi_keys) { %w[fetch-multi-miss-1 fetch-multi-miss-2 fetch-multi-miss-3].map { |k| "#{SecureRandom.uuid}-#{k}" } }
+
+          it "sets the cache keys on both read and write spans" do
+            expect(fetch_multi).to eq(multi_keys.zip([51, 52, 53]).to_h)
+
+            expect(spans).to have(2).items
+            mget, mset = spans
+            expect(mget.resource).to eq("MGET")
+            expect(JSON.parse(mget.get_tag("rails.cache.keys"))).to eq(multi_keys)
+            expect(mset.resource).to eq("MSET")
+            expect(JSON.parse(mset.get_tag("rails.cache.keys"))).to eq(multi_keys)
+          end
+        end
+
+        context "with a subset of keys missing" do
+          let(:multi_keys) { %w[fetch-multi-part-1 fetch-multi-part-2 fetch-multi-part-3].map { |k| "#{SecureRandom.uuid}-#{k}" } }
+
+          before { cache.write(multi_keys[0], 51) }
+
+          it "sets every requested key on the read span and only the missing keys on the write span" do
+            expect(fetch_multi).to eq(multi_keys.zip([51, 52, 53]).to_h)
+
+            expect(spans).to have(3).items
+            mget, mset, _set = spans
+            expect(mget.resource).to eq("MGET")
+            expect(JSON.parse(mget.get_tag("rails.cache.keys"))).to eq(multi_keys)
+            expect(mset.resource).to eq("MSET")
+            expect(JSON.parse(mset.get_tag("rails.cache.keys"))).to eq(multi_keys.drop(1))
+          end
+        end
+
+        context "with all keys missing and a namespace whose value changes while the missing values are computed" do
+          subject(:fetch_multi) do
+            namespace = "read-namespace"
+            cache.fetch_multi(*multi_keys, namespace: -> { namespace }) do |key|
+              namespace = "write-namespace"
+              key
+            end
+          end
+
+          let(:multi_keys) { %w[fetch-multi-namespace-1 fetch-multi-namespace-2].map { |k| "#{SecureRandom.uuid}-#{k}" } }
+
+          it "sets each missing key once on the write span" do
+            fetch_multi
+
+            expect(spans).to have(2).items
+            _mget, mset = spans
+            expect(mset.resource).to eq("MSET")
+            expect(JSON.parse(mset.get_tag("rails.cache.keys"))).to eq(multi_keys)
+          end
+        end
+      end
 
       context "with exception" do
         subject(:fetch_multi) { cache.fetch_multi("exception", "another", "one") { raise "oops" } }
