@@ -184,7 +184,7 @@ services:
       - "ddagent_var_run:${TEST_DDAGENT_VAR_RUN}"
   # ADD NEW RUBIES HERE
   ddagent:
-    image: datadog/agent
+    image: ghcr.io/datadog/images-rb/services/datadog/agent:latest
     environment:
       - DD_APM_ENABLED=true
       - DD_BIND_HOST=0.0.0.0
@@ -224,7 +224,7 @@ services:
       - ENABLED_CHECKS=trace_content_length,trace_stall,meta_tracer_version_header,trace_count_header,trace_peer_service,trace_dd_service
 
   elasticsearch:
-    image: elasticsearch:8.19.11
+    image: ghcr.io/datadog/images-rb/services/elasticsearch:8.19.11
     expose:
       - "9200"
       - "9300"
@@ -240,7 +240,7 @@ services:
       - /usr/share/elasticsearch/data
   memcached:
     # Dalli 5.x uses the memcached meta protocol, which requires memcached 1.6+.
-    image: memcached:1.6-alpine
+    image: ghcr.io/datadog/images-rb/services/memcached:1.6-alpine
     expose:
       - "11211"
     ports:
@@ -258,7 +258,7 @@ services:
         aliases:
           - mongodb_secondary
   mysql:
-    image: mysql:8.0
+    image: ghcr.io/datadog/images-rb/services/mysql:8.0
     environment:
       - MYSQL_DATABASE=$TEST_MYSQL_DB
       - MYSQL_ROOT_PASSWORD=$TEST_MYSQL_ROOT_PASSWORD
@@ -274,7 +274,7 @@ services:
     tmpfs:
       - /var/lib/mysql
   opensearch:
-    image: opensearchproject/opensearch:2.8.0
+    image: ghcr.io/datadog/images-rb/services/opensearchproject/opensearch:2.8.0
     environment:
       - discovery.type=single-node
       - DISABLE_SECURITY_PLUGIN=true
@@ -290,7 +290,7 @@ services:
     tmpfs:
       - /usr/share/opensearch/data:uid=1000,gid=1000
   postgres:
-    image: postgres:9.6
+    image: ghcr.io/datadog/images-rb/services/postgres:9.6
     environment:
       - POSTGRES_PASSWORD=$TEST_POSTGRES_PASSWORD
       - POSTGRES_USER=$TEST_POSTGRES_USER
@@ -303,13 +303,13 @@ services:
       - /var/lib/postgresql/data
   presto:
     # Move to trinodb/trino after https://github.com/treasure-data/presto-client-ruby/issues/64 is resolved.
-    image: starburstdata/presto:332-e.9
+    image: ghcr.io/datadog/images-rb/services/starburstdata/presto:332-e.9
     expose:
       - "8080"
     ports:
       - "127.0.0.1:${TEST_PRESTO_PORT}:8080"
   redis:
-    image: redis:6.2
+    image: ghcr.io/datadog/images-rb/services/redis:6.2
     expose:
       - "6379"
     ports:
