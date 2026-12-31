@@ -13,10 +13,6 @@ module Datadog
 
           # Applies the Karafka tracing configurations to WaterDrop.
           def self.setup
-            # Inherited Karafka topic configurations would enable WaterDrop
-            # tracing that the user disabled.
-            return unless Datadog.configuration.tracing[:waterdrop][:enabled]
-
             karafka_integration = Datadog.configuration.tracing.fetch_integration(:karafka)
             Datadog.configuration.tracing.fetch_integration(:waterdrop).inherit_topic_configurations(karafka_integration)
 
