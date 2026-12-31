@@ -21,13 +21,9 @@ module Datadog
 
           def configure: (?Symbol matcher, ?Hash[untyped, untyped] options) ?{ () -> untyped } -> untyped
 
-          def configure_fallback: (untyped matcher, Hash[Symbol, untyped] options) ?{ (Contrib::Configuration::Settings) -> void } -> Contrib::Configuration::Settings
-
           def reset_configuration!: () -> untyped
 
           def default_configuration: () -> untyped
-
-          def new_configuration_with_settings_path: () -> Contrib::Configuration::Settings
 
           def set_integration_settings_path!: (untyped configuration) -> untyped
 

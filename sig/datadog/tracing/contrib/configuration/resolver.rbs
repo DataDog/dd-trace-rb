@@ -6,15 +6,9 @@ module Datadog
           attr_reader configurations: untyped
 
           def initialize: () -> void
-
           def add: (untyped matcher, untyped value) -> untyped
-
-          def add_fallback: [T] (untyped matcher, T value) -> T
-
           def get: (untyped matcher) -> untyped
-
           def resolve: (untyped value) -> untyped
-
           def parse_matcher: (untyped matcher) -> untyped
         end
       end
