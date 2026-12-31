@@ -30,7 +30,7 @@ build-benchmark-ci-images:
 
 .macrobenchmarks:
   stage: macrobenchmarks
-  tags: ["runner:apm-k8s-same-cpu"]
+  tags: ["runner:apm-k8s-m7i-metal"]
   needs: []
   timeout: 1h
   rules:
@@ -195,7 +195,7 @@ dsm-throughput:
 
 ddprof-benchmark:
   stage: microbenchmarks
-  tags: ["runner:apm-k8s-same-cpu"]
+  tags: ["runner:apm-k8s-m7i-metal"]
   timeout: 1h
   when: manual
   image: $GITLAB_DDPROF_BENCHMARK_CI_IMAGE
