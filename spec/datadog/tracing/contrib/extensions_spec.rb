@@ -218,6 +218,38 @@ RSpec.describe Datadog::Tracing::Contrib::Extensions do
             end
           end
 
+          context "for a custom integration that does not define disabled?" do
+            include_context "registry with integration" do
+              let(:integration) { double("custom integration", default_configuration: default_configuration) }
+            end
+
+            let(:default_configuration) { double("default configuration", enabled: default_configuration_enabled) }
+
+            context "when its default configuration is enabled" do
+              let(:default_configuration_enabled) { true }
+
+              it "configures and instruments it" do
+                expect(integration).to receive(:configure).with(:default, options)
+
+                result
+
+                expect(settings.instrumented_integrations).to include(integration_name => integration)
+              end
+            end
+
+            context "when its default configuration is disabled" do
+              let(:default_configuration_enabled) { false }
+
+              it "does not configure or instrument it" do
+                expect(integration).to_not receive(:configure)
+
+                result
+
+                expect(settings.instrumented_integrations).to_not include(integration_name)
+              end
+            end
+          end
+
           context "for an integration that includes Datadog::Tracing::Contrib::Integration" do
             include_context "registry with integration" do
               let(:integration) do

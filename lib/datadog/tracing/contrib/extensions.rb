@@ -180,7 +180,14 @@ module Datadog
 
               configuration_name = options[:describes] || :default
 
-              if integration && (!integration.disabled? || (configuration_name == :default && options[:enabled]))
+              integration_enabled = if integration.respond_to?(:disabled?)
+                !integration.disabled?
+              elsif integration
+                # Integrations added with `Datadog.registry.add` may lack `Contrib::Configurable`.
+                integration.default_configuration.enabled
+              end
+
+              if integration && (integration_enabled || (configuration_name == :default && options[:enabled]))
                 filtered_options = options.reject { |k, _v| k == :describes }
                 integration.configure(configuration_name, filtered_options, &block)
                 INSTRUMENTED_INTEGRATIONS_LOCK.synchronize do
