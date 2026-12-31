@@ -178,6 +178,18 @@ RSpec.describe "Datadog::DI::Instrumenter span probes" do
       end
     end
 
+    context "on Object#raise, which the runner calls to re-raise the probed method's exception" do
+      let(:probe) { install(span_probe("span-1", type_name: "Object", method_name: "raise"), span_responder) }
+
+      it "passes a raised exception to the caller and finishes the span of the raise call with the exception" do
+        expect do
+          HookTestClass.new.exception_method
+        end.to raise_error(HookTestClass::TestException, "Test exception")
+
+        expect(dynamic_spans.map { |span| span.get_tag("error.type") }).to include "HookTestClass::TestException"
+      end
+    end
+
     context "when the method raises an exception whose message raises" do
       let(:propagate_all_exceptions) { false }
 

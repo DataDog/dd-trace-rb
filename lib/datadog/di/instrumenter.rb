@@ -1156,6 +1156,9 @@ module Datadog
           begin
             yield
           rescue Exception => exc # standard:disable Lint/RescueException
+            # The guard makes a probe on Kernel#raise call the original
+            # method instead of running this runner again.
+            DI.enter_probe
             raise
           ensure
             DI.enter_probe
