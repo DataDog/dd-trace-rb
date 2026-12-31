@@ -94,6 +94,16 @@ RSpec.describe "Kafka Data Streams instrumentation" do
       expect(decoded_ctx.current_edge_start).to be_within(5).of(Time.now) # Should be recent
     end
 
+    it "buffers a copy that Marshal serializes with its pathway context" do
+      producer.produce("test_value", topic: "test_topic", headers: {"custom" => "value"})
+
+      buffered_message = buffered_messages.last
+      restored_message = Marshal.load(Marshal.dump(buffered_message))
+      expect(restored_message).to eq(buffered_message)
+      expect(restored_message.headers)
+        .to include("custom" => "value", "dd-pathway-ctx-base64" => a_kind_of(String))
+    end
+
     context "with frozen caller headers" do
       it "buffers a copy of the headers with pathway context" do
         producer.produce("test_value", topic: "test_topic", headers: {"custom" => "value"}.freeze)
@@ -366,6 +376,24 @@ RSpec.describe "Kafka Data Streams instrumentation" do
         expect(buffered_messages.first).to be(first_buffered_message)
         expect(buffered_messages.last.value).to eq("second")
         expect(buffered_messages.last.headers["dd-pathway-ctx-base64"]).to be_a(String)
+      end
+    end
+
+    context "with a producer interceptor that returns a message of a class with its own headers reader" do
+      let(:struct_message_class) do
+        Struct.new(:value, :key, :headers, :topic, :partition, :partition_key, :create_time, :bytesize, keyword_init: true)
+      end
+      let(:producer_interceptors) do
+        [->(message) { intercepted_message(message, message_class: struct_message_class, bytesize: message.bytesize) }]
+      end
+
+      it "buffers a copy whose headers reader returns pathway context" do
+        producer.produce("test_value", topic: "test_topic", headers: {"custom" => "value"})
+
+        buffered_message = buffered_messages.last
+        expect(buffered_message).to be_an_instance_of(struct_message_class)
+        expect(buffered_message.headers)
+          .to include("custom" => "value", "dd-pathway-ctx-base64" => a_kind_of(String))
       end
     end
 

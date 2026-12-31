@@ -69,7 +69,14 @@ module Datadog
               # Ruby 3.0+ passes the freeze keyword to initialize_clone, which a
               # one-argument initialize_clone rejects.
               message_copy = message.frozen? ? message.clone(freeze: false) : message.clone
-              message_copy.define_singleton_method(:headers) { headers }
+              if message_copy.method(:headers).owner.equal?(::Kafka::PendingMessage)
+                # Kafka::PendingMessage has no headers writer. Setting the
+                # variable behind its reader keeps PendingMessage#== consistent
+                # and keeps the copy serializable with Marshal.
+                message_copy.instance_variable_set(:@headers, headers)
+              else
+                message_copy.define_singleton_method(:headers) { headers }
+              end
               message_copy
             end
 
