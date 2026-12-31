@@ -22,7 +22,10 @@ module Datadog
           # Client middleware arguments are documented here:
           #   https://github.com/mperham/sidekiq/wiki/Middleware#client-middleware
           def call(worker_class, job, queue, redis_pool)
-            return yield unless Datadog::Tracing.enabled?
+            unless Datadog::Tracing.enabled?
+              DataStreams.produce(job)
+              return yield
+            end
 
             resource = job_resource(job)
 
