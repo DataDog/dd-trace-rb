@@ -327,6 +327,30 @@ RSpec.describe Datadog::Tracing::Contrib::Extensions do
               end
             end
           end
+
+          context "when the integration reports itself enabled while its default configuration is disabled" do
+            include_context "registry with integration" do
+              let(:integration_class) do
+                Class.new do
+                  include Datadog::Tracing::Contrib::Integration
+                  include Datadog::Tracing::Contrib::Configurable
+
+                  def disabled?
+                    false
+                  end
+                end
+              end
+            end
+
+            before { integration.default_configuration.enabled = false }
+
+            it "configures and instruments it for a describes matcher" do
+              settings.send(:instrument, integration_name, describes: /api\.example/, enabled: false)
+
+              expect(integration.configurations.keys).to include(/api\.example/)
+              expect(settings.instrumented_integrations).to include(integration_name => integration)
+            end
+          end
         end
 
         describe "#instrumented_integrations" do

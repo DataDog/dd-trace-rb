@@ -72,7 +72,7 @@ module Datadog
           # Returns the WaterDrop topic configuration that matches `topic`.
           # When none matches, returns WaterDrop settings that inherit the matching
           # topic configuration of the integration set by {#inherit_topic_configurations},
-          # unless the application disabled WaterDrop tracing.
+          # unless WaterDrop is {#disabled?}.
           #
           # Topic configurations are inherited at lookup time, so that changes to them
           # after the inheritance starts apply to WaterDrop.
@@ -82,10 +82,19 @@ module Datadog
           #   or `nil` when no topic configuration matches
           def matching_configuration(topic)
             configuration = super
-            return configuration if configuration || tracing_disabled_by_application?
+            return configuration if configuration || disabled?
 
             inherited_configuration = topic_configuration_source&.matching_configuration(topic)
             inheriting_configuration(inherited_configuration) if inherited_configuration
+          end
+
+          # Returns whether a WaterDrop `enabled` value with a precedence above
+          # the default disables WaterDrop. A disabled default leaves WaterDrop
+          # enabled for the topics of inherited topic configurations.
+          #
+          # @return [Boolean] whether the application disabled WaterDrop
+          def disabled?
+            !default_configuration.enabled && !default_configuration.using_default?(:enabled)
           end
 
           # Resets all configuration options and stops the inheritance of topic configurations.
@@ -103,14 +112,6 @@ module Datadog
 
           # @return [Thread::Mutex] the lock that guards {#inheriting_configurations}
           attr_reader :inheriting_configurations_lock
-
-          # Returns whether a WaterDrop `enabled` value with a precedence above
-          # the default disables WaterDrop tracing.
-          #
-          # @return [Boolean] whether the application disabled WaterDrop tracing
-          def tracing_disabled_by_application?
-            !default_configuration.enabled && !default_configuration.using_default?(:enabled)
-          end
 
           # Returns the WaterDrop settings that inherit `inherited_configuration`.
           # The settings are kept, so that values written to them apply to every

@@ -17,6 +17,8 @@ module Datadog
 
           def matching_configuration: (untyped value) -> Contrib::Configuration::Settings?
 
+          def disabled?: () -> bool
+
           def configurations: () -> untyped
 
           def configure: (?Symbol matcher, ?Hash[untyped, untyped] options) ?{ () -> untyped } -> untyped

@@ -44,6 +44,13 @@ module Datadog
             resolver.resolve(value)
           end
 
+          # Returns whether the integration is disabled.
+          #
+          # @return [Boolean] whether the default configuration disables the integration
+          def disabled?
+            !default_configuration.enabled
+          end
+
           # Returns all registered matchers and their respective configurations.
           def configurations
             resolver.configurations.merge(default: default_configuration)

@@ -39,6 +39,8 @@ module Datadog
 
           def matching_configuration: ((String | Symbol)? topic) -> Contrib::Configuration::Settings?
 
+          def disabled?: () -> bool
+
           def reset_configuration!: () -> void
 
           private
@@ -46,8 +48,6 @@ module Datadog
           attr_reader inheriting_configurations: Hash[Contrib::Configuration::Settings, Configuration::InheritedSettings]
 
           attr_reader inheriting_configurations_lock: Thread::Mutex
-
-          def tracing_disabled_by_application?: () -> bool
 
           def inheriting_configuration: (Contrib::Configuration::Settings inherited_configuration) -> Configuration::InheritedSettings
 

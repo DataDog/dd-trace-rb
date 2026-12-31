@@ -112,6 +112,20 @@ RSpec.describe Datadog::Tracing::Contrib::Configurable do
         end
       end
 
+      describe "#disabled?" do
+        subject(:disabled?) { configurable_object.disabled? }
+
+        context "when the default configuration is enabled" do
+          it { is_expected.to be false }
+        end
+
+        context "when the default configuration is disabled" do
+          before { configurable_object.configure(:default, enabled: false) }
+
+          it { is_expected.to be true }
+        end
+      end
+
       describe "#configurations" do
         subject(:configurations) { configurable_object.configurations }
 

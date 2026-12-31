@@ -14,6 +14,14 @@ RSpec.describe Datadog::Tracing::Contrib::WaterDrop::Integration do
     karafka_integration.configure("payments", service_name: "karafka-payments")
   end
 
+  def disable_waterdrop_tracing_with_default_precedence
+    integration.default_configuration.set_option(
+      :enabled,
+      false,
+      precedence: Datadog::Core::Configuration::Option::Precedence::DEFAULT,
+    )
+  end
+
   describe "#resolve" do
     context "without inherited topic configurations" do
       it "resolves a topic that a WaterDrop topic configuration matches to that configuration" do
@@ -69,13 +77,7 @@ RSpec.describe Datadog::Tracing::Contrib::WaterDrop::Integration do
       end
 
       context "when WaterDrop tracing is disabled with the default precedence" do
-        before do
-          integration.default_configuration.set_option(
-            :enabled,
-            false,
-            precedence: Datadog::Core::Configuration::Option::Precedence::DEFAULT,
-          )
-        end
+        before { disable_waterdrop_tracing_with_default_precedence }
 
         it "resolves a topic that only the other integration matches to the inherited topic configuration" do
           expect(integration.resolve("payments").service_name).to eq("karafka-payments")
@@ -89,6 +91,26 @@ RSpec.describe Datadog::Tracing::Contrib::WaterDrop::Integration do
           expect(integration.resolve("payments")).to be(integration.default_configuration)
         end
       end
+    end
+  end
+
+  describe "#disabled?" do
+    subject(:disabled?) { integration.disabled? }
+
+    context "when WaterDrop tracing is enabled" do
+      it { is_expected.to be false }
+    end
+
+    context "when WaterDrop tracing is disabled programmatically" do
+      before { integration.configure(:default, enabled: false) }
+
+      it { is_expected.to be true }
+    end
+
+    context "when WaterDrop tracing is disabled with the default precedence" do
+      before { disable_waterdrop_tracing_with_default_precedence }
+
+      it { is_expected.to be false }
     end
   end
 end

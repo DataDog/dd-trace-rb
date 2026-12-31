@@ -32,8 +32,6 @@ module Datadog
           # default precedence, so that a Karafka value that disables tracing
           # does not count as the application disabling WaterDrop tracing.
           def self.activate_waterdrop!(datadog_config, karafka_config)
-            # `instrument` skips a disabled integration, so it runs before a
-            # disabled Karafka default is applied.
             datadog_config.tracing.instrument(:waterdrop)
 
             waterdrop_config = datadog_config.tracing[:waterdrop]
