@@ -339,6 +339,21 @@ RSpec.describe Datadog::Tracing::Contrib::Extensions do
               end
             end
 
+            context "with a described configuration enabled before the integration was disabled" do
+              before do
+                integration.configure(/api\.example/, enabled: true)
+                integration.default_configuration.enabled = false
+              end
+
+              it "disables the described configuration without instrumenting it when given enabled: false for its matcher" do
+                settings.send(:instrument, integration_name, describes: /api\.example/, enabled: false)
+
+                expect(integration.configuration(/api\.example/).enabled).to be false
+                expect(settings.instrumented_integrations).to_not include(integration_name)
+                expect(settings.integrations_pending_activation).to_not include(integration)
+              end
+            end
+
             context "after it was instrumented" do
               before do
                 settings.send(:instrument, integration_name)

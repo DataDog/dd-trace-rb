@@ -187,9 +187,17 @@ module Datadog
                 integration.default_configuration.enabled
               end
 
-              if integration && (integration_enabled || (configuration_name == :default && options[:enabled]))
+              activates_integration = integration && (integration_enabled || (configuration_name == :default && options[:enabled]))
+              # Described configurations enabled before the integration was disabled
+              # keep tracing, so their opt-outs apply while the integration is disabled.
+              disables_described_configuration = integration && configuration_name != :default && options[:enabled] == false
+
+              if activates_integration || disables_described_configuration
                 filtered_options = options.reject { |k, _v| k == :describes }
                 integration.configure(configuration_name, filtered_options, &block)
+              end
+
+              if activates_integration
                 INSTRUMENTED_INTEGRATIONS_LOCK.synchronize do
                   @instrumented_integrations ||= {}
                   @instrumented_integrations[integration_name] = integration
