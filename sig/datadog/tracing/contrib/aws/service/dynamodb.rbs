@@ -8,7 +8,13 @@ module Datadog
 
             TABLE_RESOURCE_FORMAT: Regexp
 
+            ENDPOINT_LABEL: Regexp
+
+            BARE_TABLE_NAME_FORMAT: Regexp
+
             def add_tags: (Datadog::Tracing::SpanOperation span, Hash[Symbol, any] params) -> void
+
+            def add_owner_tags: (SpanOperation span, Hash[Symbol, any] params, ParsedContext context) -> void
           end
         end
       end

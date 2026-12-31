@@ -7,6 +7,7 @@ ThreadHelpers.with_leaky_thread_creation(:rdkafka) do
   require "karafka"
 end
 require "datadog"
+require "datadog/tracing/contrib/kafka/distributed/shared_examples"
 
 RSpec.describe Datadog::Tracing::Contrib::Karafka::Distributed::Propagation do
   subject(:propagation) do
@@ -33,4 +34,6 @@ RSpec.describe Datadog::Tracing::Contrib::Karafka::Distributed::Propagation do
       expect(propagation.instance_variable_get(:@propagation_styles)[style]).to_not be_nil
     end
   end
+
+  it_behaves_like "trace extraction from Kafka message headers"
 end

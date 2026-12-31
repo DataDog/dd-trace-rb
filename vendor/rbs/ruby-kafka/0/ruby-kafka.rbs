@@ -1,0 +1,27 @@
+module Kafka
+  class PendingMessage
+    attr_reader value: String?
+
+    attr_reader key: String?
+
+    attr_reader headers: Hash[untyped, untyped]
+
+    attr_reader topic: String
+
+    attr_reader partition: Integer?
+
+    attr_reader partition_key: String?
+
+    attr_reader create_time: Time
+
+    attr_reader bytesize: Integer
+
+    def initialize: (value: String?, key: String?, ?headers: Hash[untyped, untyped], topic: String, partition: Integer?, partition_key: String?, create_time: Time) -> void
+  end
+
+  class PendingMessageQueue
+    def write: (PendingMessage message) -> Integer
+
+    def replace: (Array[PendingMessage] messages) -> Array[PendingMessage]
+  end
+end

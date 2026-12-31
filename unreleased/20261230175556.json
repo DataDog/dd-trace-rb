@@ -1,0 +1,6 @@
+{
+  "type": "Fixed",
+  "product": "Data Streams",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6902",
+  "message": "Fix missing Data Streams Monitoring consume checkpoints in the Karafka integration for Kafka messages that carry the pathway header more than once."
+}

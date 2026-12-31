@@ -2,6 +2,7 @@
 
 require "set"
 require_relative "../di/fatal_exceptions"
+require_relative "../di/reentrancy_guard"
 
 module Datadog
   module SymbolDatabase
@@ -228,7 +229,7 @@ module Datadog
         @timer_signaled = false
 
         @timer_thread = Thread.new do
-          timer_loop
+          Datadog::DI.with_reentrancy_guard { timer_loop }
         end
       end
 

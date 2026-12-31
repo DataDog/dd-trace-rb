@@ -14,25 +14,30 @@ module Datadog
               return message unless configuration[:enabled]
 
               trace_op = Datadog::Tracing.active_trace
-
-              if trace_op && Datadog::Tracing::Distributed::PropagationPolicy.enabled?(
+              propagate_trace = trace_op && Datadog::Tracing::Distributed::PropagationPolicy.enabled?(
                 global_config: configuration,
                 trace: trace_op,
               )
-                WaterDrop.inject(trace_op.to_digest, message[:headers] ||= {})
-              end
+              set_checkpoint = Datadog::DataStreams.enabled?
+              return message unless propagate_trace || set_checkpoint
 
-              if Datadog::DataStreams.enabled?
+              # Callers may pass frozen messages or headers, or reuse one headers hash for many messages.
+              headers = message[:headers] ? message[:headers].dup : {}
+              WaterDrop.inject(trace_op.to_digest, headers) if propagate_trace
+
+              if set_checkpoint
                 Datadog::DataStreams.set_produce_checkpoint(
                   type: "kafka",
                   destination: message[:topic],
                   auto_instrumentation: true,
                 ) do |key, value|
-                  message[:headers] ||= {}
-                  message[:headers][key] = value
+                  headers[key] = value
                 end
               end
 
+              message.merge(headers: headers)
+            rescue => e
+              Datadog.logger.debug { "Error propagating context in WaterDrop message headers: #{e.class}: #{e.message}" }
               message
             end
 
