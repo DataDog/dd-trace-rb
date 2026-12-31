@@ -16,10 +16,14 @@ module Datadog
     # load. DI installs no probes without the extension, so the block then
     # runs without the guard. The extension loads after this file on the
     # datadog/core require path, which is why each call checks for it.
+    # The check uses defined? with an explicit receiver, which reads the
+    # method table. respond_to? and the bare defined?(enter_probe) call
+    # respond_to?, which a customer method probe can instrument, before
+    # the guard is entered.
     #
     # @return [Object] the block's value
     def self.with_reentrancy_guard
-      return yield unless respond_to?(:enter_probe)
+      return yield unless defined?(DI.enter_probe)
 
       was_in_probe = in_probe?
       enter_probe unless was_in_probe

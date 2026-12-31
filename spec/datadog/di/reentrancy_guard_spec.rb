@@ -55,8 +55,13 @@ RSpec.describe Datadog::DI do
 
     context "when the libdatadog_api extension does not define DI.enter_probe" do
       before do
-        allow(described_class).to receive(:respond_to?).and_call_original
-        allow(described_class).to receive(:respond_to?).with(:enter_probe).and_return(false)
+        described_class.singleton_class.alias_method(:enter_probe_defined_by_extension, :enter_probe)
+        described_class.singleton_class.remove_method(:enter_probe)
+      end
+
+      after do
+        described_class.singleton_class.alias_method(:enter_probe, :enter_probe_defined_by_extension)
+        described_class.singleton_class.remove_method(:enter_probe_defined_by_extension)
       end
 
       it "runs the block outside the guard" do
