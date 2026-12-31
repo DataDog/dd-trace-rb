@@ -1,0 +1,25 @@
+module Rdkafka
+  class Consumer
+    class Message
+      type headers = string_keyed_headers | symbol_keyed_headers
+
+      type string_keyed_headers = Hash[String, String | Array[String]]
+
+      type symbol_keyed_headers = Hash[Symbol, String]
+
+      attr_reader topic: String
+
+      attr_reader partition: Integer
+
+      attr_reader payload: String?
+
+      attr_reader key: String?
+
+      attr_reader offset: Integer
+
+      attr_reader timestamp: Time?
+
+      attr_reader headers: headers
+    end
+  end
+end

@@ -5,6 +5,8 @@ module Datadog
 
       class Processor < Core::Worker
         PROPAGATION_KEY: String
+
+        PATHWAY_HASH_TAG: String
         DEFAULT_BUFFER_SIZE: Integer
 
         UNIQUE_INSTANCE_MUTEX: Thread::Mutex

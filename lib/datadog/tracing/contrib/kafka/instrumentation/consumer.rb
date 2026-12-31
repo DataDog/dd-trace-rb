@@ -11,10 +11,17 @@ module Datadog
               base.prepend(InstanceMethods)
             end
 
+            # Marks a ruby-kafka consumer whose DSM consume checkpoints another
+            # integration sets; the instance methods below leave such a consumer alone.
+            module ExternallyCheckpointed
+            end
+
             # Instance methods for consumer instrumentation
             module InstanceMethods
               # Checked per message, not at entry: Remote Config can enable DSM while the loop runs.
               def each_message(**kwargs, &block)
+                return super if is_a?(ExternallyCheckpointed)
+
                 wrapped_block = proc do |message|
                   if Datadog::DataStreams.enabled?
                     Datadog.logger.debug { "Kafka each_message: DSM enabled for topic #{message.topic}" }
@@ -38,6 +45,8 @@ module Datadog
               end
 
               def each_batch(**kwargs, &block)
+                return super if is_a?(ExternallyCheckpointed)
+
                 wrapped_block = proc do |batch|
                   if Datadog::DataStreams.enabled?
                     Datadog.logger.debug { "Kafka each_batch: DSM enabled for topic #{batch.topic}" }

@@ -25,6 +25,9 @@ module Datadog
 
       PROPAGATION_KEY = "dd-pathway-ctx-base64"
 
+      # Tag that links an APM span to the pathway of a checkpoint set while it was active
+      PATHWAY_HASH_TAG = "pathway.hash"
+
       # Default buffer size for lock-free event queue
       # Set to handle high-throughput scenarios (e.g., 10k events/sec for 10s interval)
       DEFAULT_BUFFER_SIZE = 100_000
@@ -313,7 +316,7 @@ module Datadog
         new_hash = compute_pathway_hash(parent_hash, tags)
 
         # Tag the APM span with the pathway hash to link DSM and APM
-        span&.set_tag("pathway.hash", new_hash.to_s)
+        span&.set_tag(PATHWAY_HASH_TAG, new_hash.to_s)
 
         edge_latency_sec = [now - current_context.current_edge_start, 0.0].max
         full_pathway_latency_sec = [now - current_context.pathway_start, 0.0].max

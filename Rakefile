@@ -56,6 +56,7 @@ DSM_ENABLED_LIBRARIES = [
   :aws,
   :kafka,
   :karafka,
+  :racecar,
   :shoryuken,
   :sidekiq,
 ].freeze
