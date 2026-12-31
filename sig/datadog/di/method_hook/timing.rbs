@@ -1,0 +1,19 @@
+module Datadog
+  module DI
+    class MethodHook < Module
+      class Timing
+        @start_time: Float?
+
+        @end_time: Float?
+
+        attr_reader start_time: Float?
+
+        attr_reader end_time: Float?
+
+        def measure: [T] () { () -> T } -> T
+
+        def duration: () -> Float?
+      end
+    end
+  end
+end

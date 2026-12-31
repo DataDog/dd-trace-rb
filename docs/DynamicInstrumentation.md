@@ -144,6 +144,23 @@ the entire method execution.
 - You're debugging method-level behavior
 - You need to track method execution time
 
+#### Several Probes on One Method
+
+Every call of a method runs all of the method's probes. Span probes run
+first, so the method's log probes and metric probes run inside their
+spans, and log snapshots carry the span ID of the span probe. The other
+probes follow in the order of their creation: the probe created first
+starts first and finishes last.
+
+All probes of a call receive the same method duration: the snapshot
+duration of a log probe and `@duration` in probe expressions are the time
+that the method itself took, without the processing of the other probes.
+The stack trace of a log probe starts at the probed method.
+
+The Python tracer uses the same order and durations. The Java, .NET and
+PHP tracers order the probes of a method differently, and the durations
+that they report can include the processing of other probes.
+
 ### Not Supported
 
 The following probe types available in other languages are not

@@ -1,0 +1,27 @@
+module Datadog
+  module DI
+    class MethodHook < Module
+      class Entry
+        @probe: Probe
+
+        @responder: untyped
+
+        @method_location: [String, Integer]?
+
+        @next_entry: Entry?
+
+        # responder is a duck-typed interface (the callbacks of the probe's
+        # runner) with no shared base class to name.
+        def initialize: (Probe probe, untyped responder, [String, Integer]? method_location, Entry? next_entry) -> void
+
+        attr_reader probe: Probe
+
+        attr_reader responder: untyped
+
+        attr_reader method_location: [String, Integer]?
+
+        attr_reader next_entry: Entry?
+      end
+    end
+  end
+end

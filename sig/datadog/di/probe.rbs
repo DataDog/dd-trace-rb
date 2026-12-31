@@ -126,7 +126,7 @@ module Datadog
       def enabled?: () -> bool
       def disable!: () -> void
 
-      attr_accessor instrumentation_module: Module?
+      attr_accessor method_hook: MethodHook?
       attr_accessor instrumentation_trace_point: TracePoint?
       attr_accessor instrumented_path: String?
 

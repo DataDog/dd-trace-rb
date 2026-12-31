@@ -103,14 +103,14 @@ RSpec.describe "DI probe removal via remote config" do
     installed = component.probe_manager.probe_repository.installed_probes
     expect(installed.length).to eq 1
     probe = installed.values.first
-    expect(probe.instrumentation_module).not_to be_nil
+    expect(probe.method_hook).not_to be_nil
     expect(Datadog::DI.instrumented_count).to eq 1
 
     remove_probe
 
     expect(component.probe_manager.probe_repository.installed_probes.length).to eq 0
     expect(component.probe_manager.probe_repository.pending_probes.length).to eq 0
-    expect(probe.instrumentation_module).to be_nil
+    expect(probe.method_hook).to be_nil
     expect(Datadog::DI.instrumented_count).to eq 0
   end
 

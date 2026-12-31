@@ -6,7 +6,7 @@ require "datadog/di/capture_expression_evaluator"
 require "datadog/di/serializer"
 require "datadog/di/probe"
 require "datadog/di/proc_responder"
-require "logger"
+require "datadog/di/logger"
 
 # Pins down method-probe wrapper behavior under three Ruby dispatch
 # scenarios that the existing test suite does not exercise:
@@ -114,7 +114,7 @@ RSpec.describe "Method probe dispatch semantics" do
 
   let(:redactor) { Datadog::DI::Redactor.new(settings) }
   let(:serializer) { Datadog::DI::Serializer.new(settings, redactor, logger: logger, guardrails_telemetry: guardrails_telemetry) }
-  let(:logger) { instance_double(Logger, debug: nil) }
+  let(:logger) { instance_double(Datadog::DI::Logger, debug: nil, trace: nil) }
   let(:guardrails_telemetry) { Datadog::DI::GuardrailsTelemetry.new(telemetry: nil) }
 
   let(:capture_expression_evaluator) do
