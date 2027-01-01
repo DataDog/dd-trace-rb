@@ -71,14 +71,15 @@ module Datadog
 
           # Returns the configuration that applies to messages of the Kafka topic `topic`.
           #
-          # WaterDrop accepts symbol topic names, and {#resolve} returns the default
-          # configuration for `:default`, so the topic is resolved by its name.
+          # Matchers receive `topic` as the application passed it to WaterDrop.
+          # The lookup bypasses {#resolve}, which returns the default configuration
+          # for `:default`, because WaterDrop accepts `:default` as a topic name.
           #
           # @param [String, Symbol, nil] topic Kafka topic name
           # @return [Datadog::Tracing::Contrib::Configuration::Settings] the matching configuration,
           #   or the default configuration when no topic configuration matches
           def topic_configuration(topic)
-            resolve(topic.to_s)
+            matching_configuration(topic) || default_configuration
           end
 
           # Returns the WaterDrop topic configuration that matches `topic`.

@@ -30,6 +30,14 @@ RSpec.describe Datadog::Tracing::Contrib::WaterDrop::Integration do
         expect(integration.topic_configuration(:default).service_name).to eq("waterdrop-default-topic")
       end
     end
+
+    context "with a WaterDrop topic configuration whose Proc matcher matches a symbol topic" do
+      before { integration.configure(->(topic) { topic == :payments }, service_name: "waterdrop-payments") }
+
+      it "resolves that symbol topic to that topic configuration" do
+        expect(integration.topic_configuration(:payments).service_name).to eq("waterdrop-payments")
+      end
+    end
   end
 
   describe "#resolve" do
