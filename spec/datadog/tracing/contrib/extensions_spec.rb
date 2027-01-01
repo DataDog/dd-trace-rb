@@ -247,6 +247,18 @@ RSpec.describe Datadog::Tracing::Contrib::Extensions do
 
                 expect(settings.instrumented_integrations).to_not include(integration_name)
               end
+
+              context "when given options for a describes matcher" do
+                let(:options) { {describes: /api\.example/, service_name: "other"} }
+
+                it "does not configure or instrument it" do
+                  expect(integration).to_not receive(:configure)
+
+                  result
+
+                  expect(settings.instrumented_integrations).to_not include(integration_name)
+                end
+              end
             end
           end
 
@@ -351,6 +363,33 @@ RSpec.describe Datadog::Tracing::Contrib::Extensions do
                 expect(integration.configuration(/api\.example/).enabled).to be false
                 expect(settings.instrumented_integrations).to_not include(integration_name)
                 expect(settings.integrations_pending_activation).to_not include(integration)
+              end
+
+              it "applies a configuration block for its matcher without instrumenting it" do
+                settings.send(:instrument, integration_name, describes: /api\.example/) { |c| c.enabled = false }
+
+                expect(integration.configuration(/api\.example/).enabled).to be false
+                expect(settings.instrumented_integrations).to_not include(integration_name)
+                expect(settings.integrations_pending_activation).to_not include(integration)
+              end
+
+              it "applies options for its matcher without instrumenting it" do
+                settings.send(:instrument, integration_name, describes: /api\.example/, service_name: "other")
+
+                expect(integration.configuration(/api\.example/).service_name).to eq("other")
+                expect(settings.instrumented_integrations).to_not include(integration_name)
+              end
+            end
+
+            context "with a described configuration disabled before the integration was disabled" do
+              before do
+                integration.configure(/api\.example/, enabled: false)
+                integration.default_configuration.enabled = false
+              end
+
+              it "does not apply options for its matcher other than enabled: false" do
+                expect { settings.send(:instrument, integration_name, describes: /api\.example/, service_name: "other") }
+                  .to_not change { integration.configuration(/api\.example/).service_name }
               end
             end
 

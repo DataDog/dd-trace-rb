@@ -188,11 +188,13 @@ module Datadog
               end
 
               activates_integration = integration && (integration_enabled || (configuration_name == :default && options[:enabled]))
-              # Described configurations enabled before the integration was disabled
-              # keep tracing, so their opt-outs apply while the integration is disabled.
-              disables_described_configuration = integration && configuration_name != :default && options[:enabled] == false
+              # Described configurations enabled before the integration was
+              # disabled keep tracing, so changes to them and opt-outs apply
+              # while the integration is disabled.
+              updates_described_configuration = integration && configuration_name != :default &&
+                (options[:enabled] == false || described_configuration_enabled?(integration, configuration_name))
 
-              if activates_integration || disables_described_configuration
+              if activates_integration || updates_described_configuration
                 filtered_options = options.reject { |k, _v| k == :describes }
                 integration.configure(configuration_name, filtered_options, &block)
               end
@@ -275,6 +277,22 @@ module Datadog
 
             def ignore_integration_load_errors=(value)
               @ignore_integration_load_errors = value
+            end
+
+            private
+
+            # Returns whether `integration` has a configuration for `matcher`
+            # that enables tracing.
+            #
+            # @param [Datadog::Tracing::Contrib::Integration] integration the integration
+            # @param [Object] matcher integration-specific matcher
+            # @return [Boolean] whether the configuration for `matcher` exists
+            #   and enables tracing
+            def described_configuration_enabled?(integration, matcher)
+              return false unless integration.respond_to?(:configuration)
+
+              described_configuration = integration.configuration(matcher)
+              !described_configuration.equal?(integration.default_configuration) && described_configuration.enabled
             end
           end
         end
