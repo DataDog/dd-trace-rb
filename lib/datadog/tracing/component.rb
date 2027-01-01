@@ -123,14 +123,14 @@ module Datadog
           return writer
         end
 
-        if !options.key?(:transport) && settings.tracing.native_transport && (transport = build_native_transport(agent_settings))
+        if !options.key?(:transport) && settings.tracing.native_transport && (transport = build_native_transport(agent_settings, settings))
           options = options.merge(transport: transport)
         end
 
         Tracing::Writer.new(agent_settings: agent_settings, **options)
       end
 
-      def self.build_native_transport(agent_settings)
+      def self.build_native_transport(agent_settings, settings)
         require_relative "transport/native"
 
         unless Transport::Native.supported?
@@ -144,7 +144,24 @@ module Datadog
         Transport::Native::Transport.new(
           agent_settings: agent_settings,
           logger: Datadog.logger,
+          v1_protocol: native_v1_protocol?(settings.tracing.agent_protocol_version),
         )
+      end
+
+      def self.native_v1_protocol?(protocol_version)
+        case protocol_version
+        when nil, Configuration::Ext::AGENT_PROTOCOL_VERSION_V04
+          false
+        when Configuration::Ext::AGENT_PROTOCOL_VERSION_V1
+          true
+        else
+          Datadog.logger.warn(
+            "Unsupported trace agent protocol version: #{protocol_version.inspect}. " \
+            "Supported versions are #{Configuration::Ext::AGENT_PROTOCOL_VERSION_V04.inspect} and " \
+            "#{Configuration::Ext::AGENT_PROTOCOL_VERSION_V1.inspect}. Traces will be sent with v0.4.",
+          )
+          false
+        end
       end
 
       def self.subscribe_to_writer_events!(writer, sampler_delegator, test_mode)

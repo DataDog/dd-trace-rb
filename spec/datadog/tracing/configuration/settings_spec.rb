@@ -689,6 +689,20 @@ RSpec.describe Datadog::Tracing::Configuration::Settings do
       end
     end
 
+    describe "#agent_protocol_version" do
+      subject(:agent_protocol_version) { settings.tracing.agent_protocol_version }
+
+      context "when DD_TRACE_AGENT_PROTOCOL_VERSION is not set" do
+        it { is_expected.to be nil }
+      end
+
+      context "when DD_TRACE_AGENT_PROTOCOL_VERSION is set" do
+        let(:envs) { {"DD_TRACE_AGENT_PROTOCOL_VERSION" => "1.0"} }
+
+        it { is_expected.to eq "1.0" }
+      end
+    end
+
     describe "#sampler" do
       subject(:sampler) { settings.tracing.sampler }
 

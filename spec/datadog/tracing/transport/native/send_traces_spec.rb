@@ -518,6 +518,69 @@ RSpec.describe "Datadog::Tracing::Transport::Native::TraceExporter#_native_send_
     it "raises TypeError for a non-boolean span event capability" do
       expect { exporter._native_send_traces([], nil) }.to raise_error(TypeError)
     end
+
+    it "rejects a non-boolean V1 protocol setting" do
+      expect {
+        trace_exporter_class._native_new(
+          url: "http://127.0.0.1:#{mock_agent.port}",
+          tracer_version: nil, language: nil, language_version: nil,
+          language_interpreter: nil, hostname: nil, env: nil,
+          service: nil, version: nil, v1_protocol: "true",
+        )
+      }.to raise_error(TypeError, /v1_protocol/)
+    end
+  end
+
+  describe "#_native_send_traces_v1" do
+    # The mock agent does not advertise /v1.0/traces, so chunks are downgraded to v0.4.
+    it "sends chunk metadata on the root span", :native_transport_memcheck do
+      responses = exporter._native_send_traces_v1([[[make_span], 1, "rum", 4]], false)
+
+      expect(responses.first.ok?).to be true
+      span = last_payload.dig(0, 0)
+      expect(span.fetch("metrics")).to include("_sampling_priority_v1" => 1.0)
+      expect(span.fetch("meta")).to include("_dd.origin" => "rum", "_dd.p.dm" => "-4")
+    end
+
+    {
+      "a non-array entry" => [["not an array"], TypeError],
+      "an entry of the wrong size" => [[[[], 1, nil]], ArgumentError],
+      "non-array spans" => [[["span", nil, nil, nil]], TypeError],
+      "a non-string origin" => [[[[], nil, :rum, nil]], TypeError],
+      "a non-integer priority" => [[[[], 1.0, nil, nil]], TypeError],
+      "an out-of-range priority" => [[[[], 2**31, nil, nil]], RangeError],
+      "a negative sampling mechanism" => [[[[], nil, nil, -1]], RangeError],
+    }.each do |description, (traces, error)|
+      it "rejects #{description}" do
+        expect { exporter._native_send_traces_v1(traces, false) }.to raise_error(error)
+      end
+    end
+
+    it "frees built chunks and spans when a span belongs to another trace", :native_transport_memcheck do
+      mixed = [make_span("first", trace_id: 1), make_span("second", trace_id: 2)]
+
+      20.times do
+        expect { exporter._native_send_traces_v1([[[make_span("ok")], 1, nil, nil], [mixed, nil, nil, nil]], false) }
+          .to raise_error(ArgumentError, /trace_id/)
+      end
+
+      GC.start
+      expect(exporter._native_send_traces_v1([[[make_span("valid")], nil, nil, nil]], false).first.ok?).to be true
+    end
+
+    it "frees pushed and untransferred spans when conversion fails", :native_transport_memcheck do
+      first = make_span("first", trace_id: 3)
+      second = make_span("second", trace_id: 3, meta: {"invalid" => Object.new})
+      allow(Datadog.logger).to receive(:warn).and_raise(RuntimeError, "logger boom")
+
+      20.times do
+        expect { exporter._native_send_traces_v1([[[first, second], 1, "rum", 4]], false) }
+          .to raise_error(RuntimeError, "logger boom")
+      end
+
+      GC.start
+      expect(exporter._native_send_traces_v1([[[make_span("valid")], nil, nil, nil]], false).first.ok?).to be true
+    end
   end
 
   describe "when conversion fails after a partial batch" do

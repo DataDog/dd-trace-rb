@@ -10,7 +10,9 @@ module Datadog
       def self.build_trace_flush: (untyped settings) -> untyped
       def self.build_sampler: (untyped settings) -> untyped
 
-      def self.build_native_transport: (untyped agent_settings) -> untyped
+      def self.build_native_transport: (untyped agent_settings, untyped settings) -> untyped
+
+      def self.native_v1_protocol?: (String? protocol_version) -> bool
 
       def self.ensure_priority_sampling: (untyped sampler, untyped settings) -> untyped
       def self.build_writer: (untyped settings, untyped agent_settings, ?Hash[Symbol, untyped] options) -> untyped

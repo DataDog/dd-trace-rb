@@ -506,6 +506,21 @@ module Datadog
                 o.type :bool
               end
 
+              # Trace protocol the native transport uses to send traces to the
+              # Agent: `"0.4"` or `"1.0"`. With `"1.0"`, traces are sent with
+              # the V1 protocol when the Agent supports it, and with v0.4
+              # otherwise. Ignored by the pure-Ruby HTTP transport.
+              #
+              # This option is recommended for internal use only.
+              #
+              # @default `DD_TRACE_AGENT_PROTOCOL_VERSION` environment variable, otherwise `nil` (v0.4)
+              # @return [String,nil]
+              option :agent_protocol_version do |o|
+                o.env Configuration::Ext::ENV_AGENT_PROTOCOL_VERSION
+                o.default nil
+                o.type :string, nilable: true
+              end
+
               # A custom writer instance.
               # The object must respect the {Datadog::Tracing::Writer} interface.
               #
