@@ -1,0 +1,6 @@
+{
+  "type": "Fixed",
+  "product": "Core",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6883",
+  "message": "Merge outgoing W3C `baggage` headers with existing application baggage instead of replacing them."
+}
