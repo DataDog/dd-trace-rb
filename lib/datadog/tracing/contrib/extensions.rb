@@ -282,26 +282,16 @@ module Datadog
 
             private
 
-            # Returns whether a configuration of `integration` other than the
-            # default configuration enables tracing for `matcher`.
-            #
-            # A String or Symbol matcher names a single value, so the configuration
-            # of a broader matcher that matches the value also applies to it.
+            # Returns whether the configuration that applies to the values that
+            # `matcher` describes, other than the default configuration, enables tracing.
             #
             # @param [Datadog::Tracing::Contrib::Integration] integration the integration
             # @param [Object] matcher integration-specific matcher
-            # @return [Boolean] whether a configuration other than the default
-            #   configuration enables tracing for `matcher`
+            # @return [Boolean] whether the described configuration enables tracing
             def described_configuration_enabled?(integration, matcher)
               return false unless integration.is_a?(Contrib::Configurable)
 
-              described_configuration = if matcher.is_a?(String) || matcher.is_a?(Symbol)
-                integration.matching_configuration(matcher)
-              else
-                configuration = integration.configuration(matcher)
-                configuration unless configuration.equal?(integration.default_configuration)
-              end
-
+              described_configuration = integration.described_configuration(matcher)
               described_configuration ? described_configuration.enabled : false
             end
           end

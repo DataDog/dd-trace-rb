@@ -286,6 +286,47 @@ RSpec.describe "Karafka patcher" do
         end
       end
     end
+
+    context "when tracing is disabled for the integration after a broader topic configuration enabled it" do
+      let(:topic_name) { "special_topic" }
+      let(:config_block) do
+        ->(c) {
+          c.tracing.instrument :karafka, describes: /special_/, enabled: true
+          c.tracing.instrument :karafka, enabled: false
+        }
+      end
+
+      it "yields each message of a topic that the topic configuration matches and creates a span for it" do
+        expect { |probe| messages.each(&probe) }.to yield_successive_args(message)
+        expect(span.resource).to eq "special_topic"
+      end
+
+      context "when a configuration block disables tracing for the topic name" do
+        before do
+          Datadog.configure do |c|
+            c.tracing.instrument(:karafka, describes: "special_topic") { |topic_settings| topic_settings.enabled = false }
+          end
+        end
+
+        it "yields each message of that topic without creating spans" do
+          expect { |probe| messages.each(&probe) }.to yield_successive_args(message)
+          expect(spans).to be_empty
+        end
+      end
+
+      context "when a configuration block disables tracing for the topic name given as a Symbol" do
+        before do
+          Datadog.configure do |c|
+            c.tracing.instrument(:karafka, describes: :special_topic) { |topic_settings| topic_settings.enabled = false }
+          end
+        end
+
+        it "yields each message of that topic without creating spans" do
+          expect { |probe| messages.each(&probe) }.to yield_successive_args(message)
+          expect(spans).to be_empty
+        end
+      end
+    end
   end
 
   describe "worker.processed" do

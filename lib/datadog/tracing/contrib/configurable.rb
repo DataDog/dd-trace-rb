@@ -44,6 +44,19 @@ module Datadog
             resolver.resolve(value)
           end
 
+          # Returns the configuration that applies to the values that `matcher`
+          # describes, which is the configuration added for `matcher`.
+          #
+          # Integrations whose matchers name single values override this method
+          # to return the configuration of a broader matcher that matches the value.
+          #
+          # @param [Object] matcher integration-specific matcher
+          # @return [Datadog::Tracing::Contrib::Configuration::Settings, nil] the configuration,
+          #   or `nil` when none applies
+          def described_configuration(matcher)
+            resolver.get(matcher)
+          end
+
           # Returns whether the integration is disabled.
           #
           # @return [Boolean] whether the default configuration disables the integration

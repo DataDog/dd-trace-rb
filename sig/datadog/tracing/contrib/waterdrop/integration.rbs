@@ -9,6 +9,8 @@ module Datadog
 
           include Contrib::Registerable::InstanceMethods
 
+          include Contrib::Karafka::TopicNameMatching
+
           @topic_configuration_source: Contrib::Configurable::InstanceMethods?
 
           @inheriting_configurations: Hash[Contrib::Configuration::Settings, Configuration::InheritedSettings]

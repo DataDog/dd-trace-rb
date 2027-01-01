@@ -5,6 +5,8 @@ module Datadog
         class Integration
           include Contrib::Integration
 
+          include TopicNameMatching
+
           @resolver: Contrib::Configuration::Resolvers::PatternResolver
 
           MINIMUM_VERSION: untyped

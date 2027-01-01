@@ -4,6 +4,7 @@ require_relative "../integration"
 require_relative "../configuration/resolvers/pattern_resolver"
 require_relative "configuration/settings"
 require_relative "patcher"
+require_relative "topic_name_matching"
 
 module Datadog
   module Tracing
@@ -12,6 +13,7 @@ module Datadog
         # Description of Kafka integration
         class Integration
           include Contrib::Integration
+          include TopicNameMatching
 
           # Minimum version of the Karafka library that we support
           # https://karafka.io/docs/Versions-Lifecycle-and-EOL/#versioning-strategy

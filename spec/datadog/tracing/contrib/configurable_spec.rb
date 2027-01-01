@@ -112,6 +112,20 @@ RSpec.describe Datadog::Tracing::Contrib::Configurable do
         end
       end
 
+      describe "#described_configuration" do
+        subject(:described_configuration) { configurable_object.described_configuration(:foo) }
+
+        context "when a configuration was added for the matcher" do
+          before { configurable_object.configure(:foo, service_name: "bar") }
+
+          it { is_expected.to be(configurable_object.configuration(:foo)) }
+        end
+
+        context "when no configuration was added for the matcher" do
+          it { is_expected.to be nil }
+        end
+      end
+
       describe "#disabled?" do
         subject(:disabled?) { configurable_object.disabled? }
 

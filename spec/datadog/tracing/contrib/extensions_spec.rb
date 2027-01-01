@@ -417,7 +417,36 @@ RSpec.describe Datadog::Tracing::Contrib::Extensions do
               end
             end
 
-            context "with a described configuration for a broader matcher enabled before the integration was disabled" do
+            context "with a described configuration enabled before the integration was disabled and a resolver of request objects" do
+              let(:integration_class) do
+                Class.new do
+                  include Datadog::Tracing::Contrib::Integration
+                  include Datadog::Tracing::Contrib::Configurable
+
+                  def resolver
+                    @resolver ||= Class.new(Datadog::Tracing::Contrib::Configuration::Resolver) do
+                      def resolve(request)
+                        configurations[request.host]
+                      end
+                    end.new
+                  end
+                end
+              end
+
+              before do
+                integration.configure("api.example.com", enabled: true)
+                integration.default_configuration.enabled = false
+              end
+
+              it "applies options for its matcher without instrumenting it" do
+                settings.send(:instrument, integration_name, describes: "api.example.com", service_name: "other")
+
+                expect(integration.configuration("api.example.com").service_name).to eq("other")
+                expect(settings.instrumented_integrations).to_not include(integration_name)
+              end
+            end
+
+            context "with a Proc-matched configuration enabled before the integration was disabled" do
               let(:integration_class) do
                 Class.new do
                   include Datadog::Tracing::Contrib::Integration
@@ -430,16 +459,13 @@ RSpec.describe Datadog::Tracing::Contrib::Extensions do
               end
 
               before do
-                integration.configure(/^orders-/, enabled: true)
+                integration.configure(->(host) { host.split(".").last == "com" }, enabled: true)
                 integration.default_configuration.enabled = false
               end
 
-              it "applies a configuration block for a name that the broader matcher matches without instrumenting it" do
-                settings.send(:instrument, integration_name, describes: "orders-priority") { |c| c.enabled = false }
-
-                expect(integration.resolve("orders-priority").enabled).to be false
-                expect(integration.resolve("orders-standard").enabled).to be true
-                expect(settings.instrumented_integrations).to_not include(integration_name)
+              it "does not apply options for a Symbol matcher that has no configuration" do
+                expect { settings.send(:instrument, integration_name, describes: :"api.example.com", service_name: "other") }
+                  .to_not change { integration.configurations.keys }
               end
             end
 

@@ -17,6 +17,8 @@ module Datadog
 
           def matching_configuration: (untyped value) -> Contrib::Configuration::Settings?
 
+          def described_configuration: (untyped matcher) -> Contrib::Configuration::Settings?
+
           def disabled?: () -> bool
 
           def configurations: () -> untyped

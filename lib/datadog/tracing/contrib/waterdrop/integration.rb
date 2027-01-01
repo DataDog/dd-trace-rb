@@ -2,6 +2,7 @@
 
 require_relative "../integration"
 require_relative "../configuration/resolvers/pattern_resolver"
+require_relative "../karafka/topic_name_matching"
 require_relative "configuration/inherited_settings"
 require_relative "configuration/settings"
 require_relative "patcher"
@@ -13,6 +14,7 @@ module Datadog
         # Description of WaterDrop integration
         class Integration
           include Contrib::Integration
+          include Contrib::Karafka::TopicNameMatching
 
           # WaterDrop added class-level instrumentation in version 2.8.8.rc1
           MINIMUM_VERSION = Gem::Version.new("2.8.8.rc1")
