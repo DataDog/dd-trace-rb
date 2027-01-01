@@ -3,6 +3,7 @@
 require "set"
 
 require_relative "../../core/configuration/settings"
+require_relative "configurable"
 
 # Datadog
 module Datadog
@@ -191,7 +192,7 @@ module Datadog
               # Described configurations enabled before the integration was
               # disabled keep tracing, so changes to them and opt-outs apply
               # while the integration is disabled.
-              updates_described_configuration = integration && configuration_name != :default &&
+              updates_described_configuration = !activates_integration && integration && configuration_name != :default &&
                 (options[:enabled] == false || described_configuration_enabled?(integration, configuration_name))
 
               if activates_integration || updates_described_configuration
@@ -281,18 +282,27 @@ module Datadog
 
             private
 
-            # Returns whether `integration` has a configuration for `matcher`
-            # that enables tracing.
+            # Returns whether a configuration of `integration` other than the
+            # default configuration enables tracing for `matcher`.
+            #
+            # A String or Symbol matcher names a single value, so the configuration
+            # of a broader matcher that matches the value also applies to it.
             #
             # @param [Datadog::Tracing::Contrib::Integration] integration the integration
             # @param [Object] matcher integration-specific matcher
-            # @return [Boolean] whether the configuration for `matcher` exists
-            #   and enables tracing
+            # @return [Boolean] whether a configuration other than the default
+            #   configuration enables tracing for `matcher`
             def described_configuration_enabled?(integration, matcher)
-              return false unless integration.respond_to?(:configuration)
+              return false unless integration.is_a?(Contrib::Configurable)
 
-              described_configuration = integration.configuration(matcher)
-              !described_configuration.equal?(integration.default_configuration) && described_configuration.enabled
+              described_configuration = if matcher.is_a?(String) || matcher.is_a?(Symbol)
+                integration.matching_configuration(matcher)
+              else
+                configuration = integration.configuration(matcher)
+                configuration unless configuration.equal?(integration.default_configuration)
+              end
+
+              described_configuration ? described_configuration.enabled : false
             end
           end
         end

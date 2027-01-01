@@ -247,17 +247,53 @@ RSpec.describe Datadog::Tracing::Contrib::Extensions do
 
                 expect(settings.instrumented_integrations).to_not include(integration_name)
               end
+            end
+          end
 
-              context "when given options for a describes matcher" do
-                let(:options) { {describes: /api\.example/, service_name: "other"} }
+          context "for a custom integration with a configuration accessor that takes no arguments" do
+            include_context "registry with integration" do
+              let(:integration) do
+                Class.new do
+                  attr_reader :default_configuration
 
-                it "does not configure or instrument it" do
-                  expect(integration).to_not receive(:configure)
+                  def initialize(default_configuration)
+                    @default_configuration = default_configuration
+                  end
 
-                  result
+                  def configuration
+                    default_configuration
+                  end
 
-                  expect(settings.instrumented_integrations).to_not include(integration_name)
-                end
+                  def configure(_matcher, _options)
+                  end
+                end.new(default_configuration)
+              end
+            end
+
+            let(:default_configuration) { double("default configuration", enabled: default_configuration_enabled) }
+            let(:options) { {describes: /api\.example/, service_name: "other"} }
+
+            context "when its default configuration is enabled" do
+              let(:default_configuration_enabled) { true }
+
+              it "configures the described configuration and instruments it" do
+                expect(integration).to receive(:configure).with(/api\.example/, {service_name: "other"})
+
+                result
+
+                expect(settings.instrumented_integrations).to include(integration_name => integration)
+              end
+            end
+
+            context "when its default configuration is disabled" do
+              let(:default_configuration_enabled) { false }
+
+              it "does not configure or instrument it" do
+                expect(integration).to_not receive(:configure)
+
+                result
+
+                expect(settings.instrumented_integrations).to_not include(integration_name)
               end
             end
           end
@@ -377,6 +413,32 @@ RSpec.describe Datadog::Tracing::Contrib::Extensions do
                 settings.send(:instrument, integration_name, describes: /api\.example/, service_name: "other")
 
                 expect(integration.configuration(/api\.example/).service_name).to eq("other")
+                expect(settings.instrumented_integrations).to_not include(integration_name)
+              end
+            end
+
+            context "with a described configuration for a broader matcher enabled before the integration was disabled" do
+              let(:integration_class) do
+                Class.new do
+                  include Datadog::Tracing::Contrib::Integration
+                  include Datadog::Tracing::Contrib::Configurable
+
+                  def resolver
+                    @resolver ||= Datadog::Tracing::Contrib::Configuration::Resolvers::PatternResolver.new
+                  end
+                end
+              end
+
+              before do
+                integration.configure(/^orders-/, enabled: true)
+                integration.default_configuration.enabled = false
+              end
+
+              it "applies a configuration block for a name that the broader matcher matches without instrumenting it" do
+                settings.send(:instrument, integration_name, describes: "orders-priority") { |c| c.enabled = false }
+
+                expect(integration.resolve("orders-priority").enabled).to be false
+                expect(integration.resolve("orders-standard").enabled).to be true
                 expect(settings.instrumented_integrations).to_not include(integration_name)
               end
             end
