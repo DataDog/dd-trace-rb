@@ -20,6 +20,7 @@ module Datadog
         BAGGAGE_TAG_KEYS_MATCH_ALL = ["*"].freeze
         SAFE_CHARACTERS_KEY = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789$!#&'*+-.^_`|~"
         SAFE_CHARACTERS_VALUE = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789$!#&'()*+-./:<>?@[]^_`{|}~"
+        INJECTED_BAGGAGE_MEMBERS_BY_CARRIER = ObjectSpace::WeakMap.new
 
         def initialize(
           fetcher:,
@@ -37,25 +38,37 @@ module Datadog
           tracer_baggage = digest.baggage.reject { |k, v| k.nil? || v.nil? }
           return if tracer_baggage.empty?
 
-          baggage_items = merge_baggage_for_injection(data, tracer_baggage)
-          return if baggage_items.empty?
+          merge_result = merge_baggage_for_injection(data, tracer_baggage)
+          preserved_wire = merge_result[:preserved_wire]
+          tracer_items = merge_result[:tracer]
+          return if preserved_wire.empty? && tracer_items.empty?
 
           begin
-            if baggage_items.size > DD_TRACE_BAGGAGE_MAX_ITEMS
+            tracer_item_limit = DD_TRACE_BAGGAGE_MAX_ITEMS - preserved_wire.size
+            if tracer_item_limit.negative?
               ::Datadog.logger.warn("Baggage item limit (#{DD_TRACE_BAGGAGE_MAX_ITEMS}) exceeded, dropping excess items")
-              # Record telemetry for item count truncation
               record_telemetry_metric(
                 "context_header.truncated",
                 1,
                 {"header_style" => "baggage", "truncation_reason" => "baggage_item_count_exceeded"},
               )
-              baggage_items = baggage_items.first(DD_TRACE_BAGGAGE_MAX_ITEMS)
+              preserved_wire = preserved_wire.first(DD_TRACE_BAGGAGE_MAX_ITEMS)
+              tracer_item_limit = 0
+            elsif tracer_items.size > tracer_item_limit
+              ::Datadog.logger.warn("Baggage item limit (#{DD_TRACE_BAGGAGE_MAX_ITEMS}) exceeded, dropping excess items")
+              record_telemetry_metric(
+                "context_header.truncated",
+                1,
+                {"header_style" => "baggage", "truncation_reason" => "baggage_item_count_exceeded"},
+              )
+              tracer_items = tracer_items.to_a.first(tracer_item_limit).to_h
             end
 
-            encoded_items = []
-            total_size = 0
+            encoded_items = preserved_wire.dup
+            total_size = encoded_items.empty? ? 0 : encoded_items.join(",").bytesize
+            injected_members = {}
 
-            baggage_items.each do |key, value|
+            tracer_items.each do |key, value|
               item = "#{encode_item(key, SAFE_CHARACTERS_KEY)}=#{encode_item(value, SAFE_CHARACTERS_VALUE)}"
               item_size = item.bytesize + (encoded_items.empty? ? 0 : 1) # +1 for comma if not first item
               if total_size + item_size > DD_TRACE_BAGGAGE_MAX_BYTES
@@ -69,13 +82,16 @@ module Datadog
                 break # stop adding items when size limit is reached
               end
               encoded_items << item
+              injected_members[key] = item
               total_size += item_size
             end
 
             # edge case where a single item is too large
             return if encoded_items.empty?
 
+            remove_baggage_header_variants!(data)
             data[@baggage_key] = encoded_items.join(",")
+            INJECTED_BAGGAGE_MEMBERS_BY_CARRIER[data] = injected_members
 
             # Record telemetry for successful injection
             record_telemetry_metric("context_header_style.injected", 1, {"header_style" => "baggage"})
@@ -110,24 +126,134 @@ module Datadog
 
         # Merges any existing `baggage` header in +data+ with tracer baggage.
         # Tracer entries override existing members with the same key, per W3C mutating baggage.
+        # Existing members are kept in wire form to preserve properties, percent-encoding, and `+`.
+        #
+        # @return [Hash{Symbol => Object}] `:preserved_wire` (Array<String>), `:tracer` (Hash<String, String>)
         def merge_baggage_for_injection(data, tracer_baggage)
-          existing_header = data[@baggage_key]
-          existing_baggage = if existing_header.nil? || existing_header.to_s.empty?
-            {}
-          else
-            parse_baggage_header(existing_header)
+          existing_header = read_baggage_header_for_merge(data)
+          previously_injected = INJECTED_BAGGAGE_MEMBERS_BY_CARRIER[data] || {}
+          preserved_wire = []
+
+          unless header_value_empty?(existing_header)
+            split_baggage_list_members(existing_header).each do |member|
+              key = decode_baggage_list_member_key(member)
+              next unless key
+
+              next if tracer_baggage.key?(key)
+
+              wire_member = member.strip
+              next if !previously_injected.empty? && previously_injected[key] == wire_member
+
+              preserved_wire << wire_member
+            end
           end
 
-          return tracer_baggage if existing_baggage.empty?
+          {
+            preserved_wire: preserved_wire,
+            tracer: tracer_baggage,
+          }
+        end
 
-          merged = []
-          existing_baggage.each_key do |key|
-            merged << [key, tracer_baggage.fetch(key, existing_baggage[key])]
+        def read_baggage_header_for_merge(data)
+          value = read_carrier_header(data, @baggage_key)
+          normalized = normalize_header_value(value)
+          return normalized unless header_value_empty?(normalized)
+
+          read_case_insensitive_baggage_header(data)
+        end
+
+        def read_carrier_header(data, key)
+          return data[key] if data.respond_to?(:[])
+
+          nil
+        end
+
+        def read_case_insensitive_baggage_header(data)
+          return nil unless data.respond_to?(:each)
+
+          found = nil
+          exact_match = false
+          data.each do |carrier_key, carrier_value|
+            next unless carrier_key.to_s.downcase == @baggage_key.downcase
+
+            if carrier_key.to_s == @baggage_key
+              exact_match = true
+              found = carrier_value
+              break
+            end
+            found = carrier_value unless exact_match
           end
-          tracer_baggage.each_key do |key|
-            merged << [key, tracer_baggage[key]] unless existing_baggage.key?(key)
+
+          normalized = normalize_header_value(found)
+          header_value_empty?(normalized) ? nil : normalized
+        end
+
+        def normalize_header_value(value)
+          return nil if value.nil?
+
+          if value.is_a?(Array)
+            return nil if value.empty?
+
+            return value.join(",")
           end
-          merged.to_h
+
+          value
+        end
+
+        def header_value_empty?(value)
+          return true if value.nil?
+
+          if value.is_a?(Array)
+            return value.empty?
+          end
+
+          value.to_s.empty?
+        end
+
+        def split_baggage_list_members(baggage_header)
+          baggage_header = baggage_header.to_s
+          return [] if baggage_header.empty?
+
+          members = []
+          baggage_header.split(",").each do |member|
+            stripped = member.strip
+            next if stripped.empty?
+
+            members << stripped
+          end
+          members
+        end
+
+        def decode_baggage_list_member_key(member)
+          key_encoded, = member.split("=", 2)
+          return nil unless key_encoded
+
+          decode_baggage_list_component(key_encoded.strip)
+        end
+
+        def decode_baggage_list_component(component)
+          URI.decode_www_form_component(component.gsub("+", "%2B"))
+        rescue ArgumentError
+          nil
+        end
+
+        def remove_baggage_header_variants!(data)
+          return unless data.respond_to?(:each)
+
+          keys_to_remove = []
+          data.each do |carrier_key, _|
+            next if carrier_key.to_s == @baggage_key
+
+            keys_to_remove << carrier_key if carrier_key.to_s.downcase == @baggage_key.downcase
+          end
+
+          keys_to_remove.each do |carrier_key|
+            if data.respond_to?(:delete)
+              data.delete(carrier_key)
+            elsif data.respond_to?(:[]=)
+              data[carrier_key] = nil
+            end
+          end
         end
 
         def encode_item(item, safe_characters)
