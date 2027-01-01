@@ -4,6 +4,7 @@ require_relative "../../metadata/ext"
 require_relative "../analytics"
 require_relative "ext"
 require_relative "../span_attribute_schema"
+require_relative "data_streams"
 
 module Datadog
   module Tracing
@@ -20,8 +21,13 @@ module Datadog
         class Handler < Seahorse::Client::Handler
           def call(context)
             Tracing.trace(Ext::SPAN_COMMAND) do |span|
-              @handler.call(context).tap do
-                annotate!(span, ParsedContext.new(context))
+              parsed = ParsedContext.new(context)
+              service = parsed.safely(:resource, "").split(".").first
+              operation = parsed.safely(:operation)
+              DataStreams.before_request(service, operation, context)
+              @handler.call(context).tap do |response|
+                annotate!(span, parsed)
+                DataStreams.after_response(service, operation, context, response)
               end
             end
           end
@@ -51,14 +57,13 @@ module Datadog
             aws_service = span.resource.split(".")[0]
             span.set_tag(Ext::TAG_AWS_SERVICE, aws_service)
             params = context.safely(:params)
-            if (handler = Datadog::Tracing::Contrib::Aws::SERVICE_HANDLERS[aws_service])
-              handler.add_tags(span, params)
-            end
+            handler = Datadog::Tracing::Contrib::Aws::SERVICE_HANDLERS[aws_service]
+            handler&.add_tags(span, params)
 
             if configuration[:peer_service]
               span.set_tag(
                 Tracing::Metadata::Ext::TAG_PEER_SERVICE,
-                configuration[:peer_service]
+                configuration[:peer_service],
               )
             end
 
@@ -85,6 +90,9 @@ module Datadog
             span.set_tag(Tracing::Metadata::Ext::HTTP::TAG_STATUS_CODE, context.safely(:status_code))
 
             Contrib::SpanAttributeSchema.set_peer_service!(span, Ext::PEER_SERVICE_SOURCES)
+
+            # Last, so a failure here keeps every tag above.
+            handler&.add_owner_tags(span, params, context)
           rescue => e
             Datadog.logger.error("#{e.class}: #{e.message}")
             Datadog::Core::Telemetry::Logger.report(e)

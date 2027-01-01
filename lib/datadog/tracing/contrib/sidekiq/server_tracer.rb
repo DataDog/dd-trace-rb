@@ -6,6 +6,7 @@ require_relative "ext"
 require_relative "utils"
 require_relative "../utils/quantization/hash_formatter"
 require_relative "distributed/propagation"
+require_relative "data_streams"
 
 module Datadog
   module Tracing
@@ -23,6 +24,14 @@ module Datadog
           end
 
           def call(worker, job, queue) # rubocop:disable Metrics/MethodLength
+            unless Datadog::Tracing.enabled?
+              return DataStreams.consume(job, queue) { yield } unless @distributed_tracing
+
+              return Datadog::Tracing.continue_trace!(Sidekiq.extract(job)) do
+                DataStreams.consume(job, queue) { yield }
+              end
+            end
+
             resource = job_resource(job)
 
             if @distributed_tracing
@@ -34,7 +43,7 @@ module Datadog
               Ext::SPAN_JOB,
               service: @sidekiq_service,
               type: Datadog::Tracing::Metadata::Ext::AppTypes::TYPE_WORKER,
-              on_error: @on_error
+              on_error: @on_error,
             ) do |span|
               span.set_tag(Datadog::Tracing::Metadata::Ext::TAG_SVC_SRC, Ext::TAG_COMPONENT)
               span.resource = resource
@@ -46,7 +55,7 @@ module Datadog
 
               span.set_tag(
                 Datadog::Tracing::Metadata::Ext::TAG_KIND,
-                Datadog::Tracing::Metadata::Ext::SpanKind::TAG_CONSUMER
+                Datadog::Tracing::Metadata::Ext::SpanKind::TAG_CONSUMER,
               )
 
               # Set analytics sample rate
@@ -67,12 +76,12 @@ module Datadog
               enqueued_at *= Ext::SIDEKIQ_8_SECONDS_PER_INTEGER if enqueued_at.is_a?(Integer)
               span.set_tag(Ext::TAG_JOB_DELAY, 1000.0 * (Core::Utils::Time.now.utc.to_f - enqueued_at.to_f))
 
-              args = job["args"]
+              args = job_args(job)
               if args && !args.empty?
                 span.set_tag(Ext::TAG_JOB_ARGS, Contrib::Utils::Quantization::HashFormatter.format(args, @quantize[:args] || {}))
               end
 
-              yield
+              DataStreams.consume(job, queue) { yield }
             end
           end
 

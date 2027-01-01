@@ -173,6 +173,7 @@ appraise 'httprb-5' do
 end
 
 build_coverage_matrix('stripe', min: '5.15.0')
+build_coverage_matrix('store_model', min: '1.0.0')
 build_coverage_matrix('opensearch', [2], gem: 'opensearch-ruby')
 build_coverage_matrix('elasticsearch', [7])
 build_coverage_matrix('faraday', min: '0.14.0', meta: { latest: { 'faraday-follow_redirects' => nil } })
@@ -197,6 +198,12 @@ end
 appraise 'sneakers' do
   gem 'sneakers', '= 2.12.0' # Sneakers is not receiving updates anymore and 2.12.0 is the last version
 end
+
+build_coverage_matrix('active-record', [6], gem: 'activerecord', meta: {
+  'mysql2' => '< 1',
+  'pg' => '>= 0.18.4',
+  'sqlite3' => '~> 1.4.1',
+})
 
 appraise 'relational_db' do
   gem 'activerecord', '~> 6.0.0'
@@ -264,11 +271,6 @@ end
 
 appraise 'opentelemetry' do
   gem 'opentelemetry-sdk', '~> 1.1'
-end
-
-appraise 'opentelemetry_otlp' do
-  gem 'opentelemetry-sdk', '~> 1.1'
-  gem 'opentelemetry-exporter-otlp'
 end
 
 appraise 'presto-client' do

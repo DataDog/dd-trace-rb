@@ -6,6 +6,7 @@ require_relative "../event"
 require_relative "../ext"
 require_relative "../../analytics"
 require_relative "../../utils/database"
+require_relative "../../aws/rds_endpoint"
 require_relative "../../../../core/telemetry/logger"
 
 module Datadog
@@ -20,17 +21,15 @@ module Datadog
             EVENT_NAME = "sql.active_record"
             PAYLOAD_CACHE = "CACHE"
 
-            module_function
-
-            def event_name
+            def self.event_name
               self::EVENT_NAME
             end
 
-            def span_name
+            def self.span_name
               Ext::SPAN_SQL
             end
 
-            def on_start(span, event, _id, payload)
+            def self.on_start(span, event, _id, payload)
               config = Utils.connection_config(payload[:connection], payload[:connection_id])
               settings = Datadog.configuration.tracing[:active_record, config]
               adapter_name = Contrib::Utils::Database.normalize_vendor(config[:adapter])
@@ -64,7 +63,12 @@ module Datadog
               span.set_tag(Contrib::Ext::DB::TAG_INSTANCE, config[:database])
               span.set_tag(Ext::TAG_DB_NAME, config[:database])
               span.set_tag(Ext::TAG_DB_CACHED, cached) if cached
-              span.set_tag(Tracing::Metadata::Ext::NET::TAG_TARGET_HOST, config[:host]) if config[:host]
+              if config[:host]
+                span.set_tag(Tracing::Metadata::Ext::NET::TAG_TARGET_HOST, config[:host])
+                if Datadog.configuration.tracing.rds_tags_enabled
+                  Contrib::Utils::Database.set_rds_endpoint_tags(span, Contrib::Aws::RDSEndpoint.parse(config[:host]))
+                end
+              end
               span.set_tag(Tracing::Metadata::Ext::NET::TAG_TARGET_PORT, config[:port]) if config[:port]
             rescue => e
               Datadog.logger.error("#{e.class}: #{e.message}")

@@ -19,9 +19,17 @@ concurrency:
 
 jobs:
   # ADD NEW RUBIES HERE
+  ruby-41:
+    name: "Ruby 4.1"
+    uses: $/.github/workflows/_unit_test.yml
+    with:
+      engine: ruby
+      version: "4.1"
+      alias: ruby-41
+
   ruby-40:
     name: "Ruby 4.0"
-    uses: ./.github/workflows/_unit_test.yml
+    uses: $/.github/workflows/_unit_test.yml
     with:
       engine: ruby
       version: "4.0"
@@ -29,7 +37,7 @@ jobs:
 
   ruby-34:
     name: "Ruby 3.4"
-    uses: ./.github/workflows/_unit_test.yml
+    uses: $/.github/workflows/_unit_test.yml
     with:
       engine: ruby
       version: "3.4"
@@ -37,7 +45,7 @@ jobs:
 
   ruby-33:
     name: "Ruby 3.3"
-    uses: ./.github/workflows/_unit_test.yml
+    uses: $/.github/workflows/_unit_test.yml
     with:
       engine: ruby
       version: "3.3"
@@ -45,7 +53,7 @@ jobs:
 
   ruby-32:
     name: "Ruby 3.2"
-    uses: ./.github/workflows/_unit_test.yml
+    uses: $/.github/workflows/_unit_test.yml
     with:
       engine: ruby
       version: "3.2"
@@ -53,7 +61,7 @@ jobs:
 
   ruby-31:
     name: "Ruby 3.1"
-    uses: ./.github/workflows/_unit_test.yml
+    uses: $/.github/workflows/_unit_test.yml
     with:
       engine: ruby
       version: "3.1"
@@ -61,7 +69,7 @@ jobs:
 
   ruby-30:
     name: "Ruby 3.0"
-    uses: ./.github/workflows/_unit_test.yml
+    uses: $/.github/workflows/_unit_test.yml
     with:
       engine: ruby
       version: "3.0"
@@ -69,7 +77,7 @@ jobs:
 
   ruby-27:
     name: "Ruby 2.7"
-    uses: ./.github/workflows/_unit_test.yml
+    uses: $/.github/workflows/_unit_test.yml
     with:
       engine: ruby
       version: "2.7"
@@ -77,7 +85,7 @@ jobs:
 
   ruby-26:
     name: "Ruby 2.6"
-    uses: ./.github/workflows/_unit_test.yml
+    uses: $/.github/workflows/_unit_test.yml
     with:
       engine: ruby
       version: "2.6"
@@ -85,7 +93,7 @@ jobs:
 
   ruby-25:
     name: "Ruby 2.5"
-    uses: ./.github/workflows/_unit_test.yml
+    uses: $/.github/workflows/_unit_test.yml
     with:
       engine: ruby
       version: "2.5"
@@ -98,7 +106,7 @@ jobs:
     permissions:
       id-token: write
     container:
-      image: datadog/ci:v3.7.1
+      image: datadog/ci:v5.7.0 # MANUAL-PIN: datadog/ci
       env:
         DD_ENV: ci
         DATADOG_SITE: datadoghq.com
@@ -106,6 +114,7 @@ jobs:
         DD_GIT_REPOSITORY_URL: "${{ github.repositoryUrl }}"
     needs:
       # ADD NEW RUBIES HERE
+      - ruby-41
       - ruby-40
       - ruby-34
       - ruby-33
@@ -140,14 +149,16 @@ jobs:
           DD_GIT_COMMIT_SHA: ${{ github.sha }}
         run: echo "DD_GIT_COMMIT_SHA=$DD_GIT_COMMIT_SHA" >> "$GITHUB_ENV"
       - run: echo "$DD_GIT_COMMIT_SHA"
-      - name: Get Datadog credentials via dd-sts
-        id: dd-sts
-        uses: DataDog/dd-sts-action@639d841c72f15e4e77747bd726ef8105ce971da2
+      - name: Get Datadog credentials via datadog-wif
+        id: dd-wif
+        uses: DataDog/datadog-workload-identity-federation-github-action/intake@c99aa70b13689969f606ae732c7f9eaaeb44cd70 # v1.1.0
         with:
-          policy: public-datadog-dd-trace-rb
+          org_uuid: 8dee7c38-00cb-11ea-a77b-8b5a08d3b091 # Datadog HQ (org 2)
+          site: datadoghq.com
+          exchange_retries: "5"
       - name: Upload junit reports
         env:
-          DD_API_KEY: ${{ steps.dd-sts.outputs.api_key }}
+          DD_API_KEY: ${{ steps.dd-wif.outputs.api_key }}
         run: datadog-ci junit upload --verbose tmp/rspec/
 
   coverage:
@@ -157,6 +168,7 @@ jobs:
       id-token: write
     needs:
       # ADD NEW RUBIES HERE
+      - ruby-41
       - ruby-40
       - ruby-34
       - ruby-33
@@ -167,7 +179,7 @@ jobs:
       - ruby-26
       - ruby-25
     container:
-      image: datadog/ci:v5.7.0
+      image: datadog/ci:v5.7.0 # MANUAL-PIN: datadog/ci
       env:
         DD_ENV: ci
         DATADOG_SITE: datadoghq.com
@@ -181,14 +193,16 @@ jobs:
           path: tmp/coverage
           pattern: coverage-*
           merge-multiple: true
-      - name: Get Datadog credentials via dd-sts
-        id: dd-sts
-        uses: DataDog/dd-sts-action@639d841c72f15e4e77747bd726ef8105ce971da2
+      - name: Get Datadog credentials via datadog-wif
+        id: dd-wif
+        uses: DataDog/datadog-workload-identity-federation-github-action/intake@c99aa70b13689969f606ae732c7f9eaaeb44cd70 # v1.1.0
         with:
-          policy: public-datadog-dd-trace-rb
+          org_uuid: 8dee7c38-00cb-11ea-a77b-8b5a08d3b091 # Datadog HQ (org 2)
+          site: datadoghq.com
+          exchange_retries: "5"
       - name: Upload coverage reports to Datadog
         env:
-          DD_API_KEY: ${{ steps.dd-sts.outputs.api_key }}
+          DD_API_KEY: ${{ steps.dd-wif.outputs.api_key }}
         run: |
           for container_dir in tmp/coverage/versions/*/*/; do
             alias_name=$(basename "$(dirname "$container_dir")")
@@ -202,6 +216,7 @@ jobs:
     runs-on: ubuntu-24.04
     needs:
       # ADD NEW RUBIES HERE
+      - ruby-41
       - ruby-40
       - ruby-34
       - ruby-33

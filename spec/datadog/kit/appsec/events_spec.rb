@@ -67,7 +67,7 @@ RSpec.describe Datadog::Kit::AppSec::Events do
           .to change { span.tags }.to include(
             "usr.id" => "42",
             "usr.login" => "42",
-            "appsec.events.users.login.success.usr.login" => "42"
+            "appsec.events.users.login.success.usr.login" => "42",
           )
       end
     end
@@ -78,7 +78,7 @@ RSpec.describe Datadog::Kit::AppSec::Events do
           .to change { span.tags }.to include(
             "usr.id" => "42",
             "usr.login" => "hey",
-            "appsec.events.users.login.success.usr.login" => "hey"
+            "appsec.events.users.login.success.usr.login" => "hey",
           )
       end
     end
@@ -89,7 +89,7 @@ RSpec.describe Datadog::Kit::AppSec::Events do
           .to change { span.tags }.to include(
             "usr.id" => "42",
             "usr.login" => "hey",
-            "appsec.events.users.login.success.usr.login" => "hey"
+            "appsec.events.users.login.success.usr.login" => "hey",
           )
       end
     end
@@ -100,7 +100,7 @@ RSpec.describe Datadog::Kit::AppSec::Events do
           .to change { span.tags }.to include(
             "usr.id" => "42",
             "usr.login" => "hey",
-            "appsec.events.users.login.success.usr.login" => "hey"
+            "appsec.events.users.login.success.usr.login" => "hey",
           )
       end
     end
@@ -111,7 +111,7 @@ RSpec.describe Datadog::Kit::AppSec::Events do
           .to change { span.tags }.to include(
             "usr.id" => "42",
             "usr.login" => "hey",
-            "appsec.events.users.login.success.usr.login" => "hey"
+            "appsec.events.users.login.success.usr.login" => "hey",
           )
       end
     end
@@ -121,7 +121,7 @@ RSpec.describe Datadog::Kit::AppSec::Events do
         expect { described_class.track_login_success(trace_op, user: {id: "42"}) }
           .to change { span.tags }.to include(
             "appsec.events.users.login.success.track" => "true",
-            "_dd.appsec.events.users.login.success.sdk" => "true"
+            "_dd.appsec.events.users.login.success.sdk" => "true",
           )
       end
     end
@@ -146,7 +146,7 @@ RSpec.describe Datadog::Kit::AppSec::Events do
         expect(span.tags).to include(
           "appsec.events.users.login.success.track" => "true",
           "appsec.events.users.login.success.usr.login" => "42",
-          "_dd.appsec.events.users.login.success.sdk" => "true"
+          "_dd.appsec.events.users.login.success.sdk" => "true",
         )
       end
     end
@@ -157,7 +157,7 @@ RSpec.describe Datadog::Kit::AppSec::Events do
         expect(span.tags).to include(
           "appsec.events.users.login.success.track" => "true",
           "appsec.events.users.login.success.usr.login" => "test-42",
-          "_dd.appsec.events.users.login.success.sdk" => "true"
+          "_dd.appsec.events.users.login.success.sdk" => "true",
         )
       end
     end
@@ -177,6 +177,19 @@ RSpec.describe Datadog::Kit::AppSec::Events do
         described_class.track_login_success(trace_op, user: user_argument, foo: "bar")
       end
       expect(user_argument).to eql(user_argument_dup)
+    end
+
+    it "sends a single login success event with user data to AppSec" do
+      gateway = Datadog::AppSec::Instrumentation.gateway
+      allow(gateway).to receive(:push)
+
+      trace_op.measure("root") do
+        described_class.track_login_success(trace_op, user: {id: "42", login: "hey"})
+      end
+
+      expect(gateway).to have_received(:push).once
+      expect(gateway).to have_received(:push)
+        .with("identity.login_success", {framework: "sdk", user_id: "42", user_login: "hey", session_id: nil})
     end
 
     it_behaves_like "uses AppSec context" do
@@ -202,6 +215,18 @@ RSpec.describe Datadog::Kit::AppSec::Events do
         expect { described_class.track_login_failure(trace_op, user_id: "42", user_exists: true, "usr.login": "hey") }
           .to change { span.tags }.to include("appsec.events.users.login.failure.usr.login" => "hey")
       end
+    end
+
+    it "sends a single login failure event with only the user login to AppSec" do
+      gateway = Datadog::AppSec::Instrumentation.gateway
+      allow(gateway).to receive(:push)
+
+      trace_op.measure("root") do
+        described_class.track_login_failure(trace_op, user_id: "42", user_exists: true, "usr.login": "hey")
+      end
+
+      expect(gateway).to have_received(:push).once
+      expect(gateway).to have_received(:push).with("identity.login_failure", {framework: "sdk", user_login: "hey"})
     end
 
     it "sets additional user login data from other string keys as tags", ruby: ">= 2.7" do
@@ -291,7 +316,7 @@ RSpec.describe Datadog::Kit::AppSec::Events do
           .to change { span.tags }.to include(
             "usr.id" => "42",
             "usr.login" => "42",
-            "appsec.events.users.signup.usr.login" => "42"
+            "appsec.events.users.signup.usr.login" => "42",
           )
       end
     end
@@ -302,7 +327,7 @@ RSpec.describe Datadog::Kit::AppSec::Events do
           .to change { span.tags }.to include(
             "usr.id" => "42",
             "usr.login" => "hey",
-            "appsec.events.users.signup.usr.login" => "hey"
+            "appsec.events.users.signup.usr.login" => "hey",
           )
       end
     end
@@ -313,7 +338,7 @@ RSpec.describe Datadog::Kit::AppSec::Events do
           .to change { span.tags }.to include(
             "usr.id" => "42",
             "usr.login" => "hey",
-            "appsec.events.users.signup.usr.login" => "hey"
+            "appsec.events.users.signup.usr.login" => "hey",
           )
       end
     end
@@ -324,7 +349,7 @@ RSpec.describe Datadog::Kit::AppSec::Events do
           .to change { span.tags }.to include(
             "usr.id" => "42",
             "usr.login" => "hey",
-            "appsec.events.users.signup.usr.login" => "hey"
+            "appsec.events.users.signup.usr.login" => "hey",
           )
       end
     end
@@ -335,7 +360,7 @@ RSpec.describe Datadog::Kit::AppSec::Events do
           .to change { span.tags }.to include(
             "usr.id" => "42",
             "usr.login" => "hey",
-            "appsec.events.users.signup.usr.login" => "hey"
+            "appsec.events.users.signup.usr.login" => "hey",
           )
       end
     end
@@ -345,7 +370,7 @@ RSpec.describe Datadog::Kit::AppSec::Events do
         expect { described_class.track_signup(trace_op, user: {id: "42"}) }
           .to change { span.tags }.to include(
             "appsec.events.users.signup.track" => "true",
-            "_dd.appsec.events.users.signup.sdk" => "true"
+            "_dd.appsec.events.users.signup.sdk" => "true",
           )
       end
     end
@@ -379,6 +404,19 @@ RSpec.describe Datadog::Kit::AppSec::Events do
         described_class.track_signup(trace_op, user: user_argument, foo: "bar")
       end
       expect(user_argument).to eql(user_argument_dup)
+    end
+
+    it "sends a single signup event with user data to AppSec" do
+      gateway = Datadog::AppSec::Instrumentation.gateway
+      allow(gateway).to receive(:push)
+
+      trace_op.measure("root") do
+        described_class.track_signup(trace_op, user: {id: "42", login: "hey"})
+      end
+
+      expect(gateway).to have_received(:push).once
+      expect(gateway).to have_received(:push)
+        .with("identity.signup", {framework: "sdk", user_id: "42", user_login: "hey", session_id: nil})
     end
 
     it_behaves_like "uses AppSec context" do

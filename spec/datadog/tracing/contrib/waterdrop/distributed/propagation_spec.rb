@@ -3,6 +3,7 @@
 require "datadog/tracing/contrib/support/spec_helper"
 require "waterdrop"
 require "datadog"
+require "datadog/tracing/contrib/kafka/distributed/shared_examples"
 
 RSpec.describe Datadog::Tracing::Contrib::WaterDrop::Distributed::Propagation do
   subject(:propagation) do
@@ -10,7 +11,7 @@ RSpec.describe Datadog::Tracing::Contrib::WaterDrop::Distributed::Propagation do
       propagation_style_inject: Datadog.configuration.tracing.propagation_style_inject,
       propagation_style_extract: Datadog.configuration.tracing.propagation_style_extract,
       propagation_extract_first: Datadog.configuration.tracing.propagation_extract_first,
-      propagation_behavior_extract: Datadog.configuration.tracing.propagation_behavior_extract
+      propagation_behavior_extract: Datadog.configuration.tracing.propagation_behavior_extract,
     )
   end
 
@@ -29,4 +30,6 @@ RSpec.describe Datadog::Tracing::Contrib::WaterDrop::Distributed::Propagation do
       expect(propagation.instance_variable_get(:@propagation_styles)[style]).to_not be_nil
     end
   end
+
+  it_behaves_like "trace extraction from Kafka message headers"
 end

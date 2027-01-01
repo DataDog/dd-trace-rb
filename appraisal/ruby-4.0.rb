@@ -102,6 +102,7 @@ appraise 'httprb-5' do
 end
 
 build_coverage_matrix('stripe', min: '5.15.0')
+build_coverage_matrix('store_model', min: '1.0.0')
 build_coverage_matrix('opensearch', [2], gem: 'opensearch-ruby')
 build_coverage_matrix('elasticsearch', [7])
 build_coverage_matrix('faraday', meta: { 'faraday-follow_redirects' => nil })
@@ -130,6 +131,12 @@ build_coverage_matrix('kicks', min: '3.0.0')
 appraise 'sneakers' do
   gem 'sneakers', '= 2.12.0' # Sneakers is not receiving updates anymore and 2.12.0 is the last version
 end
+
+build_coverage_matrix('active-record', [7, 8], gem: 'activerecord', meta: {
+  'mysql2' => ['>= 0.5.3', '!= 0.5.7'],
+  'pg' => nil,
+  'sqlite3' => '>= 1.4.2',
+})
 
 appraise 'relational_db' do
   # ActiveRecord locked because tests are failing with 7.1, which was attempted as a part of Ruby 3.4 testing in CI.
@@ -223,12 +230,6 @@ appraise 'opentelemetry' do
   gem 'opentelemetry-exporter-otlp-logs', '>= 0.1'
   # opentelemetry-metrics-sdk 0.11+ requires opentelemetry-common >= 0.23.0 (for time_in_nanoseconds)
   gem "opentelemetry-common", ">= 0.23.0"
-end
-
-appraise 'opentelemetry_otlp' do
-  gem 'opentelemetry-api', '< 1.5' # Context is kept in `Thread.current#[]`
-  gem 'opentelemetry-sdk', '~> 1.1'
-  gem 'opentelemetry-exporter-otlp'
 end
 
 appraise 'opentelemetry_otlp_1_5' do

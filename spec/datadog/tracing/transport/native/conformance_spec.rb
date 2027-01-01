@@ -128,7 +128,7 @@ RSpec.describe "Native transport wire-level conformance" do
     agent_settings = Struct.new(:url, :timeout_seconds).new("http://127.0.0.1:#{@mock_agent.port}", 30)
     @transport = Datadog::Tracing::Transport::Native::Transport.new(
       agent_settings: agent_settings,
-      logger: Logger.new(File::NULL)
+      logger: Logger.new(File::NULL),
     )
 
     example.run
@@ -173,6 +173,23 @@ RSpec.describe "Native transport wire-level conformance" do
     end
   end
 
+  describe "client-computed top-level header" do
+    it "tells the Agent to use the tracer's top-level markings" do
+      trace = make_trace([
+        {name: "service.entry", id: 1, parent_id: 99, service_entry: true},
+        {name: "partially.flushed.child", id: 2, parent_id: 98},
+      ])
+      expect(transport.send_traces([trace])).to all(be_ok)
+      request = mock_agent.read_request
+
+      expect(request.fetch(:headers).fetch("datadog-client-computed-top-level")).to eq("true")
+      spans = MessagePack.unpack(request.fetch(:body)).fetch(0)
+      expect(spans[0]["metrics"]).to include("_dd.top_level" => 1.0)
+      expect(spans[1]).to include("name" => "partially.flushed.child", "span_id" => 2, "parent_id" => 98)
+      expect(spans[1].fetch("metrics")).not_to have_key("_dd.top_level")
+    end
+  end
+
   def make_trace(spans_attrs)
     trace_id = rand(1 << 62)
     spans = spans_attrs.map do |attrs|
@@ -185,6 +202,7 @@ RSpec.describe "Native transport wire-level conformance" do
         parent_id: attrs[:parent_id] || 0,
         trace_id: attrs[:trace_id] || trace_id,
         status: attrs[:error] || 0,
+        service_entry: attrs[:service_entry] || false,
       ).tap do |span|
         (attrs[:meta] || {}).each { |k, v| span.set_tag(k, v) }
         (attrs[:metrics] || {}).each { |k, v| span.set_metric(k, v) }
@@ -402,16 +420,16 @@ RSpec.describe "Native transport wire-level conformance" do
           trace_id: (0x1234 << 64) | 0x5678,
           span_id: 0x9abc,
           trace_sampling_priority: 1,
-          trace_state: "vendor=value"
+          trace_state: "vendor=value",
         ),
-        attributes: {"operation" => "receive", "batch" => [1, true]}
+        attributes: {"operation" => "receive", "batch" => [1, true]},
       )
       second = Datadog::Tracing::SpanLink.new(
         Datadog::Tracing::TraceDigest.new(
           trace_id: 22,
           span_id: 33,
-          trace_sampling_priority: 0
-        )
+          trace_sampling_priority: 0,
+        ),
       )
       trace = make_trace([{name: "consumer", links: [first, second]}])
 
@@ -437,7 +455,7 @@ RSpec.describe "Native transport wire-level conformance" do
             "span_id" => 33,
             "flags" => 0x8000_0000,
           },
-        ]
+        ],
       )
     end
 
@@ -478,7 +496,7 @@ RSpec.describe "Native transport wire-level conformance" do
         "span_id" => 2,
         "attributes" => {"operation" => "receive"},
         "tracestate" => "vendor=value",
-        "flags" => 0x8000_0001
+        "flags" => 0x8000_0001,
       )
     end
 
@@ -507,7 +525,7 @@ RSpec.describe "Native transport wire-level conformance" do
         "name" => "n" * 512,
         "service" => "s" * 512,
         "resource" => "r" * 512,
-        "type" => "t" * 512
+        "type" => "t" * 512,
       )
     end
 
@@ -516,9 +534,9 @@ RSpec.describe "Native transport wire-level conformance" do
         Datadog::Tracing::TraceDigest.new(
           trace_id: 5,
           span_id: 6,
-          trace_sampling_priority: 0
+          trace_sampling_priority: 0,
         ),
-        attributes: {"empty" => ""}
+        attributes: {"empty" => ""},
       )
       trace = make_trace([{name: "consumer", links: [link]}])
 
@@ -529,7 +547,7 @@ RSpec.describe "Native transport wire-level conformance" do
         "trace_id_high" => 0,
         "span_id" => 6,
         "attributes" => {"empty" => ""},
-        "flags" => 0x8000_0000
+        "flags" => 0x8000_0000,
       )
     end
   end

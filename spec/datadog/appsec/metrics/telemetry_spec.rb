@@ -17,8 +17,9 @@ RSpec.describe Datadog::AppSec::Metrics::Telemetry do
     context "when result matches without blocking actions" do
       let(:run_result) do
         Datadog::AppSec::SecurityEngine::Result::Match.new(
-          events: [], actions: {}, attributes: {}, keep: false, timeout: false, duration_ns: 0, duration_ext_ns: 0,
-          input_truncated: false
+          events: [{"rule" => {"id" => "test-rule"}}], actions: {}, attributes: {}, keep: false, timeout: false,
+          duration_ns: 0, duration_ext_ns: 0,
+          input_truncated: false,
         )
       end
 
@@ -36,7 +37,7 @@ RSpec.describe Datadog::AppSec::Metrics::Telemetry do
       let(:run_result) do
         Datadog::AppSec::SecurityEngine::Result::Match.new(
           events: [], actions: {"block_request" => {}}, attributes: {}, keep: false, timeout: false,
-          duration_ns: 0, duration_ext_ns: 0, input_truncated: false
+          duration_ns: 0, duration_ext_ns: 0, input_truncated: false,
         )
       end
 
@@ -54,7 +55,7 @@ RSpec.describe Datadog::AppSec::Metrics::Telemetry do
       let(:run_result) do
         Datadog::AppSec::SecurityEngine::Result::Match.new(
           events: [], actions: {"redirect_request" => {}}, attributes: {}, keep: false, timeout: false,
-          duration_ns: 0, duration_ext_ns: 0, input_truncated: false
+          duration_ns: 0, duration_ext_ns: 0, input_truncated: false,
         )
       end
 
@@ -71,8 +72,9 @@ RSpec.describe Datadog::AppSec::Metrics::Telemetry do
     context "when result matches with timeout" do
       let(:run_result) do
         Datadog::AppSec::SecurityEngine::Result::Match.new(
-          events: [], actions: {}, attributes: {}, keep: false, timeout: true, duration_ns: 0, duration_ext_ns: 0,
-          input_truncated: false
+          events: [{"rule" => {"id" => "test-rule"}}], actions: {}, attributes: {}, keep: false, timeout: true,
+          duration_ns: 0, duration_ext_ns: 0,
+          input_truncated: false,
         )
       end
 
@@ -88,11 +90,30 @@ RSpec.describe Datadog::AppSec::Metrics::Telemetry do
       end
     end
 
+    context "when an attribute-only match times out" do
+      let(:run_result) do
+        Datadog::AppSec::SecurityEngine::Result::Match.new(
+          events: [], actions: {}, attributes: {"appsec.api.redirection.move_target" => "/redirect"},
+          keep: false, timeout: true, duration_ns: 0, duration_ext_ns: 0, input_truncated: false,
+        )
+      end
+
+      it "reports evaluation and timeout metrics without a rule match" do
+        expect(telemetry).to receive(:inc)
+          .with("specsec", "rasp.rule.eval", 1, tags: {rule_type: "my-type", waf_version: "1.42.99"})
+        expect(telemetry).to receive(:inc)
+          .with("specsec", "rasp.timeout", 1, tags: {rule_type: "my-type", waf_version: "1.42.99"})
+        expect(telemetry).not_to receive(:inc).with("specsec", "rasp.rule.match", anything, anything)
+
+        described_class.report_rasp("my-type", run_result)
+      end
+    end
+
     context "when reporting a ok run result" do
       let(:run_result) do
         Datadog::AppSec::SecurityEngine::Result::Ok.new(
           events: [], actions: {}, attributes: {}, keep: false, timeout: false, duration_ns: 0, duration_ext_ns: 0,
-          input_truncated: false
+          input_truncated: false,
         )
       end
 
@@ -108,7 +129,7 @@ RSpec.describe Datadog::AppSec::Metrics::Telemetry do
       let(:run_result) do
         Datadog::AppSec::SecurityEngine::Result::Ok.new(
           events: [], actions: {}, attributes: {}, keep: false, timeout: true, duration_ns: 0, duration_ext_ns: 0,
-          input_truncated: false
+          input_truncated: false,
         )
       end
 
@@ -129,7 +150,7 @@ RSpec.describe Datadog::AppSec::Metrics::Telemetry do
       let(:run_result) do
         Datadog::AppSec::SecurityEngine::Result::Ok.new(
           events: [], actions: {}, attributes: {}, keep: false, timeout: false,
-          duration_ns: 0, duration_ext_ns: 0, input_truncated: false
+          duration_ns: 0, duration_ext_ns: 0, input_truncated: false,
         )
       end
 
@@ -143,7 +164,7 @@ RSpec.describe Datadog::AppSec::Metrics::Telemetry do
 
     context "when reporting a error run result" do
       let(:run_result) do
-        Datadog::AppSec::SecurityEngine::Result::Error.new(duration_ext_ns: 0, input_truncated: false)
+        Datadog::AppSec::SecurityEngine::Result::Error.new(error_code: -1, duration_ext_ns: 0, input_truncated: false)
       end
 
       it "does not set WAF metrics on the span" do
@@ -151,6 +172,67 @@ RSpec.describe Datadog::AppSec::Metrics::Telemetry do
 
         described_class.report_rasp("my-type", run_result)
       end
+    end
+  end
+
+  describe ".report_waf_error" do
+    it "reports waf.error with the WAF error code" do
+      expect(telemetry).to receive(:inc).with(
+        "specsec", "waf.error", 1,
+        tags: {waf_version: "1.42.99", event_rules_version: "1.2.3", waf_error: "-3"},
+      )
+
+      described_class.report_waf_error(
+        Datadog::AppSec::SecurityEngine::Result::Error.new(error_code: -3, duration_ext_ns: 0, input_truncated: false),
+        ruleset_version: "1.2.3",
+      )
+    end
+
+    it "does not report waf.error when result is ok" do
+      expect(telemetry).not_to receive(:inc)
+
+      described_class.report_waf_error(
+        Datadog::AppSec::SecurityEngine::Result::Ok.new(
+          events: [], actions: {}, attributes: {}, keep: false, timeout: false,
+          duration_ns: 0, duration_ext_ns: 0, input_truncated: false,
+        ),
+        ruleset_version: "1.2.3",
+      )
+    end
+  end
+
+  describe ".report_rasp_error" do
+    it "reports rasp.error with the WAF error code and rule tags" do
+      expect(telemetry).to receive(:inc).with(
+        "specsec", "rasp.error", 1,
+        tags: {
+          waf_version: "1.42.99",
+          event_rules_version: "1.2.3",
+          waf_error: "-127",
+          rule_type: "ssrf",
+          rule_variant: "request",
+        },
+      )
+
+      described_class.report_rasp_error(
+        "ssrf",
+        Datadog::AppSec::SecurityEngine::Result::Error.new(error_code: -127, duration_ext_ns: 0, input_truncated: false),
+        ruleset_version: "1.2.3",
+        phase: "request",
+      )
+    end
+
+    it "does not report rasp.error when result is ok" do
+      expect(telemetry).not_to receive(:inc)
+
+      described_class.report_rasp_error(
+        "ssrf",
+        Datadog::AppSec::SecurityEngine::Result::Ok.new(
+          events: [], actions: {}, attributes: {}, keep: false, timeout: false,
+          duration_ns: 0, duration_ext_ns: 0, input_truncated: false,
+        ),
+        ruleset_version: "1.2.3",
+      )
     end
   end
 end

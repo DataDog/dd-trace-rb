@@ -17,19 +17,33 @@ RSpec.describe Datadog::Core::TokenBucket do
       expect(bucket.available_tokens).to eq(max_tokens)
     end
 
-    context "with invalid rate" do
-      let(:rate) { :bad }
+    include_examples "a refillable bucket validating constructor arguments"
+    include_examples "a refillable bucket exposing its constructor arguments"
 
-      it "raises argument error" do
-        expect { bucket }.to raise_error(ArgumentError, /bad/)
+    context "when max_tokens is not given" do
+      context "with a fractional rate below one" do
+        subject(:bucket) { described_class.new(0.5) }
+
+        it "caps the bucket at the one-token admission cost" do
+          expect(bucket.max_tokens).to eq(1)
+          expect(bucket.available_tokens).to eq(1)
+        end
+      end
+
+      context "with a rate at or above one" do
+        subject(:bucket) { described_class.new(3) }
+
+        it "keeps the capacity at the rate" do
+          expect(bucket.max_tokens).to eq(3)
+        end
       end
     end
 
-    context "with invalid max_tokens" do
-      let(:max_tokens) { :bad }
+    context "when max_tokens is given with a fractional rate" do
+      subject(:bucket) { described_class.new(0.5, 2) }
 
-      it "raises argument error" do
-        expect { bucket }.to raise_error(ArgumentError, /bad/)
+      it "keeps the explicit capacity" do
+        expect(bucket.max_tokens).to eq(2)
       end
     end
   end
@@ -99,6 +113,32 @@ RSpec.describe Datadog::Core::TokenBucket do
           allow?
           expect(bucket.available_tokens).to eq(rate * 10)
         end
+      end
+    end
+
+    context "with a fractional rate and the default capacity" do
+      subject(:bucket) { described_class.new(0.5) }
+
+      it "admits the first message" do
+        expect(bucket.allow?).to be true
+      end
+
+      it "denies an immediate second message" do
+        bucket.allow?
+        expect(bucket.allow?).to be false
+      end
+
+      it "admits again once the rate refills a whole token" do
+        bucket.allow?
+        allow(Datadog::Core::Utils::Time).to receive(:get_time).and_return(2)
+        expect(bucket.allow?).to be true
+      end
+
+      it "caps the refill at the one-token capacity" do
+        bucket.allow?
+        allow(Datadog::Core::Utils::Time).to receive(:get_time).and_return(10)
+        bucket.allow?(0)
+        expect(bucket.available_tokens).to eq(1)
       end
     end
 

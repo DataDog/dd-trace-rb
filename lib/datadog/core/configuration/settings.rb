@@ -283,7 +283,8 @@ module Datadog
           # @public_api
           settings :advanced do
             # Controls the maximum number of frames for each thread sampled. Can be tuned to avoid omitted frames in the
-            # produced profiles. Increasing this may increase the overhead of profiling.
+            # produced profiles. Increasing this may increase the overhead of profiling. Values outside of 400 to 600 are
+            # clamped to that range.
             #
             # @default `DD_PROFILING_MAX_FRAMES` environment variable, otherwise 400
             option :max_frames do |o|
@@ -519,7 +520,7 @@ module Datadog
                   Datadog.logger.warn(
                     "The profiling.advanced.preview_gvl_enabled setting has been deprecated for removal and " \
                     "no longer does anything. Please remove it from your Datadog.configure block. " \
-                    "GVL profiling is now controlled by the profiling.advanced.gvl_enabled setting instead."
+                    "GVL profiling is now controlled by the profiling.advanced.gvl_enabled setting instead.",
                   )
                 end
               end
@@ -552,6 +553,7 @@ module Datadog
             end
 
             # Controls if the profiler should attempt to read context from the otel library
+            # Reading span context directly from OpenTelemetry requires `opentelemetry-api` 1.5 or later.
             #
             # @default false
             option :preview_otel_context_enabled do |o|
@@ -646,10 +648,13 @@ module Datadog
             end
 
             # Whether the profiler samples include the class/module name in stack frames, like `Foo::Bar#baz`, or not (`baz`)
+            #
+            # @default `DD_PROFILING_EXPERIMENTAL_SHOW_CLASSES_ENABLED` environment variable as a boolean, otherwise `true`
             option :experimental_show_classes_enabled do |o|
               o.type :bool
               o.env "DD_PROFILING_EXPERIMENTAL_SHOW_CLASSES_ENABLED"
-              o.default false
+              # Keep in sync with latest_show_classes in collectors_thread_context.c
+              o.default true
             end
           end
 
@@ -677,6 +682,16 @@ module Datadog
             o.env Core::Runtime::Ext::Metrics::ENV_ENABLED
             o.default false
             o.type :bool
+          end
+
+          # Enable the `runtime.ruby.class_count` metric.
+          # Counting classes walks the whole Ruby heap while holding the GVL, so its cost grows with heap size.
+          # @default `DD_RUNTIME_METRICS_CLASS_COUNT_ENABLED` environment variable, otherwise `false`
+          # @return [Boolean]
+          option :class_count_enabled do |o|
+            o.type :bool
+            o.env "DD_RUNTIME_METRICS_CLASS_COUNT_ENABLED"
+            o.default false
           end
 
           option :experimental_runtime_id_enabled do |o|
@@ -740,32 +755,55 @@ module Datadog
           o.type :hash, nilable: true
           # Note: Alias (OTEL_RESOURCE_ATTRIBUTES) defined in supported-configurations.json
           o.env Core::Environment::Ext::ENV_TAGS
-          o.env_parser do |env_value|
-            # Parses a string containing key-value pairs and returns a hash.
-            # Key-value pairs are delimited by ':' OR `=`, and pairs are separated by whitespace, comma, OR BOTH.
-            result = {}
-            unless env_value.nil? || env_value.empty?
-              # falling back to comma as separator
-              sep = env_value.include?(",") ? "," : " "
-              # split by separator
-              env_value.split(sep).each do |tag|
-                tag.strip!
-                next if tag.empty?
+          o.env_parser do |env_value, env_name|
+            pairs = if env_name == Core::Environment::Ext::ENV_OTEL_RESOURCE_ATTRIBUTES
+              # OpenTelemetry format: `key1=value1,key2=value2`. Any malformed member discards the whole value.
+              members = env_value.split(",", -1).map(&:strip)
 
-                # tag by : or = (for OpenTelemetry)
-                key, val = tag.split(/[:=]/, 2).map(&:strip)
-                val ||= ""
-                # maps OpenTelemetry semantic attributes to Datadog tags
-                key = case key.downcase
-                when "deployment.environment.name"
-                  result["env"] = val
-                  nil
-                when "deployment.environment" then "env" unless result.key?("env")
-                when "service.version" then "version"
-                when "service.name" then "service"
-                else key
+              pairs = []
+              members.each_with_index do |member, index|
+                reason = if member.empty? then "is empty"
+                elsif !member.include?("=") then "has no '='"
+                elsif member.count("=") > 1 then "has more than one '='"
+                elsif member.start_with?("=") then "has an empty key"
                 end
-                result[key] = val unless key.nil? || key.empty?
+
+                if reason
+                  # The global configuration is still being built here, so Datadog.logger would recurse into this option.
+                  Datadog.config_init_logger.warn(
+                    "#{env_name} ignored: member #{index + 1} #{reason}. " \
+                    "No resource attributes from this variable were applied.",
+                  )
+                  pairs = nil
+                  break
+                end
+
+                pairs << member.split("=", 2).map(&:strip)
+              end
+              # nil keeps the option unset, so lower-precedence sources still apply
+              next if pairs.nil?
+
+              pairs
+            else
+              # Datadog format: key-value pairs are delimited by ':' OR '=', and pairs are separated by commas,
+              # or by whitespace when there is no comma.
+              tags = env_value.split(env_value.include?(",") ? "," : " ")
+              tags.map(&:strip).reject(&:empty?).map do |tag|
+                key, val = tag.split(/[:=]/, 2).map(&:strip)
+                [key, val || ""]
+              end
+            end
+
+            result = {}
+            pairs.each do |key, val|
+              # Map OpenTelemetry semantic attributes to Datadog tags.
+              # `deployment.environment.name` wins over `deployment.environment`, whatever their order.
+              case key.downcase
+              when "deployment.environment.name" then result["env"] = val
+              when "deployment.environment" then result["env"] = val unless result.key?("env")
+              when "service.version" then result["version"] = val
+              when "service.name" then result["service"] = val
+              else result[key] = val unless key.empty?
               end
             end
             result

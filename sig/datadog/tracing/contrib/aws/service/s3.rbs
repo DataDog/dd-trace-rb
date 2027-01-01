@@ -4,7 +4,13 @@ module Datadog
       module Aws
         module Service
           class S3 < Base
+            ENDPOINT_LABEL: Regexp
+
+            OBJECT_LAMBDA_ALIAS_SUFFIX: String
+
             def add_tags: (untyped span, untyped params) -> untyped
+
+            def add_owner_tags: (SpanOperation span, Hash[Symbol, any] params, ParsedContext context) -> void
           end
         end
       end

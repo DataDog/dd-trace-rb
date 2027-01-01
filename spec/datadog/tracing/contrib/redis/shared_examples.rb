@@ -15,6 +15,29 @@ RSpec.shared_examples_for "a redis span with common tags" do
 end
 
 RSpec.shared_examples_for "redis instrumentation" do |options = {}|
+  context "when tracing is disabled" do
+    before do
+      Datadog.configure { |c| c.tracing.enabled = false }
+      expect(Datadog::Tracing).to_not receive(:trace)
+    end
+
+    it "runs commands without tracing" do
+      expect(redis.set("FOO", "bar")).to eq("OK")
+      expect(redis.get("FOO")).to eq("bar")
+      expect(spans).to be_empty
+    end
+
+    it "runs pipelines without tracing" do
+      result = redis.pipelined do |p|
+        p.set("v1", "0")
+        p.incr("v1")
+      end
+
+      expect(result).to eq(["OK", 1])
+      expect(spans).to be_empty
+    end
+  end
+
   context "roundtrip" do
     # Run a roundtrip
     before do
@@ -112,22 +135,12 @@ RSpec.shared_examples_for "redis instrumentation" do |options = {}|
     before { pipeline }
 
     let(:pipeline) do
-      if Gem::Version.new(::Redis::VERSION) >= Gem::Version.new("5.0.0")
-        redis.pipelined do |p|
-          p.set("v1", "0")
-          p.set("v2", "0")
-          p.incr("v1")
-          p.incr("v2")
-          p.incr("v2")
-        end
-      else
-        redis.pipelined do
-          redis.set("v1", "0")
-          redis.set("v2", "0")
-          redis.incr("v1")
-          redis.incr("v2")
-          redis.incr("v2")
-        end
+      redis.pipelined do |p|
+        p.set("v1", "0")
+        p.set("v2", "0")
+        p.incr("v1")
+        p.incr("v2")
+        p.incr("v2")
       end
     end
 
@@ -361,8 +374,8 @@ RSpec.shared_examples_for "an authenticated redis instrumentation" do |options =
       let(:redis) do
         Redis.new(
           redis_options.merge(
-            url: "redis://#{username}:#{password}@#{redis_options[:host]}:#{redis_options[:port]}"
-          )
+            url: "redis://#{username}:#{password}@#{redis_options[:host]}:#{redis_options[:port]}",
+          ),
         )
       end
 
@@ -387,8 +400,8 @@ RSpec.shared_examples_for "an authenticated redis instrumentation" do |options =
         Redis.new(
           redis_options.merge(
             username: username,
-            password: password
-          ).freeze
+            password: password,
+          ).freeze,
         )
       end
 

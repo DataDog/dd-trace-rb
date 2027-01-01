@@ -47,6 +47,16 @@ module Datadog
       # a safe stub rather than terminate the process.
       SERIALIZABLE_FATAL_EXCEPTION_CLASSES = [SystemExit, SignalException].freeze
 
+      # Bind Kernel's reflective methods so serialization resolves the real
+      # implementations: customer-overridden #class/#instance_variables/
+      # #instance_variable_get can't intercept serialization, and blank-slate
+      # BasicObject receivers serialize instead of raising NoMethodError.
+      KERNEL_CLASS = ::Kernel.instance_method(:class)
+      KERNEL_INSTANCE_VARIABLES = ::Kernel.instance_method(:instance_variables)
+      KERNEL_INSTANCE_VARIABLE_GET = ::Kernel.instance_method(:instance_variable_get)
+      private_constant :KERNEL_CLASS, :KERNEL_INSTANCE_VARIABLES,
+        :KERNEL_INSTANCE_VARIABLE_GET
+
       # Placeholder emitted by #serialize_value_for_message in place of a value
       # whose identifier or type matches the redaction configuration. The
       # message-path counterpart of the +notCapturedReason+
@@ -96,8 +106,25 @@ module Datadog
       # hex string, or UTF-8 with replacement characters) before returning
       # it from the custom serializer.
       @@flat_registry = []
-      def self.register(condition: nil, &block)
+      # Registers a custom serializer. The block serializes each value
+      # for which +condition+ returns a truthy value.
+      #
+      # @param condition [Proc] receives the value being serialized and
+      #   returns whether this serializer applies to it
+      # @param block [Proc] serializer for the values +condition+ accepts
+      # @raise [ArgumentError] if +condition+ is not a Proc or +block+ is absent
+      # @return [void]
+      def self.register(condition:, &block)
+        unless condition.is_a?(Proc)
+          raise ArgumentError, "Serializer.register condition must be a Proc, got #{condition.class}"
+        end
+
+        unless block
+          raise ArgumentError, "Serializer.register requires a serializer block"
+        end
+
         @@flat_registry << {condition: condition, proc: block}
+        nil
       end
 
       # Initializes the serializer.
@@ -114,6 +141,10 @@ module Datadog
         @logger = logger
         @guardrails_telemetry = guardrails_telemetry
         @telemetry = telemetry
+        # Evaluation budget for one expression evaluation, as thread CPU
+        # seconds, converted from max_time_to_evaluate_ms here so that
+        # deadline resolution per probe firing traverses no settings.
+        @evaluation_budget_seconds = settings.dynamic_instrumentation.max_time_to_evaluate_ms / 1000.0
       end
 
       attr_reader :settings
@@ -159,7 +190,7 @@ module Datadog
       # @param args [Array] positional arguments passed to the probed method
       # @param kwargs [Hash{Symbol => Object}] keyword arguments passed to the probed method
       # @param target_self [any] receiver of the probed method invocation
-      # @param deadline [Float] absolute capture deadline in monotonic clock seconds
+      # @param deadline [Float] absolute capture deadline in thread CPU clock seconds
       # @return [Hash{Symbol => Hash}] serialized arguments keyed by argument name
       def serialize_args(args, kwargs, target_self,
         deadline:,
@@ -169,7 +200,7 @@ module Datadog
         collection_size: nil)
         combined = combine_args(args, kwargs, target_self)
         serialize_vars(combined, depth: depth, attribute_count: attribute_count,
-          length: length, collection_size: collection_size, deadline: deadline,)
+          length: length, collection_size: collection_size, deadline: deadline)
       end
 
       # Serializes variables captured by a line probe.
@@ -178,7 +209,7 @@ module Datadog
       # of executed code.
       #
       # @param vars [Hash{Symbol => Object}] variables to serialize, keyed by variable name
-      # @param deadline [Float] absolute capture deadline in monotonic clock seconds
+      # @param deadline [Float] absolute capture deadline in thread CPU clock seconds
       # @return [Hash{Symbol => Hash}] serialized variables keyed by variable name
       def serialize_vars(vars,
         deadline:,
@@ -188,7 +219,7 @@ module Datadog
         collection_size: nil)
         vars.each_with_object({}) do |(k, v), agg|
           agg[k] = serialize_value(v, name: k, depth: depth, attribute_count: attribute_count,
-            length: length, collection_size: collection_size, deadline: deadline,)
+            length: length, collection_size: collection_size, deadline: deadline)
         end
       end
 
@@ -207,7 +238,7 @@ module Datadog
       #
       # @param value [any] value to serialize
       # @param name [Symbol, String, nil] name the value is bound to, used for redaction
-      # @param deadline [Float] absolute capture deadline in monotonic clock seconds
+      # @param deadline [Float] absolute capture deadline in thread CPU clock seconds
       # @return [Hash{Symbol => Object}] serialized value; the {type:, notCapturedReason: "timeout"} stub when the deadline is exceeded
       def serialize_value(value, deadline:,
         name: nil,
@@ -217,7 +248,7 @@ module Datadog
         collection_size: nil,
         type: nil)
         attribute_count ||= settings.dynamic_instrumentation.max_capture_attribute_count
-        cls = type || value.class
+        cls = type || KERNEL_CLASS.bind(value).call
         begin
           if deadline_exceeded?(deadline)
             telemetry&.inc(DI::TELEMETRY_NAMESPACE, "serialized_values_skipped_by_timeout", 1)
@@ -394,7 +425,7 @@ module Datadog
               # instance variables on all supported Ruby runtimes, so that the UI
               # stays consistent. Ruby DI does not support JRuby, so JRuby's lack
               # of ordering of #instance_variables is not handled here.
-              ivars = value.instance_variables
+              ivars = KERNEL_INSTANCE_VARIABLES.bind(value).call
 
               ivars.each do |ivar|
                 if cur >= attribute_count
@@ -403,7 +434,7 @@ module Datadog
                   break
                 end
                 cur += 1
-                entry = serialize_value(value.instance_variable_get(ivar), name: ivar, depth: depth - 1, length: length, collection_size: collection_size, attribute_count: attribute_count, deadline: deadline)
+                entry = serialize_value(KERNEL_INSTANCE_VARIABLE_GET.bind(value).call(ivar), name: ivar, depth: depth - 1, length: length, collection_size: collection_size, attribute_count: attribute_count, deadline: deadline)
                 fields[ivar] = entry
                 if entry[:notCapturedReason] == "timeout"
                   serialized.update(notCapturedReason: "timeout")
@@ -505,7 +536,7 @@ module Datadog
         else
           return "..." if depth <= 0
 
-          vars = value.instance_variables
+          vars = KERNEL_INSTANCE_VARIABLES.bind(value).call
           truncated = false
           max = max_capture_attribute_count_for_message
           if vars.length > max
@@ -520,7 +551,7 @@ module Datadog
             serialized_value = if redactor.redact_identifier?(var)
               REDACTED_VALUE_FOR_MESSAGE
             else
-              serialize_value_for_message(value.send(:instance_variable_get, var), depth: depth - 1)
+              serialize_value_for_message(KERNEL_INSTANCE_VARIABLE_GET.bind(value).call(var), depth: depth - 1)
             end
             "#{var}=#{serialized_value}"
           end
@@ -531,31 +562,44 @@ module Datadog
           serialized = if serialized.any?
             " " + serialized.join(" ")
           end
-          "#<#{class_name(value.class)}#{serialized}>"
+          "#<#{class_name(KERNEL_CLASS.bind(value).call)}#{serialized}>"
         end
       rescue Exception => exc # standard:disable Lint/RescueException
         raise if SERIALIZABLE_FATAL_EXCEPTION_CLASSES.any? { |klass| exc.is_a?(klass) }
 
         telemetry&.report(exc, description: "Error serializing for message")
         # TODO handle class_name raising here as well.
-        "#<#{class_name(value.class)}: serialization error>"
+        "#<#{class_name(KERNEL_CLASS.bind(value).call)}: serialization error>"
       end
 
-      # Computes the absolute monotonic deadline (in seconds) for a capture
-      # point from max_time_to_serialize_ms. Resolve once per capture point and
-      # share across all values serialized on the built-in paths so the
-      # budget is not exceeded.
+      # Computes the absolute thread CPU time deadline (in seconds) for a
+      # capture point from max_time_to_serialize_ms.
       #
-      # @return [Float] absolute monotonic clock reading, in seconds, at
+      # @return [Float] absolute thread CPU clock reading, in seconds, at
       #   which the capture budget is exhausted
       def serialization_deadline
-        Core::Utils::Time.get_time + settings.dynamic_instrumentation.max_time_to_serialize_ms / 1000.0
+        Process.clock_gettime(Process::CLOCK_THREAD_CPUTIME_ID, :float_second) +
+          settings.dynamic_instrumentation.max_time_to_serialize_ms / 1000.0
+      end
+
+      # Computes the absolute thread CPU time deadline (in seconds) for an
+      # expression evaluation by adding the evaluation budget, converted
+      # from max_time_to_evaluate_ms once at construction, to the current
+      # thread CPU clock reading.
+      #
+      # @return [Float] absolute thread CPU clock reading, in seconds, at
+      #   which the evaluation budget is exhausted
+      def evaluation_deadline
+        Process.clock_gettime(Process::CLOCK_THREAD_CPUTIME_ID, :float_second) +
+          evaluation_budget_seconds
       end
 
       private
 
+      attr_reader :evaluation_budget_seconds
+
       def deadline_exceeded?(deadline)
-        Core::Utils::Time.get_time >= deadline
+        Process.clock_gettime(Process::CLOCK_THREAD_CPUTIME_ID, :float_second) >= deadline
       end
 
       MAX_MESSAGE_COLLECTION_SIZE = 3

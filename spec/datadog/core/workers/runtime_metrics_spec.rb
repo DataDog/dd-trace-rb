@@ -6,7 +6,7 @@ require "datadog/core/workers/runtime_metrics"
 RSpec.describe Datadog::Core::Workers::RuntimeMetrics do
   subject(:worker) { described_class.new(telemetry: telemetry, **options) }
 
-  let(:metrics) { instance_double(Datadog::Core::Runtime::Metrics, close: nil) }
+  let(:metrics) { instance_double(Datadog::Core::Runtime::Metrics) }
   let(:options) { {metrics: metrics, enabled: true} }
 
   let(:logger) { logger_allowing_debug }
@@ -24,7 +24,7 @@ RSpec.describe Datadog::Core::Workers::RuntimeMetrics do
         described_class.new(
           logger: logger,
           telemetry: telemetry,
-          experimental_propagate_process_tags_enabled: true
+          experimental_propagate_process_tags_enabled: true,
         )
       end
 
@@ -32,6 +32,7 @@ RSpec.describe Datadog::Core::Workers::RuntimeMetrics do
       it { expect(worker.loop_base_interval).to eq 10 }
       it { expect(worker.loop_back_off_ratio).to eq 1.2 }
       it { expect(worker.loop_back_off_max).to eq 30 }
+      it { expect(worker.fork_policy).to eq Datadog::Core::Workers::Async::Thread::FORK_POLICY_RESTART }
       it "builds runtime metrics with process tags propagation setting" do
         expect(Datadog::Core::Runtime::Metrics).to receive(:new).with(
           logger: logger,
@@ -93,8 +94,8 @@ RSpec.describe Datadog::Core::Workers::RuntimeMetrics do
           running?: true,
           started?: true,
           forked?: false,
-          fork_policy: Datadog::Core::Workers::Async::Thread::FORK_POLICY_STOP,
-          result: nil
+          fork_policy: Datadog::Core::Workers::Async::Thread::FORK_POLICY_RESTART,
+          result: nil,
         )
       end
     end
@@ -223,32 +224,15 @@ RSpec.describe Datadog::Core::Workers::RuntimeMetrics do
   end
 
   describe "#stop" do
-    subject(:stop) { worker.stop(*args, **kwargs) }
+    subject(:stop) { worker.stop(*args) }
 
     let(:args) { %w[foo bar] }
-    let(:kwargs) { {} }
 
-    before do
-      allow(worker.metrics).to receive(:close)
-    end
-
-    it "closes metrics and stops worker" do
+    it "disables and stops the worker" do
       stop
 
       expect(worker.enabled?).to be(false)
       expect(worker.running?).to be(false)
-      expect(worker.metrics).to have_received(:close)
-    end
-
-    context "with close_metrics: false" do
-      let(:kwargs) { {close_metrics: false} }
-
-      it "does not close metrics, but stops worker" do
-        stop
-
-        expect(worker.running?).to be(false)
-        expect(worker.metrics).to_not have_received(:close)
-      end
     end
 
     context "with async thread not started" do
@@ -289,7 +273,7 @@ RSpec.describe Datadog::Core::Workers::RuntimeMetrics do
       before do
         stub_const(
           "Datadog::Core::Workers::RuntimeMetrics::DEFAULT_FLUSH_INTERVAL",
-          default_flush_interval
+          default_flush_interval,
         )
       end
 

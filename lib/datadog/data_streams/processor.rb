@@ -10,6 +10,7 @@ require_relative "../core/ddsketch"
 require_relative "../core/buffer/cruby"
 require_relative "../core/utils/time"
 require_relative "../core/utils/fnv"
+require_relative "../core/utils/sequence"
 
 module Datadog
   module DataStreams
@@ -24,11 +25,24 @@ module Datadog
 
       PROPAGATION_KEY = "dd-pathway-ctx-base64"
 
+      # Tag that links an APM span to the pathway of a checkpoint set while it was active
+      PATHWAY_HASH_TAG = "pathway.hash"
+
       # Default buffer size for lock-free event queue
       # Set to handle high-throughput scenarios (e.g., 10k events/sec for 10s interval)
       DEFAULT_BUFFER_SIZE = 100_000
 
-      attr_reader :pathway_context, :buckets, :bucket_size_ns
+      attr_reader :buckets, :bucket_size_ns
+
+      UNIQUE_INSTANCE_MUTEX = Mutex.new
+      UNIQUE_INSTANCE_GENERATOR = Core::Utils::Sequence.new
+
+      private_constant :UNIQUE_INSTANCE_MUTEX, :UNIQUE_INSTANCE_GENERATOR
+
+      # Not object_id: the VM may reuse it, letting a new processor read a stale context.
+      def self.next_instance_id
+        UNIQUE_INSTANCE_MUTEX.synchronize { UNIQUE_INSTANCE_GENERATOR.next }
+      end
 
       # Initialize the Data Streams Monitoring processor
       #
@@ -48,12 +62,9 @@ module Datadog
         @agent_info = agent_info
         @logger = logger
 
-        now = Core::Utils::Time.now
-        @pathway_context = PathwayContext.new(
-          hash_value: 0,
-          pathway_start: now,
-          current_edge_start: now
-        )
+        # Fiber-local (Thread#[] is fiber-local), so a consume on one thread never rewrites the
+        # pathway of produces on another.
+        @pathway_context_key = :"datadog_data_streams_pathway_context_#{Processor.next_instance_id}"
         @bucket_size_ns = (interval * 1e9).to_i
         @buckets = {}
         @consumer_stats = []
@@ -83,6 +94,14 @@ module Datadog
         perform
       end
 
+      def pathway_context
+        Thread.current[@pathway_context_key]
+      end
+
+      def pathway_context=(context)
+        Thread.current[@pathway_context_key] = context
+      end
+
       # Track Kafka produce offset for lag monitoring
       # @param topic [String] The Kafka topic name
       # @param partition [Integer] The partition number
@@ -97,7 +116,7 @@ module Datadog
             partition: partition,
             offset: offset,
             timestamp_ns: (now.to_f * 1e9).to_i,
-          }
+          },
         )
         true
       end
@@ -116,7 +135,7 @@ module Datadog
             partition: partition,
             offset: offset,
             timestamp: now,
-          }
+          },
         )
         true
       end
@@ -149,6 +168,9 @@ module Datadog
       # @yield [key] Block to extract context from carrier
       # @return [String] Base64 encoded pathway context
       def set_consume_checkpoint(type:, source:, manual_checkpoint: true, tags: {}, &block)
+        # A message without a valid pathway header would otherwise chain onto this thread's last checkpoint.
+        self.pathway_context = nil
+
         if block
           pathway_ctx = yield(PROPAGATION_KEY)
           if pathway_ctx
@@ -167,9 +189,14 @@ module Datadog
 
       # Called periodically by the worker to flush stats to the agent
       def perform
+        flush
+        true
+      end
+
+      # Drains buffered events and sends the aggregated stats to the agent.
+      def flush
         process_events
         flush_stats
-        true
       end
 
       private
@@ -253,7 +280,7 @@ module Datadog
       end
 
       def encode_pathway_context
-        @pathway_context.encode_b64
+        get_current_context.encode_b64
       end
 
       def set_checkpoint(tags:, now: nil, payload_size: 0, span: nil)
@@ -289,7 +316,7 @@ module Datadog
         new_hash = compute_pathway_hash(parent_hash, tags)
 
         # Tag the APM span with the pathway hash to link DSM and APM
-        span&.set_tag("pathway.hash", new_hash.to_s)
+        span&.set_tag(PATHWAY_HASH_TAG, new_hash.to_s)
 
         edge_latency_sec = [now - current_context.current_edge_start, 0.0].max
         full_pathway_latency_sec = [now - current_context.pathway_start, 0.0].max
@@ -301,7 +328,7 @@ module Datadog
           full_pathway_latency_sec: full_pathway_latency_sec,
           payload_size: payload_size,
           tags: tags,
-          timestamp_sec: now.to_f
+          timestamp_sec: now.to_f,
         )
 
         current_context.parent_hash = current_context.hash
@@ -326,6 +353,8 @@ module Datadog
       # agent. Discard it instead: losing a few seconds of pre-fork stats is preferable to
       # corrupting pipeline throughput/lag numbers with duplicates.
       def discard_inherited_state_after_fork!
+        # Runs on the forking thread, the only one that survives into the child.
+        self.pathway_context = nil
         @event_buffer.pop
         @stats_mutex.synchronize do
           @buckets.clear
@@ -367,24 +396,27 @@ module Datadog
         get_current_context
       end
 
+      # Created at the fiber's first checkpoint rather than at processor start, so a producer
+      # that starts a pathway reports ~0 latency however long the process sat idle.
       def get_current_context
-        @pathway_context ||= begin
-          now = Core::Utils::Time.now
-          PathwayContext.new(
-            hash_value: 0,
-            pathway_start: now,
-            current_edge_start: now
-          )
-        end
+        current = pathway_context
+        return current if current
+
+        now = Core::Utils::Time.now
+        self.pathway_context = PathwayContext.new(
+          hash_value: 0,
+          pathway_start: now,
+          current_edge_start: now,
+        )
       end
 
       def set_pathway_context(ctx)
-        if ctx
-          @pathway_context = ctx
-          @pathway_context.previous_direction = nil
-          @pathway_context.closest_opposite_direction_hash = 0
-          @pathway_context.closest_opposite_direction_edge_start = @pathway_context.current_edge_start
-        end
+        return unless ctx
+
+        ctx.previous_direction = nil
+        ctx.closest_opposite_direction_hash = 0
+        ctx.closest_opposite_direction_edge_start = ctx.current_edge_start
+        self.pathway_context = ctx
       end
 
       def decode_and_set_pathway_context(headers)
@@ -432,7 +464,7 @@ module Datadog
             payload_size: payload_size,
             tags: tags,
             timestamp_sec: timestamp_sec,
-          }
+          },
         )
         true
       end
@@ -450,7 +482,7 @@ module Datadog
       def transport
         @transport ||= Transport::HTTP.default(
           agent_settings: @agent_settings,
-          logger: @logger
+          logger: @logger,
         )
       end
 

@@ -31,6 +31,8 @@ module Datadog
 
             # Called by ActiveSupport on event start
             def start(name, id, payload)
+              return unless Tracing.enabled?
+
               start_span(name, id, payload) if @trace&.call(name, payload)
             end
 
@@ -125,7 +127,7 @@ module Datadog
                 @block&.call(span, name, id, payload)
               rescue => e
                 Datadog.logger.debug(
-                  "ActiveSupport::Notifications handler for '#{name}' failed: #{e.class}: #{e.message}"
+                  "ActiveSupport::Notifications handler for '#{name}' failed: #{e.class}: #{e.message}",
                 )
               end
             end
@@ -147,7 +149,7 @@ module Datadog
                   callback.call(event, key, *args)
                 rescue => e
                   Datadog.logger.debug(
-                    "ActiveSupport::Notifications '#{key}' callback for '#{event}' failed: #{e.class}: #{e.message}"
+                    "ActiveSupport::Notifications '#{key}' callback for '#{event}' failed: #{e.class}: #{e.message}",
                   )
                 end
               end

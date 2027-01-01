@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "pending_message_queue"
+
 module Datadog
   module Tracing
     module Contrib
@@ -11,51 +13,16 @@ module Datadog
               base.prepend(InstanceMethods)
             end
 
+            # Marks a ruby-kafka producer whose DSM produce checkpoints another
+            # integration sets; the instance methods below leave such a producer alone.
+            module ExternallyCheckpointed
+            end
+
+            # Instance methods for producer instrumentation
             module InstanceMethods
-              def deliver_messages
-                if Datadog::DataStreams.enabled?
-                  begin
-                    pending_messages = instance_variable_get(:@pending_message_queue)
-
-                    if pending_messages && !pending_messages.empty?
-                      pending_messages.each do |message|
-                        message.headers ||= {}
-                        Datadog::DataStreams.set_produce_checkpoint(
-                          type: "kafka",
-                          destination: message.topic,
-                          auto_instrumentation: true
-                        ) do |key, value|
-                          message.headers[key] = value
-                        end
-                      end
-                    end
-                  rescue => e
-                    Datadog.logger.debug("Error setting DSM checkpoint: #{e.class}: #{e.message}")
-                  end
-                end
-
-                super
-              end
-
-              def send_messages(messages)
-                if Datadog::DataStreams.enabled?
-                  begin
-                    messages.each do |message|
-                      message[:headers] ||= {}
-                      Datadog::DataStreams.set_produce_checkpoint(
-                        type: "kafka",
-                        destination: message[:topic],
-                        auto_instrumentation: true
-                      ) do |key, value|
-                        message[:headers][key] = value
-                      end
-                    end
-                  rescue => e
-                    Datadog.logger.debug("Error setting DSM checkpoint: #{e.class}: #{e.message}")
-                  end
-                end
-
-                super
+              def produce(value, topic:, **options)
+                checkpoint = !is_a?(ExternallyCheckpointed) && Datadog::DataStreams.enabled?
+                PendingMessageQueue.checkpointing_next_write(checkpoint) { super }
               end
             end
           end
