@@ -71,7 +71,6 @@ module Datadog
 
           # Returns the configuration that applies to messages of the Kafka topic `topic`.
           #
-          # Matchers receive `topic` as the application passed it to WaterDrop.
           # The lookup bypasses {#resolve}, which returns the default configuration
           # for `:default`, because WaterDrop accepts `:default` as a topic name.
           #
@@ -90,14 +89,19 @@ module Datadog
           # Topic configurations are inherited at lookup time, so that changes to them
           # after the inheritance starts apply to WaterDrop.
           #
+          # Matchers receive the topic name as a String. WaterDrop dispatches a Symbol
+          # topic under its name, and acknowledgements report that name, so every
+          # lookup for a message applies the same configuration.
+          #
           # @param [String, Symbol, nil] topic Kafka topic name
           # @return [Datadog::Tracing::Contrib::Configuration::Settings, nil] the matching configuration,
           #   or `nil` when no topic configuration matches
           def matching_configuration(topic)
-            configuration = super
+            topic_name = topic.to_s
+            configuration = super(topic_name)
             return configuration if configuration || disabled?
 
-            inherited_configuration = topic_configuration_source&.matching_configuration(topic)
+            inherited_configuration = topic_configuration_source&.matching_configuration(topic_name)
             inheriting_configuration(inherited_configuration) if inherited_configuration
           end
 

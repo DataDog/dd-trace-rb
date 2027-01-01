@@ -1205,6 +1205,9 @@ Datadog.configure do |c|
 end
 
 ```
+
+`describes:` matches the topic name as a String, including for messages produced to a Symbol topic.
+
 `options` are the following keyword arguments:
 
 | Key                   | Env Var                      | Type   | Description                                                                                                          | Default |

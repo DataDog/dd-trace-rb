@@ -201,14 +201,14 @@ RSpec.describe "Waterdrop monitor" do
     end
   end
 
-  context "when tracing is disabled for a symbol topic by a Proc matcher" do
+  context "when tracing is disabled for a topic by a Proc matcher" do
     before do
       Datadog.configure do |c|
-        c.tracing.instrument :waterdrop, describes: ->(topic) { topic == :orders }, enabled: false
+        c.tracing.instrument :waterdrop, describes: ->(topic) { topic == "orders" }, enabled: false
       end
     end
 
-    it "produces a message to that symbol topic without creating spans" do
+    it "produces a message to the symbol topic with that name without creating spans" do
       producer.produce_sync(topic: :orders, payload: "hello")
 
       expect(producer.client.messages).to contain_exactly(include(topic: "orders", payload: "hello"))
