@@ -260,6 +260,15 @@ RSpec.describe Datadog::Profiling::NativeExtension do
     end
   end
 
+  describe "main_ractor_gvl_owner" do
+    before { skip "Behavior does not apply to current Ruby version" if RubyVersion.is?("< 3.2") }
+
+    # The CpuAndWallTimeWorker calls `pthread_kill` on every valid owner, and doing that with an unset id crashes the VM
+    it "does not report a valid owner when the native thread id is not set yet" do
+      expect(described_class::Testing._native_main_ractor_gvl_owner_valid_when_thread_id_unset).to be false
+    end
+  end
+
   describe "enforce_success" do
     context "when there is no error" do
       it "does nothing" do

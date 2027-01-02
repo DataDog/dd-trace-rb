@@ -124,6 +124,22 @@ bool is_current_thread_in_main_ractor_and_holding_the_gvl(void) {
   return owner.valid && pthread_equal(pthread_self(), owner.owner);
 }
 
+// Testing only: Simulates a new thread that became the GVL owner before it recorded its own id
+bool testing_main_ractor_gvl_owner_valid_when_thread_id_unset(void) {
+  #ifndef NO_RB_NATIVE_THREAD
+    struct rb_native_thread *thread = thread_struct_from_object(rb_thread_current())->nt;
+  #else
+    rb_thread_t *thread = thread_struct_from_object(rb_thread_current());
+  #endif
+  rb_nativethread_id_t original_thread_id = thread->thread_id;
+
+  thread->thread_id = 0;
+  bool valid = main_ractor_gvl_owner().valid;
+  thread->thread_id = original_thread_id;
+
+  return valid;
+}
+
 #ifdef HAVE_RUBY_RACTOR_H
 static inline rb_ractor_t *ddtrace_get_ractor(void) {
   #ifndef USE_RACTOR_INTERNAL_APIS_DIRECTLY // Ruby >= 3.3
@@ -179,7 +195,15 @@ current_gvl_owner main_ractor_gvl_owner(void) {
       return (current_gvl_owner) {.valid = false};
     }
 
-    return (current_gvl_owner) {.valid = true, .owner = current_owner_native_thread->thread_id};
+    rb_nativethread_id_t owner = current_owner_native_thread->thread_id;
+
+    // Since Ruby 4.1, new threads record their own id once they start running, but they can become the GVL owner before
+    // that (https://github.com/ruby/ruby/commit/8f292dadbd). It's not safe to call `pthread_kill` with an unset id.
+    if (owner == 0) {
+      return (current_gvl_owner) {.valid = false};
+    }
+
+    return (current_gvl_owner) {.valid = true, .owner = owner};
   #else
     return (current_gvl_owner) {.valid = true, .owner = current_owner->thread_id};
   #endif

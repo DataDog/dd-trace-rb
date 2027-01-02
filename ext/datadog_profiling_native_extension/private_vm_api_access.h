@@ -42,6 +42,7 @@ void private_vm_api_access_init(void);
 void private_vm_api_access_self_test(void);
 current_gvl_owner main_ractor_gvl_owner(void);
 bool is_current_thread_in_main_ractor_and_holding_the_gvl(void);
+bool testing_main_ractor_gvl_owner_valid_when_thread_id_unset(void);
 uint64_t native_thread_id_for(VALUE thread);
 void ddtrace_thread_list(VALUE result_array);
 bool is_thread_alive(VALUE thread);
