@@ -169,6 +169,7 @@ typedef struct {
   ddog_prof_Profile profile;
   stats_slot stats;
   ddog_Timespec start_timestamp;
+  bool needs_reset;
 } profile_slot;
 
 // Contains native state for each instance
@@ -258,9 +259,8 @@ static VALUE _native_is_slot_two_mutex_locked(DDTRACE_UNUSED VALUE _self, VALUE 
 static VALUE test_slot_mutex_state(VALUE recorder_instance, int slot);
 static ddog_Timespec system_epoch_now_timespec(void);
 static VALUE _native_reset_after_fork(DDTRACE_UNUSED VALUE self, VALUE recorder_instance);
-static void serializer_set_start_timestamp_for_next_profile(stack_recorder_state *state, ddog_Timespec start_time);
 static VALUE _native_record_endpoint(DDTRACE_UNUSED VALUE _self, VALUE recorder_instance, VALUE local_root_span_id, VALUE endpoint);
-static void reset_profile_slot(profile_slot *slot, ddog_Timespec start_timestamp);
+static void prepare_profile_slot(profile_slot *slot, ddog_Timespec start_timestamp);
 static VALUE _native_start_fake_slow_heap_serialization(DDTRACE_UNUSED VALUE _self, VALUE recorder_instance);
 static VALUE _native_end_fake_slow_heap_serialization(DDTRACE_UNUSED VALUE _self, VALUE recorder_instance);
 static VALUE _native_debug_heap_recorder(DDTRACE_UNUSED VALUE _self, VALUE recorder_instance);
@@ -541,8 +541,8 @@ static VALUE _native_serialize(DDTRACE_UNUSED VALUE _self, VALUE recorder_instan
   long heap_iteration_prep_time_ns = monotonic_wall_time_now_ns() - heap_iteration_prep_start_time_ns;
 
   ddog_Timespec finish_timestamp = system_epoch_now_timespec();
-  // Need to do this while still holding the Global VM Lock; see comments on method for why
-  serializer_set_start_timestamp_for_next_profile(state, finish_timestamp);
+  profile_slot *next_slot = (state->active_slot == 1) ? &state->profile_slot_two : &state->profile_slot_one;
+  prepare_profile_slot(next_slot, finish_timestamp);
 
   // We'll release the Global VM Lock while we're calling serialize, so that the Ruby VM can continue to work while this
   // is pending
@@ -805,13 +805,16 @@ static void *call_serialize_without_gvl(void *call_args) {
   profile_slot *slot_now_inactive = serializer_flip_active_and_inactive_slots(args->state);
   args->slot = slot_now_inactive;
 
+  // Heap building can raise before libdatadog gets a chance to reset the profile during serialization.
+  args->slot->needs_reset = true;
+
   // Now that we have the inactive profile with all but heap samples, lets fill it with heap data
   // without needing to race with the active sampler
   build_heap_profile_without_gvl(args->state, args->slot);
   args->heap_profile_build_time_ns = monotonic_wall_time_now_ns() - serialize_no_gvl_start_time_ns;
 
-  // Note: The profile gets reset by the serialize call
   args->result = ddog_prof_Profile_serialize(&args->slot->profile, &args->slot->start_timestamp, &args->finish_timestamp);
+  args->slot->needs_reset = args->result.tag == DDOG_PROF_PROFILE_SERIALIZE_RESULT_ERR;
   args->advance_gen_result = ddog_prof_ManagedStringStorage_advance_gen(args->state->string_storage);
   args->serialize_ran = true;
   args->serialize_no_gvl_time_ns = long_max_of(0, monotonic_wall_time_now_ns() - serialize_no_gvl_start_time_ns);
@@ -933,20 +936,14 @@ static VALUE _native_reset_after_fork(DDTRACE_UNUSED VALUE self, VALUE recorder_
   // resulting state is inconsistent, we make sure to reset it back to the initial state.
   initialize_slot_concurrency_control(state);
   ddog_Timespec start_timestamp = system_epoch_now_timespec();
-  reset_profile_slot(&state->profile_slot_one, start_timestamp);
-  reset_profile_slot(&state->profile_slot_two, start_timestamp);
+  state->profile_slot_one.needs_reset = true;
+  state->profile_slot_two.needs_reset = true;
+  prepare_profile_slot(&state->profile_slot_one, start_timestamp);
+  prepare_profile_slot(&state->profile_slot_two, start_timestamp);
 
   heap_recorder_after_fork(state->heap_recorder);
 
   return Qtrue;
-}
-
-// Assumption 1: This method is called with the GVL being held, because `ddog_prof_Profile_reset` mutates the profile and must
-// not be interrupted part-way through by a VM fork.
-static void serializer_set_start_timestamp_for_next_profile(stack_recorder_state *state, ddog_Timespec start_time) {
-  // Before making this profile active, we reset it so that it uses the correct start_time for its start
-  profile_slot *next_profile_slot = (state->active_slot == 1) ? &state->profile_slot_two : &state->profile_slot_one;
-  reset_profile_slot(next_profile_slot, start_time);
 }
 
 static VALUE _native_record_endpoint(DDTRACE_UNUSED VALUE _self, VALUE recorder_instance, VALUE local_root_span_id, VALUE endpoint) {
@@ -955,10 +952,14 @@ static VALUE _native_record_endpoint(DDTRACE_UNUSED VALUE _self, VALUE recorder_
   return Qtrue;
 }
 
-static void reset_profile_slot(profile_slot *slot, ddog_Timespec start_timestamp) {
-  ddog_prof_Profile_Result reset_result = ddog_prof_Profile_reset(&slot->profile);
-  if (reset_result.tag == DDOG_PROF_PROFILE_RESULT_ERR) {
-    raise_error(rb_eRuntimeError, "Failed to reset profile: %"PRIsVALUE, get_error_details_and_drop(&reset_result.err));
+// Hold the GVL so a fork cannot interrupt a reset. Successful serialization already reset the profile.
+static void prepare_profile_slot(profile_slot *slot, ddog_Timespec start_timestamp) {
+  if (slot->needs_reset) {
+    ddog_prof_Profile_Result reset_result = ddog_prof_Profile_reset(&slot->profile);
+    if (reset_result.tag == DDOG_PROF_PROFILE_RESULT_ERR) {
+      raise_error(rb_eRuntimeError, "Failed to reset profile: %"PRIsVALUE, get_error_details_and_drop(&reset_result.err));
+    }
+    slot->needs_reset = false;
   }
   slot->start_timestamp = start_timestamp;
   slot->stats = (stats_slot) {};

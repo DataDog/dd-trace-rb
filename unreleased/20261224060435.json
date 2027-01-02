@@ -1,0 +1,7 @@
+{
+  "type": "Changed",
+  "product": "Profiling",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6878",
+  "message": "Reduce the time the profiler holds the GVL when rotating profiles.",
+  "author": "@joshuay03"
+}
