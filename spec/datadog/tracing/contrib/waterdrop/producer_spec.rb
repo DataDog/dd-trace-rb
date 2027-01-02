@@ -131,4 +131,88 @@ RSpec.describe "Waterdrop monitor" do
       end
     end
   end
+
+  context "when tracing is disabled for the integration" do
+    let(:tracing_options) { {enabled: false} }
+
+    it "produces the message without creating spans" do
+      producer.produce_sync(topic: "some_topic", payload: "hello")
+
+      expect(producer.client.messages).to contain_exactly(include(topic: "some_topic", payload: "hello"))
+      expect(spans).to be_empty
+    end
+  end
+
+  context "when tracing is disabled for a topic" do
+    before do
+      Datadog.configure do |c|
+        c.tracing.instrument :waterdrop, describes: /special_/, enabled: false
+      end
+    end
+
+    context "when producing a message to that topic" do
+      it "produces the message without creating spans" do
+        producer.produce_sync(topic: "special_topic", payload: "hello")
+
+        expect(producer.client.messages).to contain_exactly(include(topic: "special_topic", payload: "hello"))
+        expect(spans).to be_empty
+      end
+    end
+
+    context "when producing messages only to topics with tracing disabled" do
+      it "produces the messages without creating spans" do
+        producer.produce_many_sync([
+          {topic: "special_topic", payload: "foo"},
+          {topic: "special_other_topic", payload: "bar"},
+        ])
+
+        expect(producer.client.messages.size).to eq(2)
+        expect(spans).to be_empty
+      end
+    end
+
+    context "when tracing is disabled for the topic named default" do
+      before do
+        Datadog.configure do |c|
+          c.tracing.instrument :waterdrop, describes: "default", enabled: false
+        end
+      end
+
+      it "produces a message to the symbol topic :default without creating spans" do
+        producer.produce_sync(topic: :default, payload: "hello")
+
+        expect(producer.client.messages).to contain_exactly(include(topic: "default", payload: "hello"))
+        expect(spans).to be_empty
+      end
+    end
+
+    context "when producing messages to that topic and to a topic with tracing enabled" do
+      it "traces the producer job for all messages" do
+        producer.produce_many_sync([
+          {topic: "special_topic", payload: "foo"},
+          {topic: "other_topic", payload: "bar"},
+        ])
+
+        expect(span.tags).to include(
+          Datadog::Tracing::Contrib::Karafka::Ext::TAG_MESSAGE_COUNT => 2,
+          Datadog::Tracing::Contrib::Ext::Messaging::TAG_DESTINATION => "other_topic,special_topic",
+        )
+      end
+    end
+  end
+
+  context "when tracing is disabled for a topic by a Proc matcher" do
+    before do
+      Datadog.configure do |c|
+        c.tracing.instrument :waterdrop, describes: ->(topic) { topic == "orders" }, enabled: false
+      end
+    end
+
+    it "produces a message to the symbol topic with that name without creating spans" do
+      producer.produce_sync(topic: :orders, payload: "hello")
+
+      expect(producer.client.messages).to contain_exactly(include(topic: "orders", payload: "hello"))
+      expect(spans).to be_empty
+    end
+  end
 end

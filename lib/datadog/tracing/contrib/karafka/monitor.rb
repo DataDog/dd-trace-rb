@@ -20,10 +20,12 @@ module Datadog
           def instrument(event_id, payload = {}, &block)
             return super unless TRACEABLE_EVENTS.include?(event_id)
 
+            job = payload[:job]
+            topic = job.executor.topic
+            return super unless Datadog.configuration.tracing[:karafka, topic.name][:enabled]
+
             Datadog::Tracing.trace(Ext::SPAN_WORKER_PROCESS) do |span|
-              job = payload[:job]
               job_type = fetch_job_type(job.class)
-              topic = job.executor.topic
               consumer = topic.consumer
 
               action = case job_type

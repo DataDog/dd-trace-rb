@@ -3,6 +3,7 @@
 require "set"
 
 require_relative "../../core/configuration/settings"
+require_relative "configurable"
 
 # Datadog
 module Datadog
@@ -180,9 +181,26 @@ module Datadog
 
               configuration_name = options[:describes] || :default
 
-              if integration && (integration.default_configuration.enabled || (configuration_name == :default && options[:enabled]))
+              integration_enabled = if integration.respond_to?(:disabled?)
+                !integration.disabled?
+              elsif integration
+                # Integrations added with `Datadog.registry.add` may lack `Contrib::Configurable`.
+                integration.default_configuration.enabled
+              end
+
+              activates_integration = integration && (integration_enabled || (configuration_name == :default && options[:enabled]))
+              # Described configurations enabled before the integration was
+              # disabled keep tracing, so changes to them and opt-outs apply
+              # while the integration is disabled.
+              updates_described_configuration = !activates_integration && integration && configuration_name != :default &&
+                (options[:enabled] == false || described_configuration_enabled?(integration, configuration_name))
+
+              if activates_integration || updates_described_configuration
                 filtered_options = options.reject { |k, _v| k == :describes }
                 integration.configure(configuration_name, filtered_options, &block)
+              end
+
+              if activates_integration
                 INSTRUMENTED_INTEGRATIONS_LOCK.synchronize do
                   @instrumented_integrations ||= {}
                   @instrumented_integrations[integration_name] = integration
@@ -260,6 +278,21 @@ module Datadog
 
             def ignore_integration_load_errors=(value)
               @ignore_integration_load_errors = value
+            end
+
+            private
+
+            # Returns whether the configuration that applies to the values that
+            # `matcher` describes, other than the default configuration, enables tracing.
+            #
+            # @param [Datadog::Tracing::Contrib::Integration] integration the integration
+            # @param [Object] matcher integration-specific matcher
+            # @return [Boolean] whether the described configuration enables tracing
+            def described_configuration_enabled?(integration, matcher)
+              return false unless integration.is_a?(Contrib::Configurable)
+
+              described_configuration = integration.described_configuration(matcher)
+              described_configuration ? described_configuration.enabled : false
             end
           end
         end

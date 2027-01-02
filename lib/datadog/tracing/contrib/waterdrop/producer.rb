@@ -17,8 +17,11 @@ module Datadog
             produce_async
           ].each do |method|
             define_method(method) do |messages|
+              message_list = messages.is_a?(Hash) ? [messages] : messages
+              return super(messages) unless any_topic_enabled?(message_list)
+
               Datadog::Tracing.trace(Ext::SPAN_PRODUCER, resource: "waterdrop.#{__method__}") do
-                extract_span_tags(messages)
+                extract_span_tags(message_list)
                 super(messages)
               end
             end
@@ -26,8 +29,12 @@ module Datadog
 
           private
 
+          def any_topic_enabled?(messages)
+            integration = Datadog.configuration.tracing.fetch_integration(:waterdrop)
+            messages.any? { |message| integration.topic_configuration(message[:topic])[:enabled] }
+          end
+
           def extract_span_tags(messages)
-            messages = [messages] if messages.is_a?(Hash)
             span = Datadog::Tracing.active_span
             return unless span
 

@@ -21,6 +21,10 @@ module Datadog
             def ignore_integration_load_errors?: () -> (untyped | false)
 
             def ignore_integration_load_errors=: (untyped value) -> untyped
+
+            private
+
+            def described_configuration_enabled?: (untyped integration, any matcher) -> bool
           end
         end
       end

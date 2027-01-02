@@ -5,7 +5,23 @@ module Datadog
         class Integration
           include Contrib::Integration
 
+          include Contrib::Configurable::InstanceMethods
+
+          include Contrib::Registerable::InstanceMethods
+
+          include Contrib::Karafka::TopicNameMatching
+
+          @topic_configuration_source: Contrib::Configurable::InstanceMethods?
+
+          @inheriting_configurations: Hash[Contrib::Configuration::Settings, Configuration::InheritedSettings]
+
+          @inheriting_configurations_lock: Thread::Mutex
+
+          attr_reader topic_configuration_source: Contrib::Configurable::InstanceMethods?
+
           MINIMUM_VERSION: Gem::Version
+
+          def initialize: (Symbol name, **untyped options) -> void
 
           def self.register_as: (untyped name, ?registry: untyped, ?auto_patch: bool, **untyped options) -> untyped
 
@@ -18,6 +34,28 @@ module Datadog
           def new_configuration: () -> Configuration::Settings
 
           def patcher: () -> untyped
+
+          def resolver: () -> Contrib::Configuration::Resolvers::PatternResolver
+
+          def inherit_topic_configurations: (Contrib::Configurable::InstanceMethods integration) -> void
+
+          def topic_configuration: ((String | Symbol)? topic) -> Configuration::Settings
+
+          def matching_configuration: ((String | Symbol)? topic) -> Contrib::Configuration::Settings?
+
+          def disabled?: () -> bool
+
+          def reset_configuration!: () -> void
+
+          private
+
+          attr_reader inheriting_configurations: Hash[Contrib::Configuration::Settings, Configuration::InheritedSettings]
+
+          attr_reader inheriting_configurations_lock: Thread::Mutex
+
+          def inheriting_configuration: (Contrib::Configuration::Settings inherited_configuration) -> Configuration::InheritedSettings
+
+          def clear_inheriting_configurations: () -> void
         end
       end
     end

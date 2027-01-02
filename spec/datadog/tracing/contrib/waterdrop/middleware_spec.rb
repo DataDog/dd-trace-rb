@@ -8,6 +8,7 @@ RSpec.describe "WaterDrop middleware" do
   before do
     Datadog.configure do |c|
       c.tracing.instrument :waterdrop, tracing_options
+      c.tracing.instrument :waterdrop, describes: /special_/, distributed_tracing: false
     end
   end
 
@@ -67,6 +68,76 @@ RSpec.describe "WaterDrop middleware" do
             "existing" => "header",
             "x-datadog-trace-id" => low_order_trace_id(span.trace_id).to_s,
           )
+        end
+      end
+    end
+
+    context "when distributed tracing is disabled for the topic in particular" do
+      it "does not propagate trace context in message headers" do
+        message_1 = {topic: "special_topic", payload: "foo"}
+        Datadog::Tracing.trace("test.span") do
+          middleware.call(message_1)
+        end
+
+        expect(message_1[:headers]).to be_nil
+      end
+    end
+
+    context "when distributed tracing and DataStreams are enabled" do
+      let(:tracing_options) { {distributed_tracing: true} }
+
+      before do
+        allow(Datadog::DataStreams).to receive(:enabled?).and_return(true)
+        allow(Datadog::DataStreams).to receive(:set_produce_checkpoint)
+      end
+
+      context "when tracing is disabled for the integration" do
+        let(:tracing_options) { {enabled: false, distributed_tracing: true} }
+
+        it "returns the message without headers or a DataStreams checkpoint" do
+          message = {topic: "topic_name", payload: "foo"}
+          Datadog::Tracing.trace("test.span") do
+            expect(middleware.call(message)).to be(message)
+          end
+
+          expect(message[:headers]).to be_nil
+          expect(Datadog::DataStreams).not_to have_received(:set_produce_checkpoint)
+        end
+      end
+
+      context "when tracing is disabled for the message's topic" do
+        before do
+          Datadog.configure do |c|
+            c.tracing.instrument :waterdrop, describes: /disabled_/, enabled: false, distributed_tracing: true
+          end
+        end
+
+        it "returns the message without headers or a DataStreams checkpoint" do
+          message = {topic: "disabled_topic", payload: "foo"}
+          Datadog::Tracing.trace("test.span") do
+            expect(middleware.call(message)).to be(message)
+          end
+
+          expect(message[:headers]).to be_nil
+          expect(Datadog::DataStreams).not_to have_received(:set_produce_checkpoint)
+        end
+      end
+
+      context "when tracing is disabled for the topic named default" do
+        before do
+          Datadog.configure do |c|
+            c.tracing.instrument :waterdrop, describes: "default", enabled: false
+          end
+        end
+
+        it "returns a message of the symbol topic :default without headers or a DataStreams checkpoint" do
+          message = {topic: :default, payload: "foo"}
+          Datadog::Tracing.trace("test.span") do
+            expect(middleware.call(message)).to be(message)
+          end
+
+          expect(message[:headers]).to be_nil
+          expect(Datadog::DataStreams).not_to have_received(:set_produce_checkpoint)
         end
       end
     end
