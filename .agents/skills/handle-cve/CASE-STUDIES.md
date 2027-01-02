@@ -2,7 +2,8 @@
 
 Read these when it is unclear from the lockfile diff whether the
 integration still works after an upgrade. Both are real cases, and both
-ended with an exception.
+ended with an exception. Both cases come from appraisal lockfiles. The
+audit scanned them at that time, and it scans only base lockfiles today.
 
 ## mongo CVE-2026-88030 (PR #6303)
 
@@ -17,8 +18,7 @@ Why we did not upgrade:
    also needed a spec fix for a changed server error message.
 
 Resolution: one `ignore` entry for the advisory id, because `mongo-min`
-keeps vulnerable versions indefinitely and no upgrade can reduce them. It
-can be removed once no lockfile has `mongo` below 2.26.0.
+keeps vulnerable versions indefinitely and no upgrade can reduce them.
 
 Lesson: an upgrade can break the code, the tests, or the test
 infrastructure. Both problems only showed up by running the tests.
@@ -33,9 +33,7 @@ stable 2.x release. The `ai_guard` integration does not support the 2.x API
 (`RubyLLM::Content` was removed), and all 8 instrumentation specs failed
 against 2.0.0.rc3.
 
-Resolution: one `ignore` entry for the advisory id. It can be removed once
-lockfiles can use a fixed `ruby_llm` (2.0.0+) and the integration supports
-it.
+Resolution: one `ignore` entry for the advisory id.
 
 Lesson: a fix only available as a prerelease does not count as available.
 Counting the failing specs turned "probably breaks" into a clear decision.
