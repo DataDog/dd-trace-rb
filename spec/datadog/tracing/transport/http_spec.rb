@@ -18,6 +18,15 @@ RSpec.describe Datadog::Tracing::Transport::HTTP do
     end
     let(:transport) { described_class.default(agent_settings: agent_settings, logger: logger) }
     let(:payloads) { [] }
+    let(:single_span_trace) do
+      span = Datadog::Tracing::Span.new("root", id: 1, trace_id: 2, service: "app")
+      Datadog::Tracing::TraceSegment.new(
+        [span],
+        id: 2,
+        root_span_id: 1,
+        apm_tracing_enabled: Datadog.configuration.apm.tracing.enabled,
+      )
+    end
 
     before do
       Datadog.configuration.tracing.native_span_events = false
@@ -41,7 +50,12 @@ RSpec.describe Datadog::Tracing::Transport::HTTP do
         traces = Array.new(3) do |i|
           span = Datadog::Tracing::Span.new("root", id: i + 1, trace_id: i + 1, service: "app")
           span.set_tag("padding", "x" * 500)
-          Datadog::Tracing::TraceSegment.new([span], id: i + 1, root_span_id: span.id)
+          Datadog::Tracing::TraceSegment.new(
+            [span],
+            id: i + 1,
+            root_span_id: span.id,
+            apm_tracing_enabled: Datadog.configuration.apm.tracing.enabled,
+          )
         end
 
         decoded = send_and_decode(traces)
@@ -65,10 +79,7 @@ RSpec.describe Datadog::Tracing::Transport::HTTP do
         end
 
         it "keeps the Ruby identity across protocol downgrade" do
-          span = Datadog::Tracing::Span.new("root", id: 1, trace_id: 2, service: "app")
-          trace = Datadog::Tracing::TraceSegment.new([span], id: 2, root_span_id: 1)
-
-          decoded = send_and_decode([trace])
+          decoded = send_and_decode([single_span_trace])
 
           expect(transport.current_api_id).to eq("v0.3")
           expect(payloads.size).to eq(2)
@@ -90,10 +101,7 @@ RSpec.describe Datadog::Tracing::Transport::HTTP do
       after { writer.stop }
 
       it "emits the identity of the Ruby fallback" do
-        span = Datadog::Tracing::Span.new("root", id: 1, trace_id: 2, service: "app")
-        trace = Datadog::Tracing::TraceSegment.new([span], id: 2, root_span_id: 1)
-
-        writer.write(trace)
+        writer.write(single_span_trace)
         writer.stop
 
         expect(payloads.flatten(2).map { |s| s.fetch("meta")["_dd.tracing.transport"] }).to eq(["ruby"])
@@ -104,15 +112,13 @@ RSpec.describe Datadog::Tracing::Transport::HTTP do
         before { settings.tracing.writer_options = {transport: custom} }
 
         it "leaves identity assignment to that transport" do
-          span = Datadog::Tracing::Span.new("root", id: 1, trace_id: 2, service: "app")
-          trace = Datadog::Tracing::TraceSegment.new([span], id: 2, root_span_id: 1)
           captured = []
           allow(custom).to receive(:send_traces) do |traces|
             captured.concat(traces.flat_map(&:spans).map(&:meta))
             []
           end
 
-          writer.write(trace)
+          writer.write(single_span_trace)
           writer.stop
 
           expect(captured.size).to eq(1)
@@ -125,14 +131,12 @@ RSpec.describe Datadog::Tracing::Transport::HTTP do
         before { settings.tracing.writer = custom }
 
         it "bypasses built-in transport selection and formatting" do
-          span = Datadog::Tracing::Span.new("root", id: 1, trace_id: 2, service: "app")
-          trace = Datadog::Tracing::TraceSegment.new([span], id: 2, root_span_id: 1)
           expect(Datadog::Tracing::Component).not_to receive(:build_native_transport)
-          expect(custom).to receive(:write).with(trace) do |segment|
+          expect(custom).to receive(:write).with(single_span_trace) do |segment|
             expect(segment.spans.first.meta).not_to have_key("_dd.tracing.transport")
           end
 
-          writer.write(trace)
+          writer.write(single_span_trace)
         end
       end
     end

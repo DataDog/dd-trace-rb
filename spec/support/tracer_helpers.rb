@@ -42,7 +42,7 @@ module TracerHelpers
     traces = []
 
     n.times do
-      trace_op = Datadog::Tracing::TraceOperation.new
+      trace_op = Datadog::Tracing::TraceOperation.new(apm_tracing_enabled: Datadog.configuration.apm.tracing.enabled)
 
       trace_op.measure("client.testing", service: service, resource: resource, type: type) do
         trace_op.measure("client.testing", service: service, resource: resource, type: type) do

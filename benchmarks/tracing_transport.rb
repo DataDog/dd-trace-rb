@@ -73,6 +73,7 @@ class TracingTransportBenchmark
         spans,
         id: trace_id,
         root_span_id: spans.first.id,
+        apm_tracing_enabled: Datadog.configuration.apm.tracing.enabled,
       )
     end
   end

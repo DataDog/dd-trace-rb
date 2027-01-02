@@ -66,8 +66,15 @@ RSpec.describe Datadog::Tracing::SyncWriter do
     end
 
     context "with filtering" do
-      let(:filtered_trace) { Datadog::Tracing::TraceSegment.new([Datadog::Tracing::Span.new("span_1")]) }
-      let(:unfiltered_trace) { Datadog::Tracing::TraceSegment.new([Datadog::Tracing::Span.new("span_2")]) }
+      let(:filtered_trace) { build_single_span_trace("span_1") }
+      let(:unfiltered_trace) { build_single_span_trace("span_2") }
+
+      def build_single_span_trace(span_name)
+        Datadog::Tracing::TraceSegment.new(
+          [Datadog::Tracing::Span.new(span_name)],
+          apm_tracing_enabled: Datadog.configuration.apm.tracing.enabled,
+        )
+      end
 
       before do
         allow(transport).to receive(:send_traces).and_call_original

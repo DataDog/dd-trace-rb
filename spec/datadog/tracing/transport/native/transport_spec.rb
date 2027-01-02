@@ -129,7 +129,12 @@ RSpec.describe Datadog::Tracing::Transport::Native::Transport do
         trace_id: trace_id,
       )
     end
-    Datadog::Tracing::TraceSegment.new(spans, id: trace_id, root_span_id: spans.first.id)
+    Datadog::Tracing::TraceSegment.new(
+      spans,
+      id: trace_id,
+      root_span_id: spans.first.id,
+      apm_tracing_enabled: Datadog.configuration.apm.tracing.enabled,
+    )
   end
 
   # ---------------------------------------------------------------------------
