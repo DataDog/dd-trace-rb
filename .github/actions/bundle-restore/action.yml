@@ -26,5 +26,10 @@ runs:
       key: "${{ inputs.cache-key }}"
       path: "/usr/local/bundle"
 
+  - name: Install gems when the cache was not restored
+    if: steps.restore-cache.outputs.cache-hit != 'true'
+    run: bundle install
+    shell: bash
+
   - run: bundle check
     shell: bash
