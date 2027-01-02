@@ -18,6 +18,12 @@ module Datadog
           ].freeze
 
           def instrument(event_id, payload = {}, &block)
+            if event_id == "error.occurred"
+              # Karafka rescues consumer errors itself, so they never leave the `worker.processed` block.
+              span = Datadog::Tracing.active_span
+              span.set_error(payload[:error]) if span&.name == Ext::SPAN_WORKER_PROCESS
+            end
+
             return super unless TRACEABLE_EVENTS.include?(event_id)
 
             Datadog::Tracing.trace(Ext::SPAN_WORKER_PROCESS) do |span|
