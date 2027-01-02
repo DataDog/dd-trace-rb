@@ -70,8 +70,6 @@ runs:
         normalized="${normalized//$'\n'/ }"
         read -r -a paths <<< "$normalized"
         git add -- "${paths[@]}"
-        # Single line: ghcommit-action's file_pattern must not receive newlines.
-        echo "paths=${paths[*]}" >> "$GITHUB_OUTPUT"
         # Keyed to the run so concurrent runs cannot land on the same scratch ref.
         # Matrix jobs share a run id, so a matrix caller would need a further key.
         echo "scratch=$SCRATCH_PREFIX/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
@@ -127,22 +125,15 @@ runs:
     - name: Create signed commit
       id: commit
       if: steps.stage.outputs.changed == 'true'
-      uses: planetscale/ghcommit-action@a6b150b81dca5dd027baa898604418eec9e11465 # v0.2.22
-      with:
-        repo: ${{ github.repository }}
-        branch: ${{ steps.stage.outputs.scratch }}
-        # Normalized form, not raw add-paths: this is split with `read -r -a`,
-        # which would keep only the first line and commit a subset.
-        file_pattern: ${{ steps.stage.outputs.paths }}
-        commit_message: ${{ inputs.commit-message }}
+      shell: bash
       env:
-        GITHUB_TOKEN: ${{ inputs.token }}
-        # The expectedHeadOid the mutation is guarded by. ghcommit-action exposes
-        # no input for it, but the CLI reads GHCOMMIT_SHA and Docker actions
-        # inherit this block. Set explicitly so the guard is the SHA the scratch
-        # ref was just created at, rather than whatever the CLI's `git rev-parse
-        # HEAD` fallback resolves to.
-        GHCOMMIT_SHA: ${{ steps.scratch.outputs.head-sha }}
+        GH_TOKEN: ${{ inputs.token }}
+        REPO: ${{ github.repository }}
+        SCRATCH: ${{ steps.stage.outputs.scratch }}
+        SCRATCH_HEAD: ${{ steps.scratch.outputs.head-sha }}
+        COMMIT_MESSAGE: ${{ inputs.commit-message }}
+      run: |
+        "$GITHUB_ACTION_PATH/create-signed-commit.sh"
 
     # Single move onto a commit that already exists, so an open pull request on
     # `branch` never observes a head level with its base. Runs even when the
