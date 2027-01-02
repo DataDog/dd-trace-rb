@@ -17,6 +17,9 @@ module Datadog
     class Span
       include Metadata
 
+      EMPTY_ARRAY = [].freeze
+      private_constant :EMPTY_ARRAY
+
       attr_accessor \
         :end_time,
         :id,
@@ -26,18 +29,15 @@ module Datadog
         :parent_id,
         :resource,
         :service,
-        :links,
-        :events,
         :type,
         :start_time,
         :status,
         :trace_id
 
-      attr_reader \
-        :metastruct
-
       attr_writer \
-        :duration
+        :duration,
+        :links,
+        :events
 
       # Create a new span manually. Call the <tt>start()</tt> method to start the time
       # measurement and then <tt>stop()</tt> once the timing operation is over.
@@ -80,7 +80,7 @@ module Datadog
 
         @meta = meta || {}
         @metrics = metrics || {}
-        @metastruct = metastruct || Metastruct.new
+        @metastruct = metastruct
         @status = status || 0
 
         # start_time and end_time track wall clock. In Ruby, wall clock
@@ -96,12 +96,26 @@ module Datadog
 
         @service_entry = service_entry
 
-        @links = links || []
+        @links = links || EMPTY_ARRAY
 
-        @events = events || []
+        @events = events || EMPTY_ARRAY
 
         # Mark with the service entry span metric, if applicable
         set_metric(Metadata::Ext::TAG_TOP_LEVEL, 1.0) if service_entry
+      end
+
+      def links
+        @links = [] if @links.equal?(EMPTY_ARRAY)
+        @links
+      end
+
+      def events
+        @events = [] if @events.equal?(EMPTY_ARRAY)
+        @events
+      end
+
+      def metastruct
+        @metastruct ||= Metastruct.new
       end
 
       # Return whether the duration is started or not
@@ -149,7 +163,7 @@ module Datadog
           error: @status,
           meta: @meta,
           metrics: @metrics,
-          meta_struct: @metastruct.to_h,
+          meta_struct: @metastruct&.to_h || {},
           name: @name,
           parent_id: @parent_id,
           resource: @resource,
@@ -157,7 +171,7 @@ module Datadog
           span_id: @id,
           trace_id: @trace_id,
           type: @type,
-          span_links: @links.map(&:to_hash),
+          span_links: @links.empty? ? [] : @links.map(&:to_hash),
         }
 
         if stopped?
@@ -198,7 +212,7 @@ module Datadog
             end
           end
           q.group(2, "Metastruct: [", "]") do
-            metastruct.pretty_print(q)
+            @metastruct&.pretty_print(q)
           end
         end
       end

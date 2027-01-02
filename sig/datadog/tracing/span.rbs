@@ -3,7 +3,10 @@ module Datadog
     class Span
       include Metadata
 
+      EMPTY_ARRAY: Array[untyped]
+
       @service_entry: bool?
+      @metastruct: Datadog::Tracing::Metadata::Metastruct?
 
       attr_accessor end_time: (Time | nil)
       attr_accessor id: Integer
@@ -13,14 +16,17 @@ module Datadog
       attr_accessor parent_id: Integer
       attr_accessor resource: String
       attr_accessor service: (String | nil)
-      attr_accessor links: Array[untyped]
-      attr_accessor events: Array[untyped]
       attr_accessor type: (String | nil)
       attr_accessor start_time: (Time | nil)
       attr_accessor status: Integer
       attr_accessor trace_id: Integer
       attr_writer duration: (Float | nil)
-      attr_reader metastruct: Datadog::Tracing::Metadata::Metastruct
+      attr_writer links: Array[untyped]
+      attr_writer events: Array[untyped]
+
+      def links: () -> Array[untyped]
+      def events: () -> Array[untyped]
+      def metastruct: () -> Datadog::Tracing::Metadata::Metastruct
 
       def initialize: (
           String name,

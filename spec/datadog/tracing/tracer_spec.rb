@@ -176,6 +176,18 @@ RSpec.describe Datadog::Tracing::Tracer do
                 expect(tracer.tags).to include("version" => "1.1.0")
                 expect(span.tags).not_to include("version" => "1.1.0")
               end
+
+              context "when version comes from frozen span tags" do
+                let(:tracer_options) { {default_service: "global-service"} }
+                let(:tags) { {Datadog::Core::Environment::Ext::TAG_VERSION => "2.0.0", "k" => "v"}.freeze }
+                let(:options) { {service: service, tags: tags} }
+
+                it "strips version without mutating the caller tags hash" do
+                  expect(span.tags).not_to include("version")
+                  expect(span.get_tag("k")).to eq("v")
+                  expect(tags).to include("version" => "2.0.0")
+                end
+              end
             end
           end
 
