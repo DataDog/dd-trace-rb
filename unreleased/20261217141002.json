@@ -1,0 +1,6 @@
+{
+  "type": "Changed",
+  "product": "SSI",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6805",
+  "message": "Change the gem environment only once the application requests Bundler, through `Bundler.setup` or the `bundle` command; Ruby processes that never use Bundler, such as `ruby script.rb` run from an application directory, are left unchanged."
+}

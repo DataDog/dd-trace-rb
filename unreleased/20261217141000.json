@@ -1,0 +1,6 @@
+{
+  "type": "Added",
+  "product": "SSI",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6805",
+  "message": "Support injection when the application's Gemfile directory is read-only, such as on read-only container filesystems."
+}

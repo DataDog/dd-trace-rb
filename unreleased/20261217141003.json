@@ -1,0 +1,6 @@
+{
+  "type": "Changed",
+  "product": "SSI",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6805",
+  "message": "Skip injection in child processes started through `Bundler.with_unbundled_env` and similar methods, such as Puma workers with `prune_bundler`."
+}

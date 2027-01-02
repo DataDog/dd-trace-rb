@@ -1,0 +1,6 @@
+{
+  "type": "Changed",
+  "product": "SSI",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6805",
+  "message": "Keep the generated Gemfile and lockfile in memory: `datadog.gemfile` and `datadog.gemfile.lock` are no longer written next to the application's Gemfile, and `BUNDLE_GEMFILE` keeps naming the application's own Gemfile."
+}
