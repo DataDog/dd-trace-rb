@@ -1,0 +1,11 @@
+_v: 1
+name: roda
+display_name: Roda
+description: Instruments inbound HTTP requests handled by Roda applications, including request method, URL, response status,
+  and errors.
+packages:
+- name: roda
+category:
+- http.server
+systems: []
+creation_date: '2019-03-13'

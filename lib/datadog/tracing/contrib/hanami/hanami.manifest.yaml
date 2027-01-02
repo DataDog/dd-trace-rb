@@ -1,0 +1,10 @@
+_v: 1
+name: hanami
+display_name: Hanami
+description: Instruments Hanami HTTP requests, routing, actions, and response rendering.
+packages:
+- name: hanami
+category:
+- http.server
+systems: []
+creation_date: '2022-08-19'
