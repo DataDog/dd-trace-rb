@@ -1,15 +1,15 @@
-#--
-# Copyright (c) 2007-2012 Nick Sieger.
-# See the file README.txt included with the distribution for
-# software license details.
-#++
+# frozen_string_literal: true
+
+# Released under the MIT License.
+# Copyright, 2006-2012, by Nick Sieger.
+# Copyright, 2008, by McClain Looney.
+# Copyright, 2019, by Olle Jonsson.
+# Copyright, 2019, by Patrick Davey.
+# Copyright, 2021-2024, by Samuel Williams.
 
 require 'net/http'
-require 'stringio'
-require 'cgi'
-require_relative '../../../multipart/post/parts'
-require_relative '../../../multipart/post/composite_read_io'
-require_relative '../../../multipart/post/multipartable'
+
+require_relative '../../../multipart/post'
 
 module Datadog
   module Core

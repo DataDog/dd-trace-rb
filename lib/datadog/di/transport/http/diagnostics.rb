@@ -1,6 +1,9 @@
 # frozen_string_literal: true
 
+require "stringio"
+
 require_relative "../../../core/transport/http/api/endpoint"
+require_relative "../../../core/vendor/multipart-post/multipart/post/upload_io"
 
 module Datadog
   module DI

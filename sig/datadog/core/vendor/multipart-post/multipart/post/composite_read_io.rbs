@@ -4,36 +4,27 @@ module Datadog
       module Multipart
         module Post
           class CompositeReadIO
-            @ios: Array[::StringIO]
-            @index: Integer
-            def initialize: (*::StringIO ios) -> void
-            def read: (?untyped? length, ?untyped? outbuf) -> untyped
+            type component_io = ::StringIO | UploadIO | CompositeReadIO
 
-            def rewind: () -> untyped
+            @ios: Array[component_io]?
+
+            @index: Integer
+
+            def initialize: (*component_io ios) -> void
+
+            def close: () -> void
+
+            def closed?: () -> bool
+
+            def read: (?Integer? length, ?String? outbuf) -> String?
+
+            def rewind: () -> void
 
             private
 
-            def current_io: () -> untyped
+            def current_io: () -> component_io?
 
-            def advance_io: () -> untyped
-          end
-          class UploadIO
-            attr_reader content_type: untyped
-
-            attr_reader original_filename: untyped
-
-            attr_reader local_path: untyped
-
-            attr_reader io: untyped
-
-            attr_reader opts: untyped
-            def initialize: (untyped filename_or_io, untyped content_type, ?untyped? filename, ?Hash[untyped, untyped] opts) -> void
-
-            def self.convert!: (untyped io, untyped content_type, untyped original_filename, untyped local_path) -> untyped
-
-            def method_missing: (*untyped args) -> untyped
-
-            def respond_to?: (untyped meth, ?bool include_all) -> untyped
+            def advance_io: () -> Integer
           end
         end
       end
