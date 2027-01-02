@@ -2300,6 +2300,59 @@ RSpec.describe Datadog::Profiling::Collectors::ThreadContext do
   end
 
   describe "#per_thread_context" do
+    context "when threads are sampled right after being created" do
+      # A new thread may get sampled before its native thread starts running and records its ids. We can't control when
+      # that happens, so we try with many threads to make it likely.
+      let(:new_threads_and_contexts) do
+        thread_context_collector
+
+        Array.new(300) do
+          thread = Thread.new do
+            {
+              native_thread_id: (Thread.current.native_thread_id if Thread.current.respond_to?(:native_thread_id)),
+              context: per_thread_context.fetch(Thread.current),
+            }
+          end
+          sample
+          thread.value
+        end
+      end
+
+      it "tracks their cpu time" do
+        expect(new_threads_and_contexts.map { |it| it.fetch(:context) }).to all(include(thread_cpu_time_id_valid?: true))
+      end
+
+      it "identifies them by their native thread id" do
+        skip "Behavior does not apply to current Ruby version" if RubyVersion.is?("< 3.1")
+
+        native_ids = new_threads_and_contexts.map { |it| it.fetch(:context).fetch(:thread_id).split.first }
+
+        expect(native_ids).to eq(new_threads_and_contexts.map { |it| it.fetch(:native_thread_id).to_s })
+      end
+    end
+
+    context "when a thread is sampled by a thread_begin hook that runs before the profiler's" do
+      # The most recently enabled TracePoint runs first, so creating the collector must come before enabling the hook
+      it "does not discard the cpu time used by the thread since it was sampled" do
+        thread_context_collector
+        cpu_time_at_sample = nil
+        hook = TracePoint.new(:thread_begin) do
+          sample
+          cpu_time_at_sample = per_thread_context.fetch(Thread.current).fetch(:cpu_time_at_previous_sample_ns)
+        end
+
+        hook.enable
+        context = Thread.new { per_thread_context.fetch(Thread.current) }.value
+
+        expect(context).to include(
+          thread_cpu_time_id_valid?: true,
+          cpu_time_at_previous_sample_ns: cpu_time_at_sample,
+        )
+      ensure
+        hook&.disable
+      end
+    end
+
     context "after sampling" do
       before do
         @wall_time_before_sample_ns = Datadog::Core::Utils::Time.get_time(:nanosecond)

@@ -1,0 +1,7 @@
+{
+  "type": "Fixed",
+  "product": "Profiling",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6892",
+  "message": "Fix threads staying labeled with a native thread id of `0` in profiles when they were first sampled before they started running.",
+  "author": "@navidemad"
+}

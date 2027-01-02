@@ -329,6 +329,7 @@ static VALUE _native_thread_list(VALUE self);
 static void check_frozen_thread(VALUE thread);
 static per_thread_context *get_or_create_context_for(VALUE thread, long current_monotonic_wall_time_ns);
 static void initialize_context(VALUE thread, per_thread_context *thread_context, long current_monotonic_wall_time_ns);
+static void initialize_native_thread_ids(VALUE thread, per_thread_context *thread_context);
 static VALUE _native_inspect(VALUE self, VALUE collector_instance);
 static VALUE per_thread_context_to_ruby_hash(per_thread_context *thread_context);
 static VALUE stats_to_ruby_hash(thread_context_collector_state *state, VALUE hash);
@@ -1235,7 +1236,14 @@ static void on_thread_begin_event(VALUE tracepoint_data, DDTRACE_UNUSED void *un
   VALUE thread = rb_tracearg_self(rb_tracearg_from_tracepoint(tracepoint_data));
   ENFORCE_THREAD(thread);
 
-  get_or_create_context_for(thread, monotonic_wall_time_now_ns());
+  per_thread_context *thread_context = get_per_thread_context(thread);
+
+  if (thread_context == NULL) {
+    get_or_create_context_for(thread, monotonic_wall_time_now_ns());
+  } else {
+    // This thread was sampled before it started running, when Ruby may not have recorded its native ids yet
+    initialize_native_thread_ids(thread, thread_context);
+  }
 }
 
 #define LOGGING_GEM_PATH "/lib/logging/diagnostic_context.rb"
@@ -1265,8 +1273,7 @@ static void initialize_context(VALUE thread, per_thread_context *thread_context,
   // so we expect to always see here the latest correct value to be used.
   sampling_buffer_initialize(&thread_context->sampling_buffer, latest_max_frames, latest_show_classes);
 
-  snprintf(thread_context->thread_id, THREAD_ID_LIMIT_CHARS, "%"PRIu64" (%lu)", native_thread_id_for(thread), (unsigned long) thread_id_for(thread));
-  thread_context->thread_id_char_slice = (ddog_CharSlice) {.ptr = thread_context->thread_id, .len = strlen(thread_context->thread_id)};
+  initialize_native_thread_ids(thread, thread_context);
 
   int invoke_line_location;
   VALUE invoke_file_location = invoke_location_for(thread, &invoke_line_location);
@@ -1294,10 +1301,7 @@ static void initialize_context(VALUE thread, per_thread_context *thread_context,
     .len = strlen(thread_context->thread_invoke_location)
   };
 
-  thread_context->thread_cpu_time_id = thread_cpu_time_id_for(thread);
-
   thread_context->wall_time_at_previous_sample_ns = current_monotonic_wall_time_ns;
-  thread_context->cpu_time_at_previous_sample_ns = cpu_time_now_ns(thread_context);
 
   // These will only be used during a GC operation
   thread_context->gc_tracking.cpu_time_at_start_ns = INVALID_TIME;
@@ -1305,6 +1309,17 @@ static void initialize_context(VALUE thread, per_thread_context *thread_context,
 
   thread_context->gvl_waiting_at = 0;
   thread_context->gvl_state_change_count = 0;
+}
+
+static void initialize_native_thread_ids(VALUE thread, per_thread_context *thread_context) {
+  snprintf(thread_context->thread_id, THREAD_ID_LIMIT_CHARS, "%"PRIu64" (%lu)", native_thread_id_for(thread), (unsigned long) thread_id_for(thread));
+  thread_context->thread_id_char_slice = (ddog_CharSlice) {.ptr = thread_context->thread_id, .len = strlen(thread_context->thread_id)};
+
+  // Setting the baseline again would discard the cpu time used since the last sample
+  if (thread_context->thread_cpu_time_id.valid) return;
+
+  thread_context->thread_cpu_time_id = thread_cpu_time_id_for(thread);
+  thread_context->cpu_time_at_previous_sample_ns = cpu_time_now_ns(thread_context);
 }
 
 // This MUST be called before profiling starts, so that a new profiler session starts from a fresh state and never
