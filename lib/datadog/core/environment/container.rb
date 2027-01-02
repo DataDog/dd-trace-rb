@@ -155,7 +155,9 @@ module Datadog
               end
             end
 
-            inode_eligible = (entry_obj.hierarchy == "0") ? unified_v2 : true
+            # The Agent uses the memory controller for v1 and hybrid inode lookup.
+            inode_eligible = (unified_v2 && entry_obj.hierarchy == "0") ||
+              entry_obj.controllers.to_s.split(",").include?("memory")
 
             # container_id is a better container identifier than inode.
             # We MUST only populate one of them, to avoid container identification ambiguity.
