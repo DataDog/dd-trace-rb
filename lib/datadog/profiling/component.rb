@@ -76,6 +76,7 @@ module Datadog
           allocation_profiling_enabled: allocation_profiling_enabled,
           allocation_counting_enabled: settings.profiling.advanced.allocation_counting_enabled,
           gvl_profiling_enabled: enable_gvl_profiling?(settings, logger),
+          # Default is version-gated in settings.rb; manual overrides on < 3.0 are left unguarded (see no_signals_workaround_enabled?).
           sighandler_sampling_enabled: settings.profiling.advanced.sighandler_sampling_enabled,
           cpu_sampling_interval_ms: cpu_sampling_interval_ms,
           waiting_for_gvl_threshold_ns: settings.profiling.advanced.waiting_for_gvl_threshold_ns,
@@ -288,6 +289,11 @@ module Datadog
             # encounter a partially initialized frame.
             # https://github.com/ruby/ruby/pull/3296 fixes this + https://github.com/ruby/ruby/pull/11036 strengthens it.
             # The no-signals workaround avoids interrupting these intermediate VM states.
+            #
+            # Note that the vm_push_frame hazard also affects Ruby 2.6 and 2.7 (#3296 landed in 3.0).
+            # Those versions can still use SIGPROF because `sighandler_sampling_enabled` defaults to
+            # `false` there, deferring stack walks to a postponed job; manually forcing it `true` on
+            # < 3.0 can segfault and is left unguarded.
             logger.warn(
               'The profiling "no signals" workaround has been disabled via configuration on Ruby 2.5. ' \
               "This is not recommended " \
