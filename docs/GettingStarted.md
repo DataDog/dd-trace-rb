@@ -2085,6 +2085,38 @@ end
 | `tag_body` | | `Bool` | Enable tagging of job message. `true` for on, `false` for off.                                                                                                              | `false`                                                           |
 | `on_error` | | `Proc` | Custom error handler invoked when a job raises an error. Provided `span` and `error` as arguments. Sets error on the span by default. Useful for ignoring transient errors. | `proc { \|span, error\| span.set_error(error) unless span.nil? }` |
 
+### StoreModel
+
+The StoreModel integration traces JSON decoding, JSON encoding, and dirty checking of `store_model` attributes. Each operation creates one span per attribute value, named after its `StoreModel::Model` class. Nested models and collection elements are included in the span of the outermost attribute.
+
+Spans are only created inside an existing trace, such as a Rails request or a background job.
+
+This integration is not enabled by [auto instrumentation](#rails-or-hanami-applications), because loading many records with StoreModel attributes can create a large number of spans. Enable it explicitly through `Datadog.configure`:
+
+```ruby
+require 'store_model'
+require 'datadog'
+
+Datadog.configure do |c|
+  c.tracing.instrument :store_model, **options
+end
+```
+
+`options` are the following keyword arguments:
+
+| Key       | Env Var                        | Type   | Description                                  | Default |
+| --------- | ------------------------------ | ------ | -------------------------------------------- | ------- |
+| `enabled` | `DD_TRACE_STORE_MODEL_ENABLED` | `Bool` | Whether the integration should create spans. | `true`  |
+
+The integration creates the following spans:
+
+| Span name                      | Created when                                                                         |
+| ------------------------------ | ------------------------------------------------------------------------------------ |
+| `store_model.deserialize`      | A value read from the database is converted into a model.                            |
+| `store_model.cast`             | A JSON string is assigned to an attribute.                                           |
+| `store_model.serialize`        | A model is converted to JSON to be written to the database.                          |
+| `store_model.changed_in_place` | Active Record checks whether an attribute changed, which decodes the original value. |
+
 ### Stripe
 
 The Stripe integration traces Stripe API requests.
@@ -2206,6 +2238,7 @@ For example, if `tracing.sampling.default_rate` is configured by [Remote Configu
 | `tracing.otel_thread_context_enabled`                  | `DD_TRACE_OTEL_CTX_ENABLED`                             | `Bool`                                | `true`                       | Publishes the active trace and span identifiers through the OpenTelemetry Thread Context interface, allowing compatible out-of-process tools to correlate profiles with traces. This feature is supported only on Linux when the `libdatadog` native extension is available.                                                                                                                                                                                                                                                                                                                                                           |
 | `tracing.partial_flush.enabled`                        |                                                         | `Bool`                                | `true`                       | Enables or disables partial flushing. Partial flushing submits completed portions of a trace to the agent. Used when tracing instruments long running tasks (e.g. jobs) with many spans. Set to `false` to flush only completed traces.                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `tracing.partial_flush.min_spans_threshold`            |                                                         | `Integer`                             | `500`                        | The number of spans that must be completed in a trace before partial flushing submits those completed spans.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `tracing.rds_tags_enabled`                             | `DD_TRACE_RDS_TAGS_ENABLED`                             | `Bool`                                | `true`                       | Adds the Amazon RDS identity in the endpoint hostname, such as the DB instance or DB cluster identifier, to MySQL2, PostgreSQL, Trilogy, Sequel, and Active Record spans.                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `tracing.sampler`                                      |                                                         | `Datadog::Tracing::Sampling::Sampler` | `nil`                        | Advanced usage only. Sets a custom `Datadog::Tracing::Sampling::Sampler` instance. If provided, the tracer will use this sampler to determine sampling behavior. See [Custom sampling](#custom-sampling) for details.                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `tracing.sampling.default_rate`                        | `DD_TRACE_SAMPLE_RATE`                                  | `Float`                               | `nil`                        | Sets the trace sampling rate between `0.0` (0%) and `1.0` (100%).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `tracing.sampling.rate_limit`                          | `DD_TRACE_RATE_LIMIT`                                   | `Integer`                             | `100` (per second)           | Sets a maximum number of traces per second to sample. Set a rate limit to avoid the ingestion volume overages in the case of traffic spikes.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
@@ -2874,6 +2907,11 @@ Datadog.configure do |c|
   # You can also set DD_RUNTIME_METRICS_RUNTIME_ID_ENABLED=true to configure this.
   c.runtime_metrics.experimental_runtime_id_enabled = true
 
+  # Optionally, you can enable the `runtime.ruby.class_count` metric. Defaults to `false`.
+  # Counting classes walks the whole Ruby heap on every flush, so its cost grows with heap size.
+  # You can also set DD_RUNTIME_METRICS_CLASS_COUNT_ENABLED=true to configure this.
+  c.runtime_metrics.class_count_enabled = true
+
   # Optionally, you can configure the Statsd instance used for sending runtime metrics.
   # Statsd is automatically configured with default settings if `dogstatsd-ruby` is available.
   # You can configure with host and port of Datadog Agent; defaults to 'localhost:8125'.
@@ -2883,11 +2921,13 @@ end
 
 See the [Dogstatsd documentation](https://www.rubydoc.info/github/DataDog/dogstatsd-ruby/master/frames) for more details about configuring `Datadog::Statsd`.
 
+When runtime metrics must be sent over a Unix Domain Socket, or to a host and port that differ from the trace Agent, set `DD_DOGSTATSD_URL` to `unix://PATH` or `udp://HOST[:PORT]` (for example `unix:///var/run/datadog/dsd.socket` or `udp://127.0.0.1:8125`; the port defaults to 8125), or set `DD_DOGSTATSD_SOCKET` to a UDS path. `DD_DOGSTATSD_URL` takes priority over `DD_DOGSTATSD_SOCKET`, and a `DD_DOGSTATSD_URL` in any other form is ignored with a warning. Both apply only when neither `DD_AGENT_HOST` nor `DD_METRIC_AGENT_PORT` is set; setting either of those keeps host/port resolution. This is how workloads instrumented by the Datadog Admission Controller reach the local DogStatsD socket without an explicit `DD_AGENT_HOST`.
+
 The stats are VM specific and will include:
 
 | Name                                        | Type    | Description                                                                                           | Available on                                                                                    |
 | ------------------------------------------- | ------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `runtime.ruby.class_count`                  | `gauge` | Number of classes in memory space.                                                                    | CRuby                                                                                           |
+| `runtime.ruby.class_count`                  | `gauge` | Number of classes in memory space.                                                                    | CRuby (if `class_count_enabled` is set)                                                         |
 | `runtime.ruby.gc.*`                         | `gauge` | Garbage collection statistics: collected from `GC.stat`.                                              | All runtimes                                                                                    |
 | `runtime.ruby.yjit.*`                       | `gauge` | YJIT statistics collected from `RubyVM::YJIT.runtime_stats`.                                          | CRuby (if enabled)                                                                              |
 | `runtime.ruby.thread_count`                 | `gauge` | Number of threads.                                                                                    | All runtimes                                                                                    |
@@ -2922,6 +2962,8 @@ Configure Feature Flags with environment variables or inside a `Datadog.configur
 | `c.feature_flags.initialization_timeout_ms` | `DD_EXPERIMENTAL_FLAGGING_PROVIDER_INITIALIZATION_TIMEOUT_MS` | `Integer` | Sets how long provider initialization waits for the first configuration, from `1` through `2147483647` milliseconds. | `30000` |
 
 `DD_EXPERIMENTAL_FLAGGING_PROVIDER_ENABLED` and `c.open_feature.enabled` are deprecated. When neither stable setting is explicitly configured, the legacy value `true` selects `remote_config` and `false` disables Feature Flags.
+
+With `remote_config`, flags arrive only after Remote Configuration polling starts, which happens on the first request through Datadog's Rack middleware. A provider set before that request waits up to `c.feature_flags.initialization_timeout_ms` for flags. If the first request comes later, `OpenFeature::SDK.set_provider_and_wait` raises, and `OpenFeature::SDK.set_provider` reports `PROVIDER_ERROR` and logs an error; with `set_provider`, the provider becomes ready when the flags arrive. Use `set_provider` so that boot does not block, and raise `c.feature_flags.initialization_timeout_ms` if the first request can come later than that. Processes that serve no request, such as job workers, Rake tasks, and preloading parent processes, never receive flags from `remote_config`. Use `agentless` for them, which needs `DD_API_KEY` on those hosts.
 
 Configuration polling sends the API key only to the managed Datadog endpoint. A custom agentless configuration URL is treated as opaque, and its query string is preserved without automatically adding `dd_env`.
 
@@ -3105,7 +3147,9 @@ seen = live.fetch_string_value(flag_key: "digest-subject-line", default_value: "
 
 #### Evaluation telemetry opt-out
 
-Set `dd_evaluation_telemetry_opt_out: true` in an evaluation context to suppress new flag evaluation events, `feature_flag.evaluations` metrics, and automatic flag span tags.
+Set `dd_evaluation_telemetry_opt_out: true` in an evaluation context to suppress new flag evaluation events and automatic flag span tags.
+Opt-out does not disable `feature_flag.evaluations` or alter the OpenTelemetry context used to record that metric.
+Opt-out does not redact debug logs: with debug logging enabled, evaluation logs can include the targeting key and evaluation context attributes.
 Suppression does not change flag values or experiment exposures.
 The parameter remains an ordinary context attribute: targeting rules can read it, and exposure reporting uses its existing attribute and deduplication rules.
 
@@ -3136,7 +3180,7 @@ OpenFeature::SDK.build_client.fetch_string_value(
 
 Set opt-out before evaluation. Context returned by application before hooks also applies, except when the SDK skips those hooks.
 With `openfeature-sdk` 0.6.3 or later, the SDK skips before hooks while the provider is not ready or fatal.
-A before hook's opt-out cannot suppress evaluation events or metrics on that path.
+A before hook's opt-out cannot suppress evaluation events on that path.
 To cover it, supply opt-out in the invocation, client, or global evaluation context.
 
 #### Flag selection
@@ -3169,6 +3213,8 @@ OpenFeature::SDK.set_provider_and_wait(provider)
 **Setup**
 
 To get started with profiling, follow the [Enabling the Ruby Profiler](https://docs.datadoghq.com/tracing/profiler/enabling/ruby/) guide.
+
+Correlating profiles with spans from the OpenTelemetry SDK using `DD_PROFILING_PREVIEW_OTEL_CONTEXT_ENABLED` requires `opentelemetry-api` 1.5 or later.
 
 #### Troubleshooting
 

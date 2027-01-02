@@ -25,11 +25,13 @@ module Datadog
                   next yield(resource) if block_given?
                 end
 
-                next yield(resource) if resource.new_record? && block_given?
+                if resource.new_record?
+                  yield(resource) if block_given?
+                  next
+                end
 
                 TraceKeeper.keep!(context.trace)
                 record_successful_signup(context, resource)
-                Instrumentation.gateway.push("appsec.events.user_lifecycle", Ext::EVENT_SIGNUP)
 
                 yield(resource) if block_given?
               end
@@ -55,12 +57,7 @@ module Datadog
                 context.span[id_tag] ||= id
               end
 
-              # NOTE: We don't have a way to make one-shot receivers for events,
-              #       and because of that we will trigger an additional event even
-              #       if it was already done via the SDK
-              AppSec::Instrumentation.gateway.push(
-                "identity.set_user", AppSec::Instrumentation::Gateway::User.new(id, login),
-              )
+              Instrumentation.gateway.push("identity.signup", {framework: "devise", user_id: id, user_login: login})
             end
           end
         end

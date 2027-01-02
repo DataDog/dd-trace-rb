@@ -55,7 +55,7 @@ module Datadog
 
       def mark_as_interrupted!: () -> void
 
-      def waf_runner_ruleset_version: () -> String
+      def waf_runner_ruleset_version: () -> SecurityEngine::ruleset_version
 
       def waf_runner_known_addresses: () -> WAF::known_addresses
 

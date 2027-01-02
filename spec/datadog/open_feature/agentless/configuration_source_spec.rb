@@ -33,7 +33,7 @@ RSpec.describe Datadog::OpenFeature::Agentless::ConfigurationSource do
   let(:transport) { instance_double(Datadog::OpenFeature::Agentless::Transport) }
   let(:logger) { instance_double(Datadog::Core::Logger, warn: nil, error: nil, debug: nil, debug?: true) }
   let(:flag_selection_reporter) { instance_double(Datadog::OpenFeature::FlagSelectionReporter, report_ignored: nil) }
-  let(:apply) { ->(_configuration) {} }
+  let(:apply) { ->(_configuration, _etag) {} }
   let(:random) { -> { 0.5 } }
   let(:retry_wait) { ->(_delay) { false } }
   let(:attributes) do
@@ -115,6 +115,7 @@ RSpec.describe Datadog::OpenFeature::Agentless::ConfigurationSource do
 
       before do
         settings.api_key = "secret"
+        allow(Datadog::OpenFeature::EvaluatorCapabilities).to receive(:dependent_flags?).and_return(false)
         allow(logger).to receive(:debug) { |message, &block| debug_messages << (block ? block.call : message) }
         stub_request(:get, "https://example.test/config").to_return(status: 200, body: body)
       end
@@ -330,9 +331,9 @@ RSpec.describe Datadog::OpenFeature::Agentless::ConfigurationSource do
   end
 
   describe "#poll" do
-    it "applies a 200 response and advances the ETag" do
+    it "applies a 200 response with its ETag and advances the ETag" do
       expect(transport).to receive(:get).with(nil).and_return(response(status: 200, etag: " next ", body: body))
-      expect(apply).to receive(:call).with(JSON.generate(attributes))
+      expect(apply).to receive(:call).with(JSON.generate(attributes), "next")
 
       expect { source.poll }.to change(source, :etag).from(nil).to("next")
     end
@@ -603,8 +604,7 @@ RSpec.describe Datadog::OpenFeature::Agentless::ConfigurationSource do
   end
 
   describe "#perform" do
-    it "continues polling after an unexpected error" do
-      request_count = 0
+    let(:perform_iteration) do
       perform_iteration = source.method(:perform)
       until perform_iteration.owner == described_class
         wrapped_method = perform_iteration.super_method
@@ -612,6 +612,11 @@ RSpec.describe Datadog::OpenFeature::Agentless::ConfigurationSource do
 
         perform_iteration = wrapped_method
       end
+      perform_iteration
+    end
+
+    it "continues polling after an unexpected error" do
+      request_count = 0
       allow(transport).to receive(:get) do
         request_count += 1
         raise TypeError unless request_count == 2
@@ -624,6 +629,30 @@ RSpec.describe Datadog::OpenFeature::Agentless::ConfigurationSource do
       expect(logger).to have_received(:error).once.with(
         "Feature Flags agentless poll failed with TypeError; polling continues",
       )
+    end
+
+    it "keeps the before-first-poll callback while it runs, so a child forked meanwhile replays it" do
+      allow(transport).to receive(:get).and_return(response(status: 304))
+      pending_while_running = nil
+      source.before_first_poll = -> { pending_while_running = source.instance_variable_get(:@before_first_poll) }
+
+      perform_iteration.call
+
+      expect(pending_while_running).to be_a(Proc)
+      expect(source.instance_variable_get(:@before_first_poll)).to be_nil
+    end
+
+    it "runs the before-first-poll callback once, before the first request" do
+      calls = []
+      allow(transport).to receive(:get) do
+        calls << :poll
+        response(status: 304)
+      end
+      source.before_first_poll = -> { calls << :before_first_poll }
+
+      2.times { perform_iteration.call }
+
+      expect(calls).to eq([:before_first_poll, :poll, :poll])
     end
   end
 
@@ -667,6 +696,23 @@ RSpec.describe Datadog::OpenFeature::Agentless::ConfigurationSource do
       Timeout.timeout(1) { requested.pop }
       expect(source.stop(false, 1)).to be(true)
       expect(transport).to have_received(:get).once
+    ensure
+      source&.stop
+    end
+
+    it "stops from a handler running on its own polling thread" do
+      stopped = Queue.new
+      allow(transport).to receive(:get).and_return(response(status: 304))
+      source.before_first_poll = lambda do
+        stopped << begin
+          source.stop
+        rescue ThreadError => e
+          e
+        end
+      end
+
+      expect(source.start).to be(true)
+      expect(Timeout.timeout(1) { stopped.pop }).to be(true)
     ensure
       source&.stop
     end

@@ -553,6 +553,7 @@ module Datadog
             end
 
             # Controls if the profiler should attempt to read context from the otel library
+            # Reading span context directly from OpenTelemetry requires `opentelemetry-api` 1.5 or later.
             #
             # @default false
             option :preview_otel_context_enabled do |o|
@@ -681,6 +682,16 @@ module Datadog
             o.env Core::Runtime::Ext::Metrics::ENV_ENABLED
             o.default false
             o.type :bool
+          end
+
+          # Enable the `runtime.ruby.class_count` metric.
+          # Counting classes walks the whole Ruby heap while holding the GVL, so its cost grows with heap size.
+          # @default `DD_RUNTIME_METRICS_CLASS_COUNT_ENABLED` environment variable, otherwise `false`
+          # @return [Boolean]
+          option :class_count_enabled do |o|
+            o.type :bool
+            o.env "DD_RUNTIME_METRICS_CLASS_COUNT_ENABLED"
+            o.default false
           end
 
           option :experimental_runtime_id_enabled do |o|
