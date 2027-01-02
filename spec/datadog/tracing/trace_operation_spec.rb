@@ -783,6 +783,33 @@ RSpec.describe Datadog::Tracing::TraceOperation do
     end
   end
 
+  describe "#started?" do
+    subject(:started?) { trace_op.started? }
+
+    context "when a span has been built and not started" do
+      before { trace_op.build_span("test") }
+
+      it { is_expected.to be false }
+    end
+
+    context "when a span has started" do
+      before { trace_op.build_span("test").start }
+
+      it { is_expected.to be true }
+    end
+
+    context "when the trace does not auto finish and its only span has finished and been flushed" do
+      let(:options) { {auto_finish: false} }
+
+      before do
+        trace_op.measure("test") {}
+        trace_op.flush!
+      end
+
+      it { is_expected.to be true }
+    end
+  end
+
   describe "#finish!" do
     subject(:finish!) { trace_op.finish! }
     let(:options) { {auto_finish: false} }

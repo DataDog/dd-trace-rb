@@ -1284,7 +1284,7 @@ RSpec.describe Datadog::SymbolDatabase::Extractor, if: PlatformHelpers.mri? do
           guardrails_telemetry: guardrails, telemetry: nil,
         ),
         correlation_sampler: Datadog::DI::CorrelationSampler.new,
-        metric_emitter: instance_double(Datadog::DI::MetricEmitter, available?: true))
+        metric_emitter: nil)
     end
     let(:probes) do
       %w[home home secret].each_with_index.map do |method_name, index|

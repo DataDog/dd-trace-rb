@@ -2085,6 +2085,38 @@ end
 | `tag_body` | | `Bool` | Enable tagging of job message. `true` for on, `false` for off.                                                                                                              | `false`                                                           |
 | `on_error` | | `Proc` | Custom error handler invoked when a job raises an error. Provided `span` and `error` as arguments. Sets error on the span by default. Useful for ignoring transient errors. | `proc { \|span, error\| span.set_error(error) unless span.nil? }` |
 
+### StoreModel
+
+The StoreModel integration traces JSON decoding, JSON encoding, and dirty checking of `store_model` attributes. Each operation creates one span per attribute value, named after its `StoreModel::Model` class. Nested models and collection elements are included in the span of the outermost attribute.
+
+Spans are only created inside an existing trace, such as a Rails request or a background job.
+
+This integration is not enabled by [auto instrumentation](#rails-or-hanami-applications), because loading many records with StoreModel attributes can create a large number of spans. Enable it explicitly through `Datadog.configure`:
+
+```ruby
+require 'store_model'
+require 'datadog'
+
+Datadog.configure do |c|
+  c.tracing.instrument :store_model, **options
+end
+```
+
+`options` are the following keyword arguments:
+
+| Key       | Env Var                        | Type   | Description                                  | Default |
+| --------- | ------------------------------ | ------ | -------------------------------------------- | ------- |
+| `enabled` | `DD_TRACE_STORE_MODEL_ENABLED` | `Bool` | Whether the integration should create spans. | `true`  |
+
+The integration creates the following spans:
+
+| Span name                      | Created when                                                                         |
+| ------------------------------ | ------------------------------------------------------------------------------------ |
+| `store_model.deserialize`      | A value read from the database is converted into a model.                            |
+| `store_model.cast`             | A JSON string is assigned to an attribute.                                           |
+| `store_model.serialize`        | A model is converted to JSON to be written to the database.                          |
+| `store_model.changed_in_place` | Active Record checks whether an attribute changed, which decodes the original value. |
+
 ### Stripe
 
 The Stripe integration traces Stripe API requests.
@@ -2206,6 +2238,7 @@ For example, if `tracing.sampling.default_rate` is configured by [Remote Configu
 | `tracing.otel_thread_context_enabled`                  | `DD_TRACE_OTEL_CTX_ENABLED`                             | `Bool`                                | `true`                       | Publishes the active trace and span identifiers through the OpenTelemetry Thread Context interface, allowing compatible out-of-process tools to correlate profiles with traces. This feature is supported only on Linux when the `libdatadog` native extension is available.                                                                                                                                                                                                                                                                                                                                                           |
 | `tracing.partial_flush.enabled`                        |                                                         | `Bool`                                | `true`                       | Enables or disables partial flushing. Partial flushing submits completed portions of a trace to the agent. Used when tracing instruments long running tasks (e.g. jobs) with many spans. Set to `false` to flush only completed traces.                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `tracing.partial_flush.min_spans_threshold`            |                                                         | `Integer`                             | `500`                        | The number of spans that must be completed in a trace before partial flushing submits those completed spans.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `tracing.rds_tags_enabled`                             | `DD_TRACE_RDS_TAGS_ENABLED`                             | `Bool`                                | `true`                       | Adds the Amazon RDS identity in the endpoint hostname, such as the DB instance or DB cluster identifier, to MySQL2, PostgreSQL, Trilogy, Sequel, and Active Record spans.                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `tracing.sampler`                                      |                                                         | `Datadog::Tracing::Sampling::Sampler` | `nil`                        | Advanced usage only. Sets a custom `Datadog::Tracing::Sampling::Sampler` instance. If provided, the tracer will use this sampler to determine sampling behavior. See [Custom sampling](#custom-sampling) for details.                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `tracing.sampling.default_rate`                        | `DD_TRACE_SAMPLE_RATE`                                  | `Float`                               | `nil`                        | Sets the trace sampling rate between `0.0` (0%) and `1.0` (100%).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `tracing.sampling.rate_limit`                          | `DD_TRACE_RATE_LIMIT`                                   | `Integer`                             | `100` (per second)           | Sets a maximum number of traces per second to sample. Set a rate limit to avoid the ingestion volume overages in the case of traffic spikes.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |

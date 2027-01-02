@@ -1,0 +1,6 @@
+{
+  "type": "Fixed",
+  "product": "Data Streams",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6904",
+  "message": "Fix Data Streams Monitoring pathways for messages produced with `ruby-kafka`: each message contains the pathway that is current when it is produced, including when the caller passes frozen headers."
+}

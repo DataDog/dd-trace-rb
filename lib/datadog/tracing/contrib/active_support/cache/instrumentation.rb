@@ -202,14 +202,15 @@ module Datadog
               # Ensure we don't pollute the default Store instance `options` in {PreserveOriginalKey#normalize_key}.
               # In most cases, `merged_options` returns a new hash,
               # but we check for cases where it reuses the instance hash.
+              #
+              # Composite operations pass their options to a nested operation
+              # (e.g. `#fetch` to `#write` on a cache miss), so the returned hash
+              # can carry the original keys of the enclosing operation.
               def merged_options(call_options)
                 ret = super
-
-                if ret.equal?(options)
-                  ret.dup
-                else
-                  ret
-                end
+                ret = ret.dup if ret.equal?(options)
+                ret.delete(:dd_original_keys)
+                ret
               end
             end
           end

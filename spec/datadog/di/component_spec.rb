@@ -382,6 +382,19 @@ RSpec.describe Datadog::DI::Component do
         expect(component.metric_emitter.closed?).to be true
         expect(component.metric_emitter.record(metric_probe, 1)).to be false
       end
+
+      context "when statsd is nil" do
+        let(:statsd) { nil }
+
+        it "builds no metric emitter and runs the lifecycle without raising" do
+          expect(component.metric_emitter).to be nil
+          expect(component.instrumenter.metric_emitter).to be nil
+          expect(component.probe_notifier_worker.metric_emitter).to be nil
+
+          expect { component.stop! }.not_to raise_error
+          expect { component.shutdown! }.not_to raise_error
+        end
+      end
     end
 
     context "when code tracking is activated after the component is built (in-product enablement)" do

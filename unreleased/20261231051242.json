@@ -1,0 +1,7 @@
+{
+  "type": "Fixed",
+  "product": "Tracing",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6044",
+  "message": "Fix duplicated cache keys, such as `key/key`, in the `rails.cache.key` and `rails.cache.keys` tags of cache write spans created by `Rails.cache.fetch` and `Rails.cache.fetch_multi` on Rails 8.0 and later.",
+  "author": "@jonthedecepticon"
+}

@@ -127,7 +127,7 @@ RSpec.describe "Method probe dispatch semantics" do
       guardrails_telemetry: guardrails_telemetry,
       capture_expression_evaluator: capture_expression_evaluator,
       correlation_sampler: Datadog::DI::CorrelationSampler.new,
-      metric_emitter: instance_double(Datadog::DI::MetricEmitter, available?: true))
+      metric_emitter: nil)
   end
 
   def install_probe(type_name, method_name, &on_fire)

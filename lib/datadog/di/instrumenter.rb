@@ -82,6 +82,11 @@ module Datadog
       # @return [Float]
       METRIC_VALUE_EVALUATION_DEADLINE = Float::INFINITY
 
+      # Reason reported when metric probes are rejected because dogstatsd-ruby
+      # is missing or fails {Core::Metrics::Dogstatsd.supported?}.
+      METRIC_DEPENDENCY_REQUIRED_REASON = "dogstatsd-ruby >= 3.3.0 (excluding 5.0.x, 5.1.x, 5.2.x) is required; " \
+        "install or upgrade the gem in the application"
+
       # Canonical guardrails skip reason recorded for each correlation sampler
       # drop decision.
       # @return [Hash{Symbol => String}]
@@ -102,14 +107,14 @@ module Datadog
       # @param capture_expression_evaluator [CaptureExpressionEvaluator] evaluator for the probe's capture expressions
       # @param correlation_sampler [Datadog::DI::CorrelationSampler] coordinated
       #   sampling gate for capturing probes
-      # @param metric_emitter [MetricEmitter] emitter for metric probe submissions
+      # @param metric_emitter [MetricEmitter, nil] emitter for metric probe submissions, or nil when unavailable
       # @param code_tracker [Datadog::DI::CodeTracker, nil] global code tracker, or nil when
       #   tracking is not active
       # @param telemetry [Datadog::Core::Telemetry::Component, nil] telemetry sink, or nil
       #   when telemetry is disabled
       # @return [void]
       def initialize(settings, serializer, logger, guardrails_telemetry:, capture_expression_evaluator:,
-        correlation_sampler:, metric_emitter:, code_tracker: nil, telemetry: nil)
+        correlation_sampler:, metric_emitter: nil, code_tracker: nil, telemetry: nil)
         @settings = settings
         @serializer = serializer
         @logger = logger
@@ -534,8 +539,8 @@ module Datadog
         # customer's application does not carry a compatible one, metric
         # probes fail at installation with an ERROR status naming the
         # dependency instead of installing probes that cannot submit points.
-        if probe.type == :metric && !metric_emitter.available?
-          exc = Error::MetricEmissionUnavailable.new("metric probes are unavailable: #{metric_emitter.unavailable_reason}")
+        if probe.type == :metric && metric_emitter.nil?
+          exc = Error::MetricEmissionUnavailable.new("metric probes are unavailable: #{METRIC_DEPENDENCY_REQUIRED_REASON}")
           # The DI component is built on every tracer boot that meets the DI
           # preconditions, so the warning waits for the first metric probe,
           # where the customer can act on it.
@@ -725,7 +730,7 @@ module Datadog
       # @param target_block [Proc, nil] block argument passed to the probed method
       # @param target_self [any] the receiver of the probed method invocation
       # @param probe [Datadog::DI::Probe] the probe whose callback this invocation runs
-      # @param responder [#probe_executed_callback, #probe_condition_evaluation_failed_callback, #probe_metric_recorded_callback, #probe_disabled_callback]
+      # @param responder [#probe_executed_callback, #probe_expression_evaluation_failed_callback, #probe_metric_recorded_callback, #probe_disabled_callback]
       #   callback target invoked with the built Context
       # @param loc [Array(String, Integer), nil] source location of the probed method, or nil for virtual/lazily-defined methods
       # @param method_name [String] name of the probed method, used as the synthetic top stack frame label
@@ -791,13 +796,13 @@ module Datadog
                 # the context, we won't be able to report anything as
                 # the probe notifier builder requires a context.
                 begin
-                  responder.probe_condition_evaluation_failed_callback(context, condition, exc)
+                  responder.probe_expression_evaluation_failed_callback(context, condition, exc)
                 rescue Exception => nested_exc # standard:disable Lint/RescueException
                   Datadog::DI.reraise_if_fatal(nested_exc)
                   raise if settings.dynamic_instrumentation.internal.propagate_all_exceptions
 
-                  logger.debug { "di: error in probe condition evaluation failed callback: #{nested_exc.class}: #{nested_exc.message}" }
-                  telemetry&.report(nested_exc, description: "Error in probe condition evaluation failed callback")
+                  logger.debug { "di: error in probe expression evaluation failed callback: #{nested_exc.class}: #{nested_exc.message}" }
+                  telemetry&.report(nested_exc, description: "Error in probe expression evaluation failed callback")
                 end
               else
                 raise if settings.dynamic_instrumentation.internal.propagate_all_exceptions
@@ -1098,7 +1103,7 @@ module Datadog
       # @param probe [Probe] the probe the trace point was installed for.
       # @param iseq [RubyVM::InstructionSequence, nil] instruction sequence of
       #   the probe's target file, when the trace point is targeted.
-      # @param responder [#probe_executed_callback, #probe_condition_evaluation_failed_callback, #probe_disabled_callback]
+      # @param responder [#probe_executed_callback, #probe_expression_evaluation_failed_callback, #probe_disabled_callback]
       #   callback target for the probe hit.
       # @param tp [TracePoint] the trace point event that fired.
       # @return [void]
@@ -1174,13 +1179,13 @@ module Datadog
                 # the context, we won't be able to report anything as
                 # the probe notifier builder requires a context.
                 begin
-                  responder.probe_condition_evaluation_failed_callback(context, condition, exc)
+                  responder.probe_expression_evaluation_failed_callback(context, condition, exc)
                 rescue Exception => nested_exc # standard:disable Lint/RescueException
                   Datadog::DI.reraise_if_fatal(nested_exc)
                   raise if settings.dynamic_instrumentation.internal.propagate_all_exceptions
 
-                  logger.debug { "di: error in probe condition evaluation failed callback: #{nested_exc.class}: #{nested_exc.message}" }
-                  telemetry&.report(nested_exc, description: "Error in probe condition evaluation failed callback")
+                  logger.debug { "di: error in probe expression evaluation failed callback: #{nested_exc.class}: #{nested_exc.message}" }
+                  telemetry&.report(nested_exc, description: "Error in probe expression evaluation failed callback")
                 end
 
                 return
@@ -1305,7 +1310,7 @@ module Datadog
           end
         end
 
-        if metric_emitter.record(probe, value)
+        if metric_emitter&.record(probe, value)
           responder.probe_metric_recorded_callback(probe)
         end
       end

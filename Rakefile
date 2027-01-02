@@ -56,6 +56,7 @@ DSM_ENABLED_LIBRARIES = [
   :aws,
   :kafka,
   :karafka,
+  :racecar,
   :shoryuken,
   :sidekiq,
 ].freeze
@@ -351,6 +352,7 @@ namespace :spec do
       "configuration/resolvers/*",
       "registry/*",
       "propagation/**/*",
+      "utils/**/*",
     ].join(",")
 
     t.pattern = "spec/**/contrib/{#{contrib_paths}}_spec.rb"
@@ -402,6 +404,7 @@ namespace :spec do
     :sidekiq,
     :sinatra,
     :sneakers,
+    :store_model,
     :stripe,
     :sucker_punch,
     :suite,
