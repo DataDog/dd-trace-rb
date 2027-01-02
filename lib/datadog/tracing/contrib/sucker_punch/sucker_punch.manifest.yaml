@@ -1,0 +1,11 @@
+_v: 1
+name: sucker_punch
+display_name: Sucker Punch
+description: Instruments Sucker Punch scheduled job enqueueing, delayed enqueueing, and worker execution.
+packages:
+- name: sucker_punch
+category:
+- messaging.consumer
+- messaging.producer
+systems: []
+creation_date: '2017-09-21'

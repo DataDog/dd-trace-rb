@@ -1,0 +1,10 @@
+_v: 1
+name: rake
+display_name: Rake
+description: Instruments invocation and execution of configured Rake tasks.
+packages:
+- name: rake
+category:
+- task.execution
+systems: []
+creation_date: '2018-04-25'
