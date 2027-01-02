@@ -179,9 +179,7 @@ module Datadog
           begin
             instrumenter.hook(probe, self)
 
-            probe_repository.add_installed(probe)
-            payload = probe_notification_builder.build_installed(probe)
-            probe_notifier_worker.add_status(payload, probe: probe)
+            record_installed(probe)
             # The probe would only be in the pending probes list if it was
             # previously attempted to be installed and the target was not loaded.
             # Always remove from pending list here because it makes the
@@ -256,7 +254,7 @@ module Datadog
                   # TODO is it OK to hook from trace point handler?
                   # TODO the class is now defined, but can hooking still fail?
                   instrumenter.hook(probe, self)
-                  probe_repository.add_installed(probe)
+                  record_installed(probe)
                   probe_repository.remove_pending(probe.id)
                   break
                 rescue Error::DITargetNotDefined
@@ -277,6 +275,16 @@ module Datadog
             end
           end
         end
+      end
+
+      # Records the probe as installed and queues its INSTALLED status.
+      #
+      # @param probe [Probe] the probe whose instrumentation is in place
+      # @return [void]
+      private def record_installed(probe)
+        probe_repository.add_installed(probe)
+        payload = probe_notification_builder.build_installed(probe)
+        probe_notifier_worker.add_status(payload, probe: probe)
       end
 
       # Installs pending line probes, if any, for the file of the specified
