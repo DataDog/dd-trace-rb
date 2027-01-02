@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../di/fatal_exceptions"
+require_relative "../core/utils/truncation"
 
 module Datadog
   module SymbolDatabase
@@ -63,7 +64,7 @@ module Datadog
               Datadog.send(:components, allow_initialization: false)&.symbol_database
             rescue Exception => e # standard:disable Lint/RescueException
               Datadog::DI.reraise_if_fatal(e)
-              Datadog.logger.debug { "symdb: failed to look up component in RC receiver: #{e.class}: #{e.message}" }
+              Datadog.logger.debug { "symdb: failed to look up component in RC receiver: #{Core::Utils::Truncation.describe_exception(e)}" }
               telemetry&.report(e, description: "symdb: failed to look up component in RC receiver")
               nil
             end
@@ -128,12 +129,12 @@ module Datadog
           end
         rescue Exception => e # standard:disable Lint/RescueException
           Datadog::DI.reraise_if_fatal(e)
-          component.logger.debug { "symdb: error processing remote config change: #{e.class}: #{e.message}" }
+          component.logger.debug { "symdb: error processing remote config change: #{Core::Utils::Truncation.describe_exception(e)}" }
           telemetry&.report(e, description: "symdb: error processing remote config change")
           # Rescue runs regardless of which branch raised — Steep cannot narrow the
           # union type from a respond_to? check.
           content_obj = change.respond_to?(:content) ? change.content : change.previous # steep:ignore NoMethod
-          content_obj&.errored(e.to_s)
+          content_obj&.errored(Core::Utils::Truncation.truncate_error_value(e.to_s))
         end
 
         # Enable upload if config has upload_symbols: true.

@@ -468,5 +468,23 @@ RSpec.describe Datadog::OpenFeature::EvaluationEngine do
         expect(debug_messages).to be_empty
       end
     end
+
+    context "when binding initialization fails with an exception whose message is longer than 2003 characters" do
+      before do
+        allow(Datadog::OpenFeature::NativeEvaluator).to receive(:new).and_raise(error)
+        allow(telemetry).to receive(:report)
+      end
+
+      let(:error) { StandardError.new("a" * 1000 + "x" * 5000 + "b" * 1000) }
+      let(:truncated_description) { "StandardError: " + "a" * 1000 + "..." + "b" * 1000 }
+
+      it "logs and raises the message truncated to its first and last 1000 characters" do
+        expect(logger).to receive(:error).with(
+          "OpenFeature: Failed to reconfigure, reverting to the previous configuration, #{truncated_description}",
+        )
+
+        expect { engine.reconfigure!("{}") }.to raise_error(described_class::ReconfigurationError, truncated_description)
+      end
+    end
   end
 end

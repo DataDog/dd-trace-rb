@@ -4,6 +4,7 @@ require "securerandom"
 
 require_relative "configuration"
 require_relative "dispatcher"
+require_relative "../utils/truncation"
 
 module Datadog
   module Core
@@ -88,7 +89,7 @@ module Datadog
 
             contents = Configuration::ContentList.parse(response.target_files)
           rescue Remote::Configuration::Path::ParseError => e
-            raise SyncError, "#{e.class}: #{e.message}"
+            raise SyncError, Core::Utils::Truncation.describe_exception(e)
           end
 
           # To make sure steep does not complain

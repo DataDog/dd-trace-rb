@@ -17,8 +17,6 @@ module Datadog
 
       def self.receiver: (?Array[String] products) { (Core::Remote::Configuration::Repository, Array[Core::Remote::Configuration::Repository::change]) -> void } -> Array[Core::Remote::Dispatcher::Receiver]
 
-      private def self.parse_content: (Core::Remote::Configuration::Content content) -> Hash[String, untyped]
-
       private def self.replay_current_probes: (Core::Remote::Configuration::Repository repository, Component component) -> void
 
       private def self.remove_withdrawn_probes: (Core::Remote::Configuration::Repository repository, Component component) -> void

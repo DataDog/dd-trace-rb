@@ -7,6 +7,7 @@ require_relative "noop_evaluator"
 require_relative "native_evaluator"
 require_relative "resolution_details"
 require_relative "../core/utils/only_once"
+require_relative "../core/utils/truncation"
 
 module Datadog
   module OpenFeature
@@ -90,10 +91,10 @@ module Datadog
       rescue => e
         message = "OpenFeature: Failed to reconfigure, reverting to the previous configuration"
 
-        @logger.error("#{message}, #{e.class}: #{e.message}")
+        @logger.error("#{message}, #{Core::Utils::Truncation.describe_exception(e)}")
         @telemetry.report(e, description: "#{message} (#{e.class})")
 
-        raise ReconfigurationError, "#{e.class}: #{e.message}"
+        raise ReconfigurationError, Core::Utils::Truncation.describe_exception(e)
       end
 
       # Public so Component can warn before handing out DebugLoggingHook, which logs raw data.

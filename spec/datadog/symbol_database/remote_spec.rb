@@ -139,6 +139,14 @@ RSpec.describe Datadog::SymbolDatabase::Remote do
         described_class.send(:process_change, component, change, nil)
       end
 
+      it "errors the content with the parse error of invalid JSON longer than 2003 characters truncated to at most 2003 characters" do
+        change = mock_change(type: :insert, data: "{" + "x" * 5000)
+
+        described_class.send(:process_change, component, change, nil)
+
+        expect(change.content).to have_received(:errored).with(satisfy { |message| message.length <= 2003 })
+      end
+
       it "handles non-Hash JSON gracefully" do
         change = mock_change(type: :insert, data: '"just a string"')
 

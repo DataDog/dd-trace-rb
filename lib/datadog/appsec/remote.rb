@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require_relative "../core/remote/dispatcher"
+require_relative "../core/remote/configuration/error"
+require_relative "../core/utils/truncation"
 require_relative "processor/rule_loader"
 
 module Datadog
@@ -93,7 +95,19 @@ module Datadog
               case change.type
               when :insert, :update
                 # @type var content: Core::Remote::Configuration::Content
-                if engine.add_or_update_config(parse_content(content), path: change.path.to_s)
+                begin
+                  config = content.parse_json_object
+                rescue JSON::ParserError, Core::Remote::Configuration::Error => e
+                  # Raising here would abort the remaining changes in this
+                  # batch and the reconfiguration below.
+                  error_message = Core::Utils::Truncation.describe_exception(e)
+                  Datadog.logger.debug { "AppSec: skipping unparseable remote configuration at #{change.path}: #{error_message}" }
+                  telemetry.report(e, description: "AppSec: Failed to parse remote configuration")
+                  content.errored(error_message)
+                  next
+                end
+
+                if engine.add_or_update_config(config, path: change.path.to_s)
                   content.applied
                 else
                   content.errored("AppSec configuration rejected at path: #{change.path}")
@@ -114,10 +128,6 @@ module Datadog
 
         def remote_features_enabled?
           Datadog.configuration.appsec.using_default?(:ruleset)
-        end
-
-        def parse_content(content)
-          JSON.parse(content.data)
         end
       end
     end

@@ -29,6 +29,8 @@ module Datadog
 
           def length: () -> Integer
 
+          def parse_json_object: () -> Hash[String, Datadog::Helpers::json]
+
           module ApplyState
             ACKNOWLEDGED: Integer
             ERROR: Integer

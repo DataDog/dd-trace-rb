@@ -1,0 +1,9 @@
+module Datadog
+  module Core
+    module Utils
+      module Coercion
+        def self.integer: (any value) -> Integer?
+      end
+    end
+  end
+end

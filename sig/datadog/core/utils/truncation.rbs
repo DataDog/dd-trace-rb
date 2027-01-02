@@ -2,7 +2,15 @@ module Datadog
   module Core
     module Utils
       module Truncation
+        ERROR_VALUE_KEPT_LENGTH: Integer
+
         def self.truncate_in_middle: (String string, Integer max_prefix_length, Integer max_suffix_length) -> String
+
+        def self.truncate_error_value: (String string) -> String
+
+        def self.describe_exception: (Exception exception) -> String
+
+        def self.describe_exception_with_backtrace: (Exception exception) -> String
       end
     end
   end

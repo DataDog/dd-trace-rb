@@ -5,6 +5,7 @@ require_relative "../core/remote/dispatcher"
 require_relative "../core/tag_normalizer"
 require_relative "../core/telemetry/configuration_value"
 require_relative "../core/utils/enumerable_compat"
+require_relative "../core/utils/truncation"
 
 module Datadog
   module Profiling
@@ -98,10 +99,10 @@ module Datadog
           end
           nil
         rescue => e
-          Datadog.logger.debug { "Profiling RC: failed to apply configs: #{e.class}: #{e.message}" }
+          Datadog.logger.debug { "Profiling RC: failed to apply configs: #{Core::Utils::Truncation.describe_exception(e)}" }
           telemetry&.report(e, description: "Failed to apply profiling remote configs")
           parsed&.each do |content, _problems, _config|
-            content.errored("#{e.class}: #{e.message}: #{Array(e.backtrace).join("\n")}")
+            content.errored(Core::Utils::Truncation.describe_exception_with_backtrace(e))
           end
           nil
         end
@@ -134,7 +135,7 @@ module Datadog
           return components&.profiler_unavailable_reason unless profiler
 
           failure = profiler.wait_for_start_or_failure(timeout_seconds: START_TIMEOUT_SECONDS)
-          "Profiling failed to start: #{failure.class}: #{failure.message}" if failure
+          "Profiling failed to start: #{Core::Utils::Truncation.describe_exception(failure)}" if failure
         end
 
         # Invalid fields are reported as an error without preventing the valid ones from applying.

@@ -229,6 +229,25 @@ RSpec.describe Datadog::Core::Remote::Transport::HTTP do
           expect(response).to have_attributes(internal_error?: true)
         end
       end
+
+      context "with a config payload that is not valid JSON and is longer than 2003 characters" do
+        let(:response_body) { "{" + "x" * 5000 }
+
+        it "reports the parse error in the internal error response truncated to its first and last 1000 characters" do
+          expect(response).to have_attributes(internal_error?: true)
+          expect(response.to_s).to include("could not parse key :payload: #<JSON::ParserError")
+          expect(response.to_s).not_to include("x" * 2001)
+        end
+      end
+
+      context "with a non-object config payload" do
+        let(:response_body) { "[]" }
+
+        it "reports the offending value in the internal error response" do
+          expect(response).to have_attributes(internal_error?: true)
+          expect(response.to_s).to include("Invalid type for payload: expected Hash: []")
+        end
+      end
     end
   end
 end
