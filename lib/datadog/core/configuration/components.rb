@@ -60,13 +60,20 @@ module Datadog
             Core::Diagnostics::Health::Metrics.new(telemetry: telemetry, logger: logger, **options)
           end
 
-          # Builds the DogStatsD client that the components share, or
-          # returns nil when the installed dogstatsd-ruby is missing or
-          # fails the {Core::Metrics::Dogstatsd.supported?} gate.
+          # Builds the DogStatsD client that the components share.
           #
+          # Returns nil when runtime metrics and health metrics each have a
+          # configured client: neither uses the shared client then, and
+          # building it can raise. Also returns nil when the installed
+          # dogstatsd-ruby is missing or fails the
+          # {Core::Metrics::Dogstatsd.supported?} gate.
+          #
+          # @param settings [Configuration::Settings]
           # @param logger [Core::Logger] receives the warning for an invalid DD_DOGSTATSD_URL
           # @return [Datadog::Statsd, nil]
-          def build_statsd(logger)
+          def build_statsd(settings, logger)
+            return if settings.runtime_metrics.statsd && settings.health_metrics.statsd
+
             version = Core::Metrics::Dogstatsd.installed_version
             return unless Core::Metrics::Dogstatsd.supported?(version)
 
@@ -321,7 +328,7 @@ module Datadog
           :profiler_unavailable_reason
 
         # The DogStatsD client that {.build_statsd} built for these
-        # components, or nil when dogstatsd-ruby is missing or incompatible.
+        # components, or nil when it built none.
         # The components close it in {#shutdown!}.
         #
         # @return [Datadog::Statsd, nil]
@@ -366,7 +373,7 @@ module Datadog
 
           build_profiler
 
-          @statsd = self.class.build_statsd(@logger)
+          @statsd = self.class.build_statsd(settings, @logger)
           @runtime_metrics = self.class.build_runtime_metrics_worker(settings, @logger, telemetry, statsd: @statsd)
           @health_metrics = self.class.build_health_metrics(settings, @logger, telemetry, statsd: @statsd)
           @appsec = Datadog::AppSec::Component.build_appsec_component(settings, telemetry: telemetry)

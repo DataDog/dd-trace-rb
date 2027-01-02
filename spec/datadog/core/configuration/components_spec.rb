@@ -61,6 +61,16 @@ RSpec.describe Datadog::Core::Configuration::Components do
 
   with_env "DD_REMOTE_CONFIGURATION_ENABLED" => nil
 
+  shared_context "runtime metrics and health metrics with configured clients" do
+    let(:runtime_metrics_statsd) { instance_double(::Datadog::Statsd) }
+    let(:health_metrics_statsd) { instance_double(::Datadog::Statsd) }
+
+    before do
+      settings.runtime_metrics.statsd = runtime_metrics_statsd
+      settings.health_metrics.statsd = health_metrics_statsd
+    end
+  end
+
   describe "::new" do
     let(:tracer) { instance_double(Datadog::Tracing::Tracer, reset_profiling_enabled: nil) }
     let(:profiler) { Datadog::Profiling.supported? ? instance_double(Datadog::Profiling::Profiler) : nil }
@@ -92,7 +102,7 @@ RSpec.describe Datadog::Core::Configuration::Components do
         logger: logger,
       ).and_return([profiler, environment_logger_extra])
 
-      expect(described_class).to receive(:build_statsd).with(logger).and_return(statsd)
+      expect(described_class).to receive(:build_statsd).with(settings, logger).and_return(statsd)
 
       expect(described_class).to receive(:build_runtime_metrics_worker)
         .with(settings, logger, telemetry, statsd: statsd)
@@ -1647,21 +1657,13 @@ RSpec.describe Datadog::Core::Configuration::Components do
         include_context "replacement" do
           let(:replacement_statsd_clients) { [runtime_metrics_statsd, health_metrics_statsd] }
         end
+        include_context "runtime metrics and health metrics with configured clients"
 
-        let(:runtime_metrics_statsd) { instance_double(::Datadog::Statsd) }
-        let(:health_metrics_statsd) { instance_double(::Datadog::Statsd) }
-
-        before do
-          settings.runtime_metrics.statsd = runtime_metrics_statsd
-          settings.health_metrics.statsd = health_metrics_statsd
-        end
-
-        it "closes only the client that the components built" do
+        it "keeps both reused clients open" do
           expect(components.tracer).to receive(:shutdown!)
           expect(components.runtime_metrics).to receive(:stop).with(true)
           expect(runtime_metrics_statsd).to_not receive(:close)
           expect(health_metrics_statsd).to_not receive(:close)
-          expect(components.statsd).to receive(:close)
           expect(components.remote).to receive(:shutdown!)
           expect(components.telemetry).to receive(:shutdown!)
 
@@ -1711,15 +1713,9 @@ RSpec.describe Datadog::Core::Configuration::Components do
     end
 
     context "with customer-supplied clients" do
-      let(:runtime_metrics_statsd) { instance_double(::Datadog::Statsd) }
-      let(:health_metrics_statsd) { instance_double(::Datadog::Statsd) }
+      include_context "runtime metrics and health metrics with configured clients"
 
-      before do
-        settings.runtime_metrics.statsd = runtime_metrics_statsd
-        settings.health_metrics.statsd = health_metrics_statsd
-      end
-
-      it { is_expected.to eq([components.statsd, runtime_metrics_statsd, health_metrics_statsd]) }
+      it { is_expected.to eq([runtime_metrics_statsd, health_metrics_statsd]) }
     end
 
     context "when dogstatsd-ruby is unavailable" do
@@ -1731,8 +1727,25 @@ RSpec.describe Datadog::Core::Configuration::Components do
     end
   end
 
+  describe "#statsd" do
+    subject(:statsd) { components.statsd }
+
+    context "when runtime metrics and health metrics both have a configured client" do
+      include_context "runtime metrics and health metrics with configured clients"
+
+      context "and the Datadog::Statsd constructor raises" do
+        before do
+          allow(Datadog::Statsd).to receive(:new)
+            .and_raise(ArgumentError, "buffer_max_payload_size is not high enough to use telemetry")
+        end
+
+        it { is_expected.to be nil }
+      end
+    end
+  end
+
   describe "::build_statsd" do
-    subject(:build_statsd) { described_class.build_statsd(logger) }
+    subject(:build_statsd) { described_class.build_statsd(settings, logger) }
 
     let(:statsd) { instance_double(::Datadog::Statsd) }
     let(:single_thread_options) do
@@ -1902,6 +1915,28 @@ RSpec.describe Datadog::Core::Configuration::Components do
 
     context "when DD_DOGSTATSD_SOCKET is empty" do
       let(:dogstatsd_socket) { "" }
+
+      it_behaves_like "a UDP client", "127.0.0.1", 8125
+    end
+
+    context "when runtime metrics and health metrics both have a configured client" do
+      include_context "runtime metrics and health metrics with configured clients"
+
+      it "builds no client" do
+        expect(Datadog::Statsd).to_not receive(:new)
+
+        is_expected.to be nil
+      end
+    end
+
+    context "when only runtime metrics has a configured client" do
+      before { settings.runtime_metrics.statsd = instance_double(::Datadog::Statsd) }
+
+      it_behaves_like "a UDP client", "127.0.0.1", 8125
+    end
+
+    context "when only health metrics has a configured client" do
+      before { settings.health_metrics.statsd = instance_double(::Datadog::Statsd) }
 
       it_behaves_like "a UDP client", "127.0.0.1", 8125
     end
