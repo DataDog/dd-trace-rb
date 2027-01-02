@@ -17,6 +17,10 @@ module Datadog
 
       METRIC_DEPENDENCY_REQUIRED_REASON: String
 
+      SPAN_PROBE_OPERATION_NAME: String
+
+      SPAN_PROBE_INTERRUPT_MASK: Hash[singleton(Exception), Symbol]
+
       CORRELATION_DROP_SKIP_REASONS: Hash[Symbol, String]
 
       @settings: Datadog::Core::Configuration::Settings
@@ -42,6 +46,10 @@ module Datadog
       @metric_emitter: MetricEmitter?
 
       @metric_unavailable_warning: Core::Utils::OnlyOnce
+
+      @method_probes_by_module: Hash[Module, Probe]
+
+      @method_probe_targets_by_module: Hash[Module, Module]
 
       def initialize: (Datadog::Core::Configuration::Settings settings, Serializer serializer, DI::Logger logger, guardrails_telemetry: GuardrailsTelemetry, capture_expression_evaluator: CaptureExpressionEvaluator, correlation_sampler: CorrelationSampler, ?metric_emitter: MetricEmitter?, ?code_tracker: CodeTracker?, ?telemetry: Core::Telemetry::Component?) -> void
 
@@ -73,7 +81,7 @@ module Datadog
 
       def record_rate_limit_skip: (String reason, Probe probe) -> void
 
-      def hook_method: (Probe probe, untyped responder) -> void
+      def hook_method: (Probe probe, untyped responder) -> bool?
 
       def unhook_method: (Probe probe) -> void
       def hook_line: (Probe probe, untyped responder) -> bool?
@@ -91,6 +99,7 @@ module Datadog
       # all carry the customer-supplied method's signature, which is unknown
       # at this layer. responder is a duck-typed interface
       # (#probe_executed_callback, #probe_expression_evaluation_failed_callback,
+      # #probe_metric_recorded_callback, #probe_span_finished_callback,
       # #probe_disabled_callback) with no shared base class to name.
       def run_method_probe: (Array[untyped] args, Hash[Symbol, untyped] kwargs, Proc? target_block, any target_self, Probe probe, untyped responder, [String, Integer]? loc, String method_name) { () -> untyped } -> untyped
 
@@ -103,6 +112,26 @@ module Datadog
       private
 
       attr_reader lock: Thread::Mutex
+
+      attr_reader method_probes_by_module: Hash[Module, Probe]
+
+      attr_reader method_probe_targets_by_module: Hash[Module, Module]
+
+      def track_method_probe_module: (Module mod, Probe probe, Module cls) -> void
+
+      def untrack_method_probe_module: (Module mod) -> void
+
+      def probed_method: (Module cls, String method_name) -> UnboundMethod?
+
+      def move_span_probes_outermost: (Module cls, String method_name) -> void
+
+      def run_span_probe: (Probe probe, untyped responder) { () -> untyped } -> untyped
+
+      def start_probe_span: (Probe probe) { (Datadog::Tracing::SpanOperation interrupted_span) -> void } -> Datadog::Tracing::SpanOperation?
+
+      def interrupted_probe_span: (Probe probe, Integer? span_id) -> Datadog::Tracing::SpanOperation?
+
+      def finish_probe_span: (Probe probe, untyped responder, Datadog::Tracing::SpanOperation? span, Exception? exc, Float di_duration) -> void
 
       def rate_limit_skip_limit: (String reason) -> String
 
@@ -132,7 +161,7 @@ module Datadog
 
       def report_metric_value_error: (Probe probe, Exception exc) -> void
 
-      def report_metric_probe_failure: (Exception exc) -> void
+      def report_probe_runner_failure: (Probe probe, Exception exc) -> void
 
       def check_and_disable_if_exceeded: (Probe probe, untyped responder, Float di_start_time, ?Float accumulated_duration) -> void
 

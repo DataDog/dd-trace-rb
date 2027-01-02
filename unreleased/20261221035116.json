@@ -1,0 +1,6 @@
+{
+  "type": "Added",
+  "product": "Dynamic Instrumentation",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6856",
+  "message": "Add Dynamic Instrumentation span probes on methods, which add a `dd.dynamic.span` span to the current trace each time the probed method runs, with the probe's tags and the method's exception; create them in the Live Debugger."
+}

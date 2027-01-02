@@ -27,6 +27,8 @@ module Datadog
       @metric_name: String?
       @metric_value: DI::EL::Expression?
       @tags: Array[String]
+      @span_resource: String?
+      @span_tags: Hash[String, String]?
 
       @rate_limiter: Datadog::Core::RateLimiter
 
@@ -96,6 +98,10 @@ module Datadog
 
       attr_reader tags: Array[String]
 
+      attr_reader span_resource: String?
+
+      attr_reader span_tags: Hash[String, String]?
+
       def own_rate_limit_allows?: () -> bool
 
       def capture_snapshot?: () -> bool
@@ -123,6 +129,10 @@ module Datadog
       attr_accessor instrumentation_module: Module?
       attr_accessor instrumentation_trace_point: TracePoint?
       attr_accessor instrumented_path: String?
+
+      private
+
+      def build_span_tags: (String id, Array[String] tags) -> Hash[String, String]
     end
   end
 end

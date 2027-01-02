@@ -16,6 +16,8 @@ module Datadog
 
     def self.active_trace: () -> Datadog::Tracing::TraceOperation?
     def self.active_span: () -> Datadog::Tracing::SpanOperation?
+    def self.start_span: (String name, id: Integer?, resource: String?, tags: Hash[String, String]?) -> Datadog::Tracing::SpanOperation?
+    def self.new_span_id: () -> Integer?
     def self.exception_message: (Exception exception) -> untyped
     EXCEPTION_BACKTRACE_LOCATIONS: UnboundMethod
     EXCEPTION_BACKTRACE: UnboundMethod

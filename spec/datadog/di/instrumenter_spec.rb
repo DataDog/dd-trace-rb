@@ -874,6 +874,30 @@ RSpec.describe Datadog::DI::Instrumenter do
       end
     end
 
+    context "when the probe is not installed" do
+      let(:probe_args) do
+        {type_name: "HookTestClass", method_name: "hook_test_method"}
+      end
+
+      it "returns true" do
+        expect(hook_method(probe) {}).to be true
+      end
+    end
+
+    context "when the probe is already installed" do
+      let(:probe_args) do
+        {type_name: "HookTestClass", method_name: "hook_test_method"}
+      end
+
+      before do
+        hook_method(probe) {}
+      end
+
+      it "returns nil" do
+        expect(hook_method(probe) {}).to be nil
+      end
+    end
+
     context "when hooking two identical but different probes" do
       include_context "with code tracking"
 
@@ -1413,6 +1437,29 @@ RSpec.describe Datadog::DI::Instrumenter do
         expect(caller_locs[0].path).to end_with("hook_method.rb")
         expect(caller_locs[0].label).to include("hook_test_method")
         expect(caller_locs[1].path).to end_with("instrumenter_spec.rb")
+      end
+
+      context "with another method probe installed on the method before the probe" do
+        let(:other_probe) do
+          Datadog::DI::Probe.new(id: "other-probe", type: :log, type_name: "HookTestClass", method_name: "hook_test_method")
+        end
+
+        after do
+          instrumenter.unhook(other_probe)
+        end
+
+        it "gives the probe the source location of the probed method as its first frame" do
+          method_location = HookTestClass.instance_method(:hook_test_method).source_location
+          hook_method(other_probe) {}
+          hook_method(probe) do |payload|
+            observed_calls << payload
+          end
+
+          HookTestClass.new.hook_test_method
+
+          first_frame = observed_calls.first.caller_locations.first
+          expect([first_frame.path, first_frame.lineno]).to eq method_location
+        end
       end
     end
 

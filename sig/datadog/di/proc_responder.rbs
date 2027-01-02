@@ -7,7 +7,9 @@ module Datadog
 
       @recorded_proc: Proc?
 
-      def initialize: (Proc executed_proc, ?Proc? failed_proc, ?recorded_proc: Proc?) -> void
+      @span_finished_proc: Proc?
+
+      def initialize: (Proc executed_proc, ?Proc? failed_proc, ?recorded_proc: Proc?, ?span_finished_proc: Proc?) -> void
 
       attr_reader executed_proc: Proc
 
@@ -15,11 +17,15 @@ module Datadog
 
       attr_reader recorded_proc: Proc?
 
+      attr_reader span_finished_proc: Proc?
+
       def probe_executed_callback: (Context context) -> untyped
 
       def probe_expression_evaluation_failed_callback: (Context context, EL::Expression expr, Exception exc) -> void
 
       def probe_metric_recorded_callback: (Probe probe) -> void
+
+      def probe_span_finished_callback: (Probe probe) -> void
 
       def probe_disabled_callback: (Probe probe, Float duration) -> void
     end

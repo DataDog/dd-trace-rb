@@ -345,6 +345,18 @@ module Datadog
         probe_notifier_worker.schedule_metric_flush
       end
 
+      # Callback invoked when the span of a span probe execution finishes,
+      # whether the probed method returned or raised.
+      #
+      # Sends the EMITTING status once per the probe's lifetime, after the
+      # first finished span.
+      #
+      # @param probe [Probe] the probe whose span finished
+      # @return [void]
+      def probe_span_finished_callback(probe)
+        notify_emitting(probe)
+      end
+
       # Callback invoked when a probe expression fails to evaluate.
       #
       # This can happen when the expression references undefined variables,

@@ -1,0 +1,6 @@
+{
+  "type": "Fixed",
+  "product": "Dynamic Instrumentation",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6856",
+  "message": "Fix the first stack frame of log probe snapshots, which named a file of the tracer in place of the probed method, when the log probe is added to a method that already has a method probe."
+}

@@ -49,4 +49,25 @@ RSpec.describe Datadog::DI::ProcResponder do
       end.to raise_error(NotImplementedError, "Recorded proc not provided")
     end
   end
+
+  describe "#probe_span_finished_callback" do
+    it "invokes the span finished proc with the probe" do
+      observed_probes = []
+      span_finished_proc = proc { |probe| observed_probes << probe }
+      responder = described_class.new(proc {}, span_finished_proc: span_finished_proc)
+
+      probe = double("probe")
+      responder.probe_span_finished_callback(probe)
+
+      expect(observed_probes).to eq [probe]
+    end
+
+    it "raises NotImplementedError when no span finished proc is provided" do
+      responder = described_class.new(proc {})
+
+      expect do
+        responder.probe_span_finished_callback(double("probe"))
+      end.to raise_error(NotImplementedError, "Span finished proc not provided")
+    end
+  end
 end
