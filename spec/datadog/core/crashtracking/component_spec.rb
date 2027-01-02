@@ -627,3 +627,31 @@ RSpec.describe Datadog::Core::Crashtracking::Component do
     described_class._native_stop
   end
 end
+
+# Reproducer: restart this rspec process with getaddrinfo delayed by 15 seconds
+# for example.com and google.com in forked children, to simulate slow DNS on the
+# CI runner. The restarted process has no agent, as on macOS runners: an agent
+# that answers /info fills libdatadog's agent info cache, and the forked child
+# then skips its lookup. Memcheck jobs skip the example, and valgrind would
+# report the compiler's leaks.
+require "tmpdir"
+
+if RUBY_ENGINE == "ruby" && RUBY_PLATFORM.include?("linux") && !ENV.key?("SLOW_GAI_HOSTS") &&
+    !ENV.key?("RUBY_MEMCHECK_LOADED_FEATURES_FILE")
+  slow_getaddrinfo_library = File.join(Dir.mktmpdir, "slow_getaddrinfo.so")
+  compiled = system(
+    "cc", "-shared", "-fPIC", "-o", slow_getaddrinfo_library, File.join(__dir__, "slow_getaddrinfo.c"), "-ldl",
+  )
+  raise "Failed to compile the getaddrinfo interposer" unless compiled
+
+  exec(
+    {
+      "LD_PRELOAD" => [slow_getaddrinfo_library, ENV["LD_PRELOAD"]].compact.join(":"),
+      "SLOW_GAI_HOSTS" => "example.com,google.com",
+      "SLOW_GAI_SECONDS" => "15",
+      "DD_AGENT_HOST" => nil,
+      "DD_TRACE_AGENT_PORT" => nil,
+    },
+    RbConfig.ruby, $PROGRAM_NAME, *ARGV,
+  )
+end
