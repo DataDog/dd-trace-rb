@@ -31,7 +31,37 @@ module Datadog
           def resolve(value)
             return default_configuration if value == :default
 
-            resolver.resolve(value) || default_configuration
+            matching_configuration(value) || default_configuration
+          end
+
+          # Returns the configuration whose matcher matches the
+          # integration-specific `value`.
+          #
+          # @param [Object] value integration-specific value
+          # @return [Datadog::Tracing::Contrib::Configuration::Settings, nil] the matching configuration,
+          #   or `nil` when no matcher matches
+          def matching_configuration(value)
+            resolver.resolve(value)
+          end
+
+          # Returns the configuration that applies to the values that `matcher`
+          # describes, which is the configuration added for `matcher`.
+          #
+          # Integrations whose matchers name single values override this method
+          # to return the configuration of a broader matcher that matches the value.
+          #
+          # @param [Object] matcher integration-specific matcher
+          # @return [Datadog::Tracing::Contrib::Configuration::Settings, nil] the configuration,
+          #   or `nil` when none applies
+          def described_configuration(matcher)
+            resolver.get(matcher)
+          end
+
+          # Returns whether the integration is disabled.
+          #
+          # @return [Boolean] whether the default configuration disables the integration
+          def disabled?
+            !default_configuration.enabled
           end
 
           # Returns all registered matchers and their respective configurations.

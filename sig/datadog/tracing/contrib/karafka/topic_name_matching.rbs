@@ -1,0 +1,11 @@
+module Datadog
+  module Tracing
+    module Contrib
+      module Karafka
+        module TopicNameMatching : Contrib::Configurable::InstanceMethods
+          def described_configuration: (untyped matcher) -> Contrib::Configuration::Settings?
+        end
+      end
+    end
+  end
+end

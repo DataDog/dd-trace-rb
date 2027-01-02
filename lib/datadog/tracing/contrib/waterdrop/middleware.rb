@@ -10,6 +10,9 @@ module Datadog
         module Middleware
           class << self
             def call(message)
+              configuration = datadog_configuration(message[:topic])
+              return message unless configuration[:enabled]
+
               trace_op = Datadog::Tracing.active_trace
               propagate_trace = trace_op && Datadog::Tracing::Distributed::PropagationPolicy.enabled?(
                 global_config: configuration,
@@ -40,8 +43,8 @@ module Datadog
 
             private
 
-            def configuration
-              Datadog.configuration.tracing[:waterdrop]
+            def datadog_configuration(topic)
+              Datadog.configuration.tracing.fetch_integration(:waterdrop).topic_configuration(topic)
             end
           end
         end

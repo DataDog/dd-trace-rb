@@ -3,19 +3,36 @@ module Datadog
     module Contrib
       module Configurable
         def self.included: (untyped base) -> untyped
+
         module InstanceMethods
           @default_configuration: Contrib::Configuration::Settings?
+
           @resolver: Contrib::Configuration::Resolver?
 
           def name: () -> Symbol
+
           def configuration: (?Symbol matcher) -> untyped
+
           def resolve: (untyped value) -> untyped
+
+          def matching_configuration: (untyped value) -> Contrib::Configuration::Settings?
+
+          def described_configuration: (untyped matcher) -> Contrib::Configuration::Settings?
+
+          def disabled?: () -> bool
+
           def configurations: () -> untyped
+
           def configure: (?Symbol matcher, ?Hash[untyped, untyped] options) ?{ () -> untyped } -> untyped
+
           def reset_configuration!: () -> untyped
+
           def default_configuration: () -> untyped
+
           def set_integration_settings_path!: (untyped configuration) -> untyped
+
           def new_configuration: () -> untyped
+
           def resolver: () -> untyped
         end
       end

@@ -27,8 +27,9 @@ module Datadog
 
               # Always subscribed so DSM enabled at runtime (remote config) covers existing producers.
               producer.monitor.subscribe("message.acknowledged") do |ack_event|
-                if Datadog::DataStreams.enabled?
-                  payload = ack_event.payload
+                payload = ack_event.payload
+                if Datadog::DataStreams.enabled? &&
+                    Datadog.configuration.tracing.fetch_integration(:waterdrop).topic_configuration(payload[:topic])[:enabled]
                   Datadog::DataStreams.track_kafka_produce(payload[:topic], payload[:partition], payload[:offset])
                 end
               rescue => e

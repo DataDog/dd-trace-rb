@@ -218,6 +218,86 @@ RSpec.describe Datadog::Tracing::Contrib::Extensions do
             end
           end
 
+          context "for a custom integration that does not define disabled?" do
+            include_context "registry with integration" do
+              let(:integration) { double("custom integration", default_configuration: default_configuration) }
+            end
+
+            let(:default_configuration) { double("default configuration", enabled: default_configuration_enabled) }
+
+            context "when its default configuration is enabled" do
+              let(:default_configuration_enabled) { true }
+
+              it "configures and instruments it" do
+                expect(integration).to receive(:configure).with(:default, options)
+
+                result
+
+                expect(settings.instrumented_integrations).to include(integration_name => integration)
+              end
+            end
+
+            context "when its default configuration is disabled" do
+              let(:default_configuration_enabled) { false }
+
+              it "does not configure or instrument it" do
+                expect(integration).to_not receive(:configure)
+
+                result
+
+                expect(settings.instrumented_integrations).to_not include(integration_name)
+              end
+            end
+          end
+
+          context "for a custom integration with a configuration accessor that takes no arguments" do
+            include_context "registry with integration" do
+              let(:integration) do
+                Class.new do
+                  attr_reader :default_configuration
+
+                  def initialize(default_configuration)
+                    @default_configuration = default_configuration
+                  end
+
+                  def configuration
+                    default_configuration
+                  end
+
+                  def configure(_matcher, _options)
+                  end
+                end.new(default_configuration)
+              end
+            end
+
+            let(:default_configuration) { double("default configuration", enabled: default_configuration_enabled) }
+            let(:options) { {describes: /api\.example/, service_name: "other"} }
+
+            context "when its default configuration is enabled" do
+              let(:default_configuration_enabled) { true }
+
+              it "configures the described configuration and instruments it" do
+                expect(integration).to receive(:configure).with(/api\.example/, {service_name: "other"})
+
+                result
+
+                expect(settings.instrumented_integrations).to include(integration_name => integration)
+              end
+            end
+
+            context "when its default configuration is disabled" do
+              let(:default_configuration_enabled) { false }
+
+              it "does not configure or instrument it" do
+                expect(integration).to_not receive(:configure)
+
+                result
+
+                expect(settings.instrumented_integrations).to_not include(integration_name)
+              end
+            end
+          end
+
           context "for an integration that includes Datadog::Tracing::Contrib::Integration" do
             include_context "registry with integration" do
               let(:integration) do
@@ -307,6 +387,100 @@ RSpec.describe Datadog::Tracing::Contrib::Extensions do
               end
             end
 
+            context "with a described configuration enabled before the integration was disabled" do
+              before do
+                integration.configure(/api\.example/, enabled: true)
+                integration.default_configuration.enabled = false
+              end
+
+              it "disables the described configuration without instrumenting it when given enabled: false for its matcher" do
+                settings.send(:instrument, integration_name, describes: /api\.example/, enabled: false)
+
+                expect(integration.configuration(/api\.example/).enabled).to be false
+                expect(settings.instrumented_integrations).to_not include(integration_name)
+                expect(settings.integrations_pending_activation).to_not include(integration)
+              end
+
+              it "applies a configuration block for its matcher without instrumenting it" do
+                settings.send(:instrument, integration_name, describes: /api\.example/) { |c| c.enabled = false }
+
+                expect(integration.configuration(/api\.example/).enabled).to be false
+                expect(settings.instrumented_integrations).to_not include(integration_name)
+                expect(settings.integrations_pending_activation).to_not include(integration)
+              end
+
+              it "applies options for its matcher without instrumenting it" do
+                settings.send(:instrument, integration_name, describes: /api\.example/, service_name: "other")
+
+                expect(integration.configuration(/api\.example/).service_name).to eq("other")
+                expect(settings.instrumented_integrations).to_not include(integration_name)
+              end
+            end
+
+            context "with a described configuration enabled before the integration was disabled and a resolver of request objects" do
+              let(:integration_class) do
+                Class.new do
+                  include Datadog::Tracing::Contrib::Integration
+                  include Datadog::Tracing::Contrib::Configurable
+
+                  def resolver
+                    @resolver ||= Class.new(Datadog::Tracing::Contrib::Configuration::Resolver) do
+                      def resolve(request)
+                        configurations[request.host]
+                      end
+                    end.new
+                  end
+                end
+              end
+
+              before do
+                integration.configure("api.example.com", enabled: true)
+                integration.default_configuration.enabled = false
+              end
+
+              it "applies options for its matcher without instrumenting it" do
+                settings.send(:instrument, integration_name, describes: "api.example.com", service_name: "other")
+
+                expect(integration.configuration("api.example.com").service_name).to eq("other")
+                expect(settings.instrumented_integrations).to_not include(integration_name)
+              end
+            end
+
+            context "with a Proc-matched configuration enabled before the integration was disabled" do
+              let(:integration_class) do
+                Class.new do
+                  include Datadog::Tracing::Contrib::Integration
+                  include Datadog::Tracing::Contrib::Configurable
+
+                  def resolver
+                    @resolver ||= Datadog::Tracing::Contrib::Configuration::Resolvers::PatternResolver.new
+                  end
+                end
+              end
+
+              before do
+                integration.configure(->(host) { host.split(".").last == "com" }, enabled: true)
+                integration.default_configuration.enabled = false
+              end
+
+              it "does not apply options for a Symbol matcher that has no configuration" do
+                expect { settings.send(:instrument, integration_name, describes: :"api.example.com", service_name: "other") }
+                  .to_not change { integration.configurations.keys }
+              end
+            end
+
+            context "with a described configuration disabled before the integration was disabled" do
+              before do
+                integration.configure(/api\.example/, enabled: false)
+                integration.default_configuration.enabled = false
+              end
+
+              it "does not apply options for its matcher other than enabled: false" do
+                expect { settings.send(:instrument, integration_name, describes: /api\.example/, service_name: "other") }
+                  .to_not change { integration.configuration(/api\.example/).service_name }
+              end
+            end
+
             context "after it was instrumented" do
               before do
                 settings.send(:instrument, integration_name)
@@ -325,6 +499,30 @@ RSpec.describe Datadog::Tracing::Contrib::Extensions do
 
                 expect(integration.default_configuration.enabled).to be false
               end
+            end
+          end
+
+          context "when the integration reports itself enabled while its default configuration is disabled" do
+            include_context "registry with integration" do
+              let(:integration_class) do
+                Class.new do
+                  include Datadog::Tracing::Contrib::Integration
+                  include Datadog::Tracing::Contrib::Configurable
+
+                  def disabled?
+                    false
+                  end
+                end
+              end
+            end
+
+            before { integration.default_configuration.enabled = false }
+
+            it "configures and instruments it for a describes matcher" do
+              settings.send(:instrument, integration_name, describes: /api\.example/, enabled: false)
+
+              expect(integration.configurations.keys).to include(/api\.example/)
+              expect(settings.instrumented_integrations).to include(integration_name => integration)
             end
           end
         end

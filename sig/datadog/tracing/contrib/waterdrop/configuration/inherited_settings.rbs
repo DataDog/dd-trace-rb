@@ -1,0 +1,19 @@
+module Datadog
+  module Tracing
+    module Contrib
+      module WaterDrop
+        module Configuration
+          class InheritedSettings < Settings
+            @inherited_settings: Contrib::Configuration::Settings
+
+            attr_reader inherited_settings: Contrib::Configuration::Settings
+
+            def initialize: (Contrib::Configuration::Settings inherited_settings) -> void
+
+            def get_option: (Symbol name) -> Object?
+          end
+        end
+      end
+    end
+  end
+end

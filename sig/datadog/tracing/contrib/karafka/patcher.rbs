@@ -3,13 +3,11 @@ module Datadog
     module Contrib
       module Karafka
         module MessagesPatch
-          @propagation: untyped
-
-          def configuration: () -> untyped
-
-          def propagation: () -> Karafka::Distributed::Propagation
-
           def each: () { (untyped) -> untyped } -> void
+
+          private
+
+          def datadog_configuration: (String topic) -> Karafka::Configuration::Settings
         end
 
         module Patcher

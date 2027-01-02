@@ -4,6 +4,11 @@ module Datadog
       module Karafka
         class Integration
           include Contrib::Integration
+
+          include TopicNameMatching
+
+          @resolver: Contrib::Configuration::Resolvers::PatternResolver
+
           MINIMUM_VERSION: untyped
 
           def self.version: () -> Gem::Version?
@@ -15,6 +20,8 @@ module Datadog
           def new_configuration: () -> Karafka::Configuration::Settings
 
           def patcher: () -> Patcher
+
+          def resolver: () -> Contrib::Configuration::Resolvers::PatternResolver
         end
       end
     end
