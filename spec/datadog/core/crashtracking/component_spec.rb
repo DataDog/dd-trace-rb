@@ -455,12 +455,15 @@ RSpec.describe Datadog::Core::Crashtracking::Component do
           # `Datadog.configure` to trigger crashtracking component reinstantiation,
           #  a callback is first registered with `AtForkMonkeyPatch`,
           #  but not with the second `Datadog.configure` invokation.
+          #
+          # IP literal host: the native transport resolves a hostname in the
+          # forked child, and the child's exit waits for that DNS lookup.
           Datadog.configure do |c|
-            c.agent.host = "example.com"
+            c.agent.host = "127.0.0.1"
+            c.agent.port = 12344
           end
 
           Datadog.configure do |c|
-            c.agent.host = "google.com"
             c.agent.port = 12345
           end
 
@@ -468,7 +471,7 @@ RSpec.describe Datadog::Core::Crashtracking::Component do
             expect(described_class).to have_received(:_native_start_or_update_on_fork).with(
               hash_including(
                 action: :update_on_fork,
-                agent_base_url: "http://google.com:12345/",
+                agent_base_url: "http://127.0.0.1:12345/",
               ),
             )
           end
