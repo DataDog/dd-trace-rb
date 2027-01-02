@@ -8,6 +8,7 @@ module Datadog
         DD_TRACE_BAGGAGE_MAX_ITEMS : 64
         DD_TRACE_BAGGAGE_MAX_BYTES : 8192
         BAGGAGE_TAG_KEYS_MATCH_ALL : Array[String]
+        INJECTED_BAGGAGE_MEMBERS_BY_CARRIER : untyped
         SAFE_CHARACTERS_KEY : "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789$!#&'*+-.^_`|~"
         SAFE_CHARACTERS_VALUE : "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789$!#&'()*+-./:<>?@[]^_`{|}~"
 
@@ -25,6 +26,26 @@ module Datadog
         private
 
         def encode_item: (String item, String safe_characters) -> String
+
+        def merge_baggage_for_injection: (untyped data, baggage tracer_baggage) -> { preserved_wire: Array[String], tracer: baggage }
+
+        def read_baggage_header_for_merge: (untyped data) -> (String | Array[String])?
+
+        def read_carrier_header: (untyped data, String key) -> untyped
+
+        def read_case_insensitive_baggage_header: (untyped data) -> (String | Array[String])?
+
+        def normalize_header_value: (untyped value) -> (String | Array[String])?
+
+        def header_value_empty?: (untyped value) -> bool
+
+        def split_baggage_list_members: (String | Array[String] baggage_header) -> Array[String]
+
+        def decode_baggage_list_member_key: (String member) -> String?
+
+        def decode_baggage_list_component: (String component) -> String?
+
+        def remove_baggage_header_variants!: (untyped data) -> void
 
         def parse_baggage_header: (String baggage_header) -> baggage
 

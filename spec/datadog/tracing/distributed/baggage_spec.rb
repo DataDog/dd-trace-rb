@@ -122,6 +122,110 @@ RSpec.shared_examples "Baggage distributed format" do
           expect(data["baggage"]).to eq("key1=value1")
         end
       end
+
+      context "when the baggage header already has members" do
+        let(:digest) do
+          Datadog::Tracing::TraceDigest.new(baggage: {"dd.key" => "dd-value"})
+        end
+
+        before { data["baggage"] = "app.key=app-value" }
+
+        it "merges existing header members with injected baggage" do
+          inject!
+          expect(data["baggage"]).to eq("app.key=app-value,dd.key=dd-value")
+        end
+
+        context "when the same key is present in both" do
+          before { data["baggage"] = "dd.key=app-value" }
+
+          it "overrides the existing member with the injected value" do
+            inject!
+            expect(data["baggage"]).to eq("dd.key=dd-value")
+          end
+        end
+
+        context "with whitespace around existing members" do
+          before { data["baggage"] = " app.key=app-value " }
+
+          it "merges after normalizing existing members" do
+            inject!
+            expect(data["baggage"]).to eq("app.key=app-value,dd.key=dd-value")
+          end
+        end
+
+        context "when the carrier has HTTPClient-style array-valued headers" do
+          before { data["baggage"] = [] }
+
+          it "injects tracer baggage without error" do
+            inject!
+            expect(data["baggage"]).to eq("dd.key=dd-value")
+          end
+
+          context "with multiple baggage field lines" do
+            before { data["baggage"] = ["app.key=app-value", "app.key2=app-value2"] }
+
+            it "merges members from all values" do
+              inject!
+              expect(data["baggage"]).to eq("app.key=app-value,app.key2=app-value2,dd.key=dd-value")
+            end
+          end
+        end
+
+        context "when the baggage header uses a different letter case" do
+          before do
+            data["Baggage"] = "app.key=app-value"
+          end
+
+          it "merges using a case-insensitive lookup and writes the canonical key" do
+            inject!
+            expect(data["baggage"]).to eq("app.key=app-value,dd.key=dd-value")
+            expect(data).not_to have_key("Baggage")
+          end
+        end
+
+        context "when existing members must be preserved in wire form" do
+          it "keeps W3C properties on application baggage" do
+            data["baggage"] = "app.key=app-value;region=us"
+            inject!
+            expect(data["baggage"]).to eq("app.key=app-value;region=us,dd.key=dd-value")
+          end
+
+          it "keeps literal plus signs in existing values" do
+            data["baggage"] = "email=user+alias@example.com"
+            inject!
+            expect(data["baggage"]).to eq("email=user+alias@example.com,dd.key=dd-value")
+          end
+
+          it "keeps members with empty values alongside other members" do
+            data["baggage"] = "flag=,region=us"
+            inject!
+            expect(data["baggage"]).to eq("flag=,region=us,dd.key=dd-value")
+          end
+        end
+      end
+
+      context "when the same carrier is reused across injections" do
+        let(:data) { {} }
+        let(:first_digest) do
+          Datadog::Tracing::TraceDigest.new(baggage: {"user.id" => "user-1"})
+        end
+        let(:second_digest) do
+          Datadog::Tracing::TraceDigest.new(baggage: {"session.id" => "session-2"})
+        end
+
+        it "does not leak baggage from a previous trace" do
+          propagation.inject!(first_digest, data)
+          propagation.inject!(second_digest, data)
+          expect(data["baggage"]).to eq("session.id=session-2")
+        end
+
+        it "keeps application baggage across injections" do
+          data["baggage"] = "app.key=app-value"
+          propagation.inject!(first_digest, data)
+          propagation.inject!(second_digest, data)
+          expect(data["baggage"]).to eq("app.key=app-value,session.id=session-2")
+        end
+      end
     end
   end
 
