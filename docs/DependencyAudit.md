@@ -37,3 +37,14 @@ findings to `tmp/dependency_audit_findings.json`.
 
 For full triage guidance (blast radius, CVE research, upgrade or
 exception), see the `handle-cve` skill in `.agents/skills/handle-cve/`.
+
+## Unit tests
+
+`spec/tasks/dependency_audit_spec.rb` tests the audit task. It needs the
+`bundler-audit` gem that the audit script installs, so the
+`bundler-audit` CI job runs it after the audit. To run it locally, run
+the audit script first, and then run:
+
+```bash
+.github/scripts/check/dependency_audit_spec.sh
+```
