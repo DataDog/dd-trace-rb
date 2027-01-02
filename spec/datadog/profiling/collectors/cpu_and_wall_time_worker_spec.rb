@@ -1043,19 +1043,22 @@ RSpec.describe Datadog::Profiling::Collectors::CpuAndWallTimeWorker do
           # Force a full GC to make sure there's no incremental GC going on at this point
           GC.start
 
-          test_object = CpuAndWallTimeWorkerSpec::TestStruct.new
-          # The allocation went through the real tracepoint, so we need to ask the recorder which id it handed out
-          test_record_id = Datadog::Profiling::StackRecorder::Testing._native_record_id_for(recorder, test_object)
+          # The block below runs on another thread, which can't read `let`s while RSpec computes this one
+          heap_recorder = recorder
+
+          test_record_id = retry_until_garbage_collected do |register_garbage|
+            test_object = CpuAndWallTimeWorkerSpec::TestStruct.new
+            # The allocation went through the real tracepoint, so we need to ask the recorder which id it handed out
+            record_id = Datadog::Profiling::StackRecorder::Testing._native_record_id_for(heap_recorder, test_object)
+            register_garbage.call(test_object)
+
+            # Force an update to happen on the next GC
+            Datadog::Profiling::StackRecorder::Testing._native_heap_recorder_reset_last_update(heap_recorder)
+
+            record_id
+          end
 
           expect(test_record_id).to_not be_nil
-
-          # Let's replace the test_object reference with another object, so that the original one can be GC'd
-          test_object = Object.new # rubocop:disable Lint/UselessAssignment
-
-          # Force an update to happen on the next GC
-          Datadog::Profiling::StackRecorder::Testing._native_heap_recorder_reset_last_update(recorder)
-
-          GC.start
 
           test_record_id
         end
