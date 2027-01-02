@@ -302,6 +302,30 @@ RSpec.describe Datadog::Core::Environment::Container do
         expect(described_class.to_headers).not_to have_key("Datadog-Container-ID")
       end
 
+      context "when the path refers to a parent cgroup" do
+        let(:cgroup_path) { "/.." }
+
+        before { expect(File).not_to receive(:stat).with(inode_path) }
+
+        it "omits the container identity" do
+          is_expected.to eq(described_class::Entry.new)
+          expect(described_class.to_headers).not_to include("Datadog-Container-ID", "Datadog-Entity-ID")
+        end
+
+        context "when the path contains a container ID" do
+          let(:container_id) { "a" * 64 }
+          let(:cgroup_path) { "/../docker/#{container_id}" }
+
+          it "uses the container ID for origin headers" do
+            is_expected.to have_attributes(container_id: container_id, inode: nil)
+            expect(described_class.to_headers).to include(
+              "Datadog-Container-ID" => container_id,
+              "Datadog-Entity-ID" => "ci-#{container_id}",
+            )
+          end
+        end
+      end
+
       context "when the path is not the root" do
         let(:cgroup_path) { "/user.slice/user-1000.slice" }
 
