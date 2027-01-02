@@ -630,10 +630,12 @@ end
 
 # Reproducer: restart this rspec process with getaddrinfo delayed by 15 seconds
 # for example.com and google.com in forked children, to simulate slow DNS on the
-# CI runner.
+# CI runner. Memcheck jobs skip the example, and valgrind would report the
+# compiler's leaks.
 require "tmpdir"
 
-if RUBY_ENGINE == "ruby" && RUBY_PLATFORM.include?("linux") && !ENV.key?("SLOW_GAI_HOSTS")
+if RUBY_ENGINE == "ruby" && RUBY_PLATFORM.include?("linux") && !ENV.key?("SLOW_GAI_HOSTS") &&
+    !ENV.key?("RUBY_MEMCHECK_LOADED_FEATURES_FILE")
   slow_getaddrinfo_library = File.join(Dir.mktmpdir, "slow_getaddrinfo.so")
   compiled = system(
     "cc", "-shared", "-fPIC", "-o", slow_getaddrinfo_library, File.join(__dir__, "slow_getaddrinfo.c"), "-ldl",
