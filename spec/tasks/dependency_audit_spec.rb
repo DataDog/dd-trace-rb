@@ -88,6 +88,35 @@ if Gem::Specification.find_all_by_name("bundler-audit").any?
       end
     end
 
+    describe DependencyAuditing::Finding do
+      describe "#criticality_label" do
+        subject(:criticality_label) { finding.criticality_label }
+
+        let(:finding) do
+          DependencyAuditing.findings(["#{fixtures}/#{lockfile}"], database: database, ignore: [])
+            .find { |f| f.gem == gem_name }
+        end
+
+        context "when the advisory has a CVSS v3 score" do
+          let(:lockfile) { "vulnerable.gemfile.lock" }
+          let(:gem_name) { "rack" }
+
+          it "returns the criticality derived from the score" do
+            is_expected.to eq("high")
+          end
+        end
+
+        context "when the advisory has no CVSS v2 or v3 score" do
+          let(:lockfile) { "unscored.gemfile.lock" }
+          let(:gem_name) { "unscored_gem" }
+
+          it "returns unscored" do
+            is_expected.to eq("unscored")
+          end
+        end
+      end
+    end
+
     describe ".load_ignore_gem_versions" do
       it "returns an empty array when the config file does not exist" do
         expect(described_class.load_ignore_gem_versions("nonexistent.yml")).to eq([])

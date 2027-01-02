@@ -205,7 +205,8 @@ Run every command in a `tracer-X.Y` container.
   and newest Ruby versions among the lockfiles that changed. With a partial
   upgrade, the oldest Ruby in the matrix might not use the new version at
   all.
-- Re-run the audit. It must print `No high or critical advisories found.`
+- Re-run the audit. It must print
+  `No high, critical or unscored advisories found.`
   This also validates any `.bundler-audit.yml` changes.
 
 Ship:

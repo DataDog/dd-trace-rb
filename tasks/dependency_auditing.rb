@@ -9,11 +9,18 @@ module DependencyAuditing
 
   SEVERITIES = [:high, :critical].freeze
 
-  Finding = Struct.new(:lockfile, :gem, :version, :criticality, :id)
+  # An advisory that matches a gem version in a lockfile.
+  Finding = Struct.new(:lockfile, :gem, :version, :criticality, :id) do
+    # Returns the criticality name, or "unscored" when the advisory has no
+    # criticality.
+    def criticality_label
+      criticality&.to_s || "unscored"
+    end
+  end
 
-  # Scan each lockfile and return findings whose criticality is in `severities`,
-  # excluding `ignore` (advisory id, any gem/version) or `ignore_gem_versions`
-  # (exact gem+version pair only).
+  # Scan each lockfile and return findings whose criticality is in `severities`
+  # or that have no criticality, excluding `ignore` (advisory id, any
+  # gem/version) or `ignore_gem_versions` (exact gem+version pair only).
   #
   # Returns an Array of Finding.
   def findings(lockfile_paths, database:, ignore:, severities: SEVERITIES, ignore_gem_versions: [])
