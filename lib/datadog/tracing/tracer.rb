@@ -155,7 +155,7 @@ module Datadog
           context = call_context
           active_trace = context.active_trace
           trace = if continue_from || active_trace.nil?
-            start_trace(continue_from: continue_from)
+            start_trace(continue_from: continue_from || context.inherited_digest)
           else
             active_trace
           end
@@ -245,6 +245,12 @@ module Datadog
         return Datadog::Tracing::Correlation::Identifier.new unless trace
 
         trace.to_correlation
+      end
+
+      # Digest of the trace inherited from the Fiber that created the current Fiber, if any.
+      # @!visibility private
+      def inherited_digest
+        call_context.inherited_digest
       end
 
       # Setup a new trace execution context to continue from where another
@@ -411,7 +417,7 @@ module Datadog
             remote_parent: digest.span_remote,
             distributed_sampling_priority: !!sampling_priority,
             tracer: self,
-            baggage: digest.baggage,
+            baggage: digest.baggage&.dup,
             auto_finish: auto_finish,
           )
         else
@@ -464,6 +470,7 @@ module Datadog
         end
 
         @otel_thread_context&.subscribe_to_tracer_events!(events)
+        @provider.subscribe_to_trace_events!(events)
       end
 
       # Creates a new TraceOperation, with events bounds to this Tracer instance.

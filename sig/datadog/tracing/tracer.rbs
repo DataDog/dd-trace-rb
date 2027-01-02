@@ -66,6 +66,8 @@ module Datadog
 
       def active_correlation: (?untyped? key) -> Correlation::Identifier
 
+      def inherited_digest: () -> TraceDigest?
+
       def continue_trace!: (untyped digest, ?untyped? key) ?{ () -> untyped } -> untyped
 
       def sample_trace: (untyped trace_op) -> void

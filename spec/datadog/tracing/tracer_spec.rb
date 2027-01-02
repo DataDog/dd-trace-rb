@@ -1449,6 +1449,13 @@ RSpec.describe Datadog::Tracing::Tracer do
       expect(Datadog::Tracing.active_trace.to_digest.baggage).to eq("key1" => "value1")
     end
 
+    it "baggage continued from a digest can be updated" do
+      Datadog::Tracing.continue_trace!(Datadog::Tracing::TraceDigest.new(baggage: {"key1" => "value1"}))
+      Datadog::Tracing.baggage["key2"] = "value2"
+
+      expect(Datadog::Tracing.active_trace.to_digest.baggage).to eq("key1" => "value1", "key2" => "value2")
+    end
+
     it "sets a trace tag for the respective baggage key" do
       trace_digest = Datadog::Tracing::Contrib::HTTP.extract({"baggage" => "user.id=test-id"})
 
@@ -1481,6 +1488,122 @@ RSpec.describe Datadog::Tracing::Tracer do
       expect(root_span.get_tag("baggage.session.id")).to eq("session-123")
       # don't expect foo to be set as a span tag (not in default config)
       expect(root_span.get_tag("baggage.foo")).to be_nil
+    end
+  end
+
+  describe "spans created in a new Fiber" do
+    let(:spans) { writer.spans }
+    let(:parent) { spans.find { |s| s.name == "parent" } }
+    let(:child) { spans.find { |s| s.name == "child" } }
+
+    def trace_in_enumerator
+      tracer.trace("parent") do
+        Enumerator.new do |y|
+          tracer.trace("child") {}
+          y << 1
+        end.next
+      end
+    end
+
+    context "with the default context provider" do
+      it "starts a new trace" do
+        trace_in_enumerator
+
+        expect(child.trace_id).to_not eq(parent.trace_id)
+        expect(child.parent_id).to eq(0)
+      end
+    end
+
+    context "with a FiberInheritedContext context provider" do
+      let(:tracer_options) do
+        {context_provider: Datadog::Tracing::DefaultContextProvider.new(local_context: Datadog::Tracing::FiberInheritedContext.new)}
+      end
+
+      before { skip "Requires Fiber storage (Ruby 3.2+)" unless Fiber.respond_to?(:[]) }
+
+      it "continues the trace active in the creating Fiber" do
+        trace_in_enumerator
+
+        expect(child.trace_id).to eq(parent.trace_id)
+        expect(child.parent_id).to eq(parent.id)
+      end
+
+      it "does not change the active span of the creating Fiber" do
+        tracer.trace("parent") do
+          stream = Enumerator.new do |y|
+            tracer.trace("child") do
+              y << 1
+              y << 2
+            end
+          end
+
+          stream.next
+          tracer.trace("sibling") {}
+          stream.next
+        end
+
+        sibling = spans.find { |s| s.name == "sibling" }
+        expect(sibling.parent_id).to eq(parent.id)
+      end
+
+      it "keeps interleaved Fibers in separate traces" do
+        fibers = ["a", "b"].map do |name|
+          Fiber.new do
+            tracer.trace("request_#{name}") do
+              Fiber.yield
+              tracer.trace("query_#{name}") {}
+            end
+          end
+        end
+
+        fibers.each(&:resume)
+        fibers.each(&:resume)
+
+        ["a", "b"].each do |name|
+          request = spans.find { |s| s.name == "request_#{name}" }
+          query = spans.find { |s| s.name == "query_#{name}" }
+
+          expect(request.parent_id).to eq(0)
+          expect(query.parent_id).to eq(request.id)
+        end
+      end
+
+      it "continues the trace when baggage is used before the first span" do
+        allow(Datadog::Tracing).to receive(:tracer).and_return(tracer)
+
+        child_baggage = tracer.trace("parent") do
+          Datadog::Tracing.baggage["key"] = "value"
+
+          Enumerator.new do |y|
+            Datadog::Tracing.baggage["child_key"] = "child_value"
+            y << tracer.trace("child") { |_span, trace| trace.baggage }
+          end.next
+        end
+
+        expect(child.trace_id).to eq(parent.trace_id)
+        expect(child.parent_id).to eq(parent.id)
+        expect(child_baggage).to eq("key" => "value", "child_key" => "child_value")
+      end
+
+      it "continues the trace that was active when the Fiber was created" do
+        fiber = nil
+        tracer.trace("request1") { fiber = Fiber.new { tracer.trace("deferred") {} } }
+        tracer.trace("request2") { fiber.resume }
+
+        request1 = spans.find { |s| s.name == "request1" }
+        deferred = spans.find { |s| s.name == "deferred" }
+        expect(deferred.trace_id).to eq(request1.trace_id)
+        expect(deferred.parent_id).to eq(request1.id)
+      end
+
+      it "does not continue the trace in a new Thread" do
+        tracer.trace("parent") do
+          Thread.new { tracer.trace("child") {} }.join
+        end
+
+        expect(child.trace_id).to_not eq(parent.trace_id)
+        expect(child.parent_id).to eq(0)
+      end
     end
   end
 end
