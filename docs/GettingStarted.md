@@ -837,6 +837,8 @@ end
 connection.get('/foo')
 ```
 
+A `describes` configuration that sets `enabled` decides for the matching hosts: `enabled: false` stops tracing them, and `enabled: true` keeps tracing them after a later `c.tracing.instrument :faraday, enabled: false`. A `describes` configuration without `enabled` follows the `enabled` setting of `c.tracing.instrument :faraday`. An `enabled` option passed to `builder.use(:datadog_tracing, ...)` decides for that connection.
+
 `options` are the following keyword arguments:
 
 | Key                   | Env Var                               | Type             | Description                                                                                                                                                                                                                                                                        | Default                                                           |
@@ -1344,6 +1346,8 @@ end
 
 content = Net::HTTP.get(URI('http://127.0.0.1/index.html'))
 ```
+
+A `describes` configuration that sets `enabled` decides for the matching hosts: `enabled: false` stops tracing them, and `enabled: true` keeps tracing them after a later `c.tracing.instrument :http, enabled: false`. A `describes` configuration without `enabled` follows the `enabled` setting of `c.tracing.instrument :http`.
 
 `options` are the following keyword arguments:
 

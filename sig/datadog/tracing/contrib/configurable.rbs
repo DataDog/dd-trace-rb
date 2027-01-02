@@ -10,10 +10,12 @@ module Datadog
           def name: () -> Symbol
           def configuration: (?Symbol matcher) -> untyped
           def resolve: (untyped value) -> untyped
+          def enabled?: (untyped value) -> bool
           def configurations: () -> untyped
           def configure: (?Symbol matcher, ?Hash[untyped, untyped] options) ?{ () -> untyped } -> untyped
           def reset_configuration!: () -> untyped
           def default_configuration: () -> untyped
+          def enabled_set_in_code?: (Contrib::Configuration::Settings configuration) -> bool
           def set_integration_settings_path!: (untyped configuration) -> untyped
           def new_configuration: () -> untyped
           def resolver: () -> untyped

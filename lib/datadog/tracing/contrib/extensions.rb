@@ -212,6 +212,18 @@ module Datadog
               integration&.resolve(key)
             end
 
+            # Returns whether the integration named `integration_name` traces
+            # work matching the integration-specific `key`.
+            #
+            # @example
+            #   Datadog.configuration.tracing.integration_enabled?(:http, "api.example.com")
+            # @param [Symbol] integration_name the integration name
+            # @param [Object] key the integration-specific lookup key
+            # @return [Boolean]
+            def integration_enabled?(integration_name, key)
+              fetch_integration(integration_name).enabled?(key)
+            end
+
             # @!visibility private
             def integrations_pending_activation
               @integrations_pending_activation ||= Set.new

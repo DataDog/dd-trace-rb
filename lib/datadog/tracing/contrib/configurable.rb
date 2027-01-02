@@ -34,6 +34,26 @@ module Datadog
             resolver.resolve(value) || default_configuration
           end
 
+          # Returns whether the integration traces work matching the
+          # integration-specific `value`.
+          #
+          # The matching configuration decides when its `enabled` option was
+          # set in code. Otherwise the default configuration decides, because
+          # environment variables and option defaults give every configuration
+          # of the integration the same `enabled` value.
+          #
+          # @param [Object] value integration-specific value, such as a host name
+          # @return [Boolean]
+          def enabled?(value)
+            matching_configuration = resolver.resolve(value) unless value == :default
+
+            if matching_configuration && enabled_set_in_code?(matching_configuration)
+              matching_configuration.enabled
+            else
+              default_configuration.enabled
+            end
+          end
+
           # Returns all registered matchers and their respective configurations.
           def configurations
             resolver.configurations.merge(default: default_configuration)
@@ -78,6 +98,14 @@ module Datadog
           end
 
           protected
+
+          # Returns whether the `enabled` option of `configuration` was set
+          # programmatically or through remote configuration.
+          def enabled_set_in_code?(configuration)
+            # Builds the option object whose precedence is read below.
+            configuration.get_option(:enabled)
+            configuration.options.fetch(:enabled).precedence_set >= Core::Configuration::Option::Precedence::PROGRAMMATIC
+          end
 
           def set_integration_settings_path!(configuration)
             # name is called from Registerable::InstanceMethods#name
