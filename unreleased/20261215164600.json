@@ -1,0 +1,7 @@
+{
+  "type": "Fixed",
+  "product": "Tracing",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6823",
+  "message": "Fix incorrect queued-span and dropped-trace counts during trace buffer replacement on CRuby.",
+  "author": "@clucas"
+}

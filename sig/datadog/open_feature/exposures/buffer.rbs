@@ -16,7 +16,7 @@ module Datadog
 
         def drain!: () -> Array[Object]
 
-        def replace!: [T < Object] (T) -> T
+        def replace!: (Object) -> Object?
       end
     end
   end

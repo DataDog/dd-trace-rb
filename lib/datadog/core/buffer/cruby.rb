@@ -47,7 +47,9 @@ module Datadog
 
           # We should replace a random item with the new one
           replace_index = rand(@max_size)
+          discarded_item = @items[replace_index]
           @items[replace_index] = item
+          discarded_item
         end
       end
     end
