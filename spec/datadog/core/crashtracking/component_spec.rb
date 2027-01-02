@@ -455,12 +455,15 @@ RSpec.describe Datadog::Core::Crashtracking::Component do
           # `Datadog.configure` to trigger crashtracking component reinstantiation,
           #  a callback is first registered with `AtForkMonkeyPatch`,
           #  but not with the second `Datadog.configure` invokation.
+          #
+          # IP literal host: the native transport resolves a hostname in the
+          # forked child, and the child's exit waits for that DNS lookup.
           Datadog.configure do |c|
-            c.agent.host = "example.com"
+            c.agent.host = "127.0.0.1"
+            c.agent.port = 12344
           end
 
           Datadog.configure do |c|
-            c.agent.host = "google.com"
             c.agent.port = 12345
           end
 
@@ -468,7 +471,7 @@ RSpec.describe Datadog::Core::Crashtracking::Component do
             expect(described_class).to have_received(:_native_start_or_update_on_fork).with(
               hash_including(
                 action: :update_on_fork,
-                agent_base_url: "http://google.com:12345/",
+                agent_base_url: "http://127.0.0.1:12345/",
               ),
             )
           end
@@ -626,4 +629,32 @@ RSpec.describe Datadog::Core::Crashtracking::Component do
   def tear_down!
     described_class._native_stop
   end
+end
+
+# Reproducer: restart this rspec process with getaddrinfo delayed by 15 seconds
+# for example.com and google.com in forked children, to simulate slow DNS on the
+# CI runner. The restarted process has no agent, as on macOS runners: an agent
+# that answers /info fills libdatadog's agent info cache, and the forked child
+# then skips its lookup. Memcheck jobs skip the example, and valgrind would
+# report the compiler's leaks.
+require "tmpdir"
+
+if RUBY_ENGINE == "ruby" && RUBY_PLATFORM.include?("linux") && !ENV.key?("SLOW_GAI_HOSTS") &&
+    !ENV.key?("RUBY_MEMCHECK_LOADED_FEATURES_FILE")
+  slow_getaddrinfo_library = File.join(Dir.mktmpdir, "slow_getaddrinfo.so")
+  compiled = system(
+    "cc", "-shared", "-fPIC", "-o", slow_getaddrinfo_library, File.join(__dir__, "slow_getaddrinfo.c"), "-ldl",
+  )
+  raise "Failed to compile the getaddrinfo interposer" unless compiled
+
+  exec(
+    {
+      "LD_PRELOAD" => [slow_getaddrinfo_library, ENV["LD_PRELOAD"]].compact.join(":"),
+      "SLOW_GAI_HOSTS" => "example.com,google.com",
+      "SLOW_GAI_SECONDS" => "15",
+      "DD_AGENT_HOST" => nil,
+      "DD_TRACE_AGENT_PORT" => nil,
+    },
+    RbConfig.ruby, $PROGRAM_NAME, *ARGV,
+  )
 end
