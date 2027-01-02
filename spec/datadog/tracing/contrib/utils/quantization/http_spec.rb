@@ -150,6 +150,18 @@ RSpec.describe Datadog::Tracing::Contrib::Utils::Quantization::HTTP do
         end
       end
 
+      context "with an invalid UTF-8 byte sequence" do
+        let(:url) { "http://example.com/path?category_id=\xFF" }
+
+        it { is_expected.to eq(format("/%s", described_class::PLACEHOLDER)) }
+      end
+
+      context "with an ASCII-incompatible encoding" do
+        let(:url) { "http://example.com/path?category_id=1".encode(Encoding::UTF_16LE) }
+
+        it { is_expected.to eq(format("/%s", described_class::PLACEHOLDER)) }
+      end
+
       context "with internal obfuscation and the default replacement" do
         let(:url) { "http://example.com/path?password=hunter2" }
         let(:options) { {query: {obfuscate: :internal}} }
@@ -182,6 +194,50 @@ RSpec.describe Datadog::Tracing::Contrib::Utils::Quantization::HTTP do
           expect(subject).to eq("http://example.com/path")
         end
       end
+    end
+
+    context "given an opaque URI with a query" do
+      let(:url) { "myapp:callback?category_id=1&sort_by=asc#featured" }
+
+      context "default behavior" do
+        it { is_expected.to eq("myapp:callback?category_id&sort_by") }
+      end
+
+      context "with query: exclude: :all" do
+        let(:options) { {query: {exclude: :all}} }
+
+        it { is_expected.to eq("myapp:callback") }
+      end
+
+      context "with fragment: :show" do
+        let(:options) { {fragment: :show} }
+
+        it { is_expected.to eq("myapp:callback?category_id&sort_by#featured") }
+      end
+
+      context "with base: :exclude" do
+        let(:options) { {base: :exclude} }
+
+        it { is_expected.to eq("callback?category_id&sort_by") }
+      end
+
+      context "with the mailto scheme" do
+        let(:url) { "mailto:user@example.com?subject=secret" }
+
+        it { is_expected.to eq("mailto:user@example.com?subject") }
+
+        context "and query: exclude: :all" do
+          let(:options) { {query: {exclude: :all}} }
+
+          it { is_expected.to eq("mailto:user@example.com") }
+        end
+      end
+    end
+
+    context "given an opaque URI without a query" do
+      let(:url) { "urn:isbn:0451450523#featured" }
+
+      it { is_expected.to eq("urn:isbn:0451450523") }
     end
   end
 
@@ -222,6 +278,18 @@ RSpec.describe Datadog::Tracing::Contrib::Utils::Quantization::HTTP do
 
         it { is_expected.to eq("") }
       end
+
+      context "with an invalid UTF-8 byte sequence" do
+        let(:url) { "http://example.com/path?category_id=\xFF" }
+
+        it { is_expected.to eq("") }
+      end
+
+      context "with an ASCII-incompatible encoding" do
+        let(:url) { "http://example.com/path?category_id=1".encode(Encoding::UTF_16LE) }
+
+        it { is_expected.to eq("") }
+      end
     end
   end
 
@@ -229,6 +297,16 @@ RSpec.describe Datadog::Tracing::Contrib::Utils::Quantization::HTTP do
     subject(:result) { described_class.query(query, options) }
 
     context "given a query" do
+      context "and nil options" do
+        let(:options) { nil }
+
+        context "with an invalid byte sequence" do
+          let(:query) { "foo\255=foo" }
+
+          it { is_expected.to eq("?") }
+        end
+      end
+
       context "and no options" do
         let(:options) { {} }
 

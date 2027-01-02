@@ -1,0 +1,6 @@
+{
+  "type": "Changed",
+  "product": "Tracing",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6109",
+  "message": "Remove query values and URL fragments from `Referer` and `Location` header tags in the Rack and Sinatra integrations. For Rack, keep them with `quantize: { query: { show: :all }, fragment: :show }`, which also applies to `http.url`."
+}

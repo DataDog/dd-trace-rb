@@ -117,6 +117,10 @@ module Datadog
             end
 
             def self.base_url(url, options = {})
+              # The regexp match raises on invalid byte sequences and on
+              # ASCII-incompatible encodings.
+              return "" unless url.valid_encoding? && url.encoding.ascii_compatible?
+
               if (m = RFC3986_URL_BASE.match(url))
                 m[1]
               else
@@ -127,28 +131,68 @@ module Datadog
             def self.url!(url, options = {})
               options ||= {}
 
-              URI.parse(url).tap do |uri|
-                # Format the query string
-                if uri.query
-                  query = query(uri.query, options[:query])
-                  uri.query = ((!query.nil? && query.empty?) ? nil : query)
-                end
+              uri = URI.parse(url)
+              # URI.parse keeps the query of an opaque URI, such as
+              # "myapp:callback?key=value", inside #opaque.
+              return opaque_url(uri, options) if uri.opaque&.include?("?")
 
-                # Remove any URI fragments
-                uri.fragment = nil unless options[:fragment] == :show
+              # Format the query string
+              if (raw_query = uri.query)
+                uri.query = query_component(raw_query, options[:query])
+              end
 
-                if options[:base] == :exclude
-                  uri.host = nil
-                  uri.port = nil
-                  uri.scheme = nil
-                end
-              end.to_s
+              # Remove any URI fragments
+              uri.fragment = nil unless options[:fragment] == :show
+
+              if options[:base] == :exclude
+                uri.host = nil
+                uri.port = nil
+                uri.scheme = nil
+              end
+
+              uri.to_s
             end
+
+            # Quantizes an opaque URI whose opaque component contains a query.
+            #
+            # The result is assembled from the URI components because
+            # URI::Generic#to_s emits no query for an opaque URI, and
+            # URI::MailTo#to_s ignores a reassigned #opaque.
+            #
+            # @param uri [URI::Generic] the parsed opaque URI
+            # @param options [Hash] the URL quantization options
+            # @return [String] the quantized URL
+            def self.opaque_url(uri, options)
+              path, _separator, raw_query = uri.opaque.to_s.partition("?")
+              query = query_component(raw_query, options[:query])
+
+              quantized = +""
+              quantized << "#{uri.scheme}:" unless options[:base] == :exclude
+              quantized << path
+              quantized << "?#{query}" if query
+              quantized << "##{uri.fragment}" if uri.fragment && options[:fragment] == :show
+              quantized
+            end
+
+            private_class_method :opaque_url
+
+            # Quantizes the query component of a URL.
+            #
+            # @param raw_query [String] the query component of the URL
+            # @param options [Hash, nil] the query quantization options
+            # @return [String, nil] the quantized query, or nil when it is empty
+            def self.query_component(raw_query, options)
+              query = query(raw_query, options)
+              (!query.nil? && query.empty?) ? nil : query
+            end
+
+            private_class_method :query_component
 
             def self.query(query, options = {})
               query!(query, options)
             rescue
-              return "" if options && options[:obfuscate]
+              return PLACEHOLDER unless options
+              return "" if options[:obfuscate]
 
               options[:placeholder] || PLACEHOLDER
             end
