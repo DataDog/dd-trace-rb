@@ -28,6 +28,15 @@ RSpec.describe "Karafka monitor" do
         expect(traces).to have(0).items
         expect(spans).to have(0).items
       end
+
+      it "does not mark an unrelated span when an error occurs outside a job" do
+        Datadog::Tracing.trace("unrelated") do
+          Karafka.monitor.instrument("error.occurred", {error: StandardError.new("poll failed")})
+        end
+
+        expect(spans).to have(1).item
+        expect(spans[0]).to_not have_error
+      end
     end
 
     context "when the event is traceable" do
@@ -73,6 +82,17 @@ RSpec.describe "Karafka monitor" do
           "span.kind" => "consumer",
           "messaging.kafka.bootstrap.servers" => "kafka-1:9092,kafka-2:9092",
         )
+      end
+
+      it "marks the job span with an error that Karafka rescued" do
+        Karafka.monitor.instrument("worker.processed", {job: job}) do
+          Karafka.monitor.instrument("error.occurred", {error: ArgumentError.new("consume failed")})
+        end
+
+        expect(spans).to have(1).item
+        expect(spans[0]).to have_error
+        expect(spans[0]).to have_error_type("ArgumentError")
+        expect(spans[0]).to have_error_message("consume failed")
       end
 
       it "passes the topic's bootstrap servers to the job, and restores them afterwards" do

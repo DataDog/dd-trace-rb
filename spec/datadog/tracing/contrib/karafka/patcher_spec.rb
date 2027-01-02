@@ -211,6 +211,38 @@ RSpec.describe "Karafka patcher" do
       expect(span.get_tag("messaging.system")).to eq "kafka"
       expect(span.resource).to eq "ABC#consume"
     end
+
+    it "has the error of a message that fails after another one in the same batch" do
+      headers_accessor = ::Karafka::Messages::Metadata.members.include?(:raw_headers) ? "raw_headers" : "headers"
+      batch = [412, 413].map do |offset|
+        headers = {}
+        Datadog::Tracing.trace("producer") do |_span, trace|
+          Datadog::Tracing::Contrib::Karafka.inject(trace.to_digest, headers)
+        end
+        metadata = ::Karafka::Messages::Metadata.new
+        metadata["offset"] = offset
+        metadata[headers_accessor] = headers
+        message = ::Karafka::Messages::Message.new(rand.to_s, metadata)
+        allow(message).to receive(:timestamp).and_return(Time.now)
+        allow(message).to receive(:topic).and_return("topic_a")
+        message
+      end
+      topic = ::Karafka::Routing::Topic.new("topic_a", double(id: 0))
+      messages = ::Karafka::Messages::Builders::Messages.call(batch, topic, 0, Time.now)
+      job = double(executor: double(topic: double(name: "topic_a", consumer: "ABC"), partition: 0), messages: batch)
+
+      Karafka.monitor.instrument("worker.processed", {job: job}) do
+        messages.each { |message| raise "consume failed" if message.metadata.offset == 413 }
+      rescue => e
+        # Karafka does the same in `Karafka::BaseConsumer#on_consume`.
+        Karafka.monitor.instrument("error.occurred", {error: e, type: "consumer.consume.error"})
+      end
+
+      message_spans = spans.select { |s| s.name == Datadog::Tracing::Contrib::Karafka::Ext::SPAN_MESSAGE_CONSUME }
+      expect(message_spans.map { |s| [s.get_tag("kafka.offset"), s.status] }).to contain_exactly([412, 0], [413, 1])
+      expect(span).to have_error
+      expect(span).to have_error_message("consume failed")
+    end
   end
 
   describe "framework auto-instrumentation" do
