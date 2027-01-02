@@ -1,0 +1,11 @@
+_v: 1
+name: devise
+display_name: Devise
+description: Instruments Devise authentication and registration to add App and API Protection user identity and lifecycle-event
+  data to active request traces.
+packages:
+- name: devise
+category:
+- other
+systems: []
+creation_date: '2023-05-30'
