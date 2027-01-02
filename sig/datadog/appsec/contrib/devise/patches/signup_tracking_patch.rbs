@@ -11,6 +11,8 @@ module Datadog
             def record_successful_signup: (AppSec::Context context, untyped resource) -> void
 
             def resource_params: () -> untyped
+
+            def resource_class: () -> (Class & ::Devise::Models::Authenticatable::ClassMethods)
           end
         end
       end

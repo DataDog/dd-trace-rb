@@ -376,7 +376,7 @@ RSpec.describe "Devise auto login and signup events tracking" do
   context "when user fails to log in" do
     before { Datadog::AppSec::Monitor::Gateway::Watcher.watch_identity_events(gateway) }
 
-    it "evaluates the login failure business logic address" do
+    it "evaluates the user login and the login failure business logic address" do
       evaluated_data = []
       allow_any_instance_of(Datadog::AppSec::Context).to receive(:run_waf)
         .and_wrap_original do |original, data, *args|
@@ -387,7 +387,119 @@ RSpec.describe "Devise auto login and signup events tracking" do
       post("/users/sign_in", {user: {email: "john.doe@example.com", password: "123456"}})
 
       expect(response).to be_unprocessable
-      expect(evaluated_data).to include({"server.business_logic.users.login.failure" => "invalid"})
+      expect(evaluated_data).to include(
+        {"usr.login" => "john.doe@example.com", "server.business_logic.users.login.failure" => "invalid"},
+      )
+    end
+  end
+
+  context "when user fails to log in with a custom authentication key" do
+    before do
+      Datadog::AppSec::Monitor::Gateway::Watcher.watch_identity_events(gateway)
+
+      User.create!(username: "JohnDoe", email: "john.doe@example.com", password: "123456")
+    end
+
+    let(:user_model) do
+      stub_const("User", Class.new(ActiveRecord::Base)).tap do |klass|
+        klass.establish_connection({adapter: "sqlite3", database: ":memory:"})
+        klass.connection.create_table "users", force: :cascade do |t|
+          t.string :username, null: false
+          t.string :email, default: "", null: false
+          t.string :encrypted_password, default: "", null: false
+        end
+
+        klass.class_eval do
+          devise :database_authenticatable, :registerable, :validatable, authentication_keys: [:username]
+        end
+
+        # prevent internal sql requests from showing up
+        klass.count
+      end
+    end
+
+    it "uses the attempted value of the authentication key as the user login" do
+      evaluated_data = []
+      allow_any_instance_of(Datadog::AppSec::Context).to receive(:run_waf)
+        .and_wrap_original do |original, data, *args|
+          evaluated_data << data
+          original.call(data, *args)
+        end
+
+      post("/users/sign_in", {user: {username: "JohnDoe", password: "wrong"}})
+
+      expect(response).to be_unprocessable
+      expect(http_service_entry_span.tags).to include("appsec.events.users.login.failure.usr.login" => "JohnDoe")
+      expect(evaluated_data).to include(
+        {"usr.login" => "JohnDoe", "server.business_logic.users.login.failure" => "invalid"},
+      )
+    end
+  end
+
+  context "when user fails to log in with an optional first authentication key" do
+    before do
+      Datadog::AppSec::Monitor::Gateway::Watcher.watch_identity_events(gateway)
+
+      User.create!(username: "JohnDoe", email: "john.doe@example.com", password: "123456")
+    end
+
+    let(:user_model) do
+      stub_const("User", Class.new(ActiveRecord::Base)).tap do |klass|
+        klass.establish_connection({adapter: "sqlite3", database: ":memory:"})
+        klass.connection.create_table "users", force: :cascade do |t|
+          t.string :username, null: false
+          t.string :email, default: "", null: false
+          t.string :encrypted_password, default: "", null: false
+        end
+
+        klass.class_eval do
+          devise :database_authenticatable, :registerable, :validatable,
+            authentication_keys: {email: false, username: true}
+        end
+
+        # prevent internal sql requests from showing up
+        klass.count
+      end
+    end
+
+    it "uses the attempted value of the required authentication key as the user login" do
+      evaluated_data = []
+      allow_any_instance_of(Datadog::AppSec::Context).to receive(:run_waf)
+        .and_wrap_original do |original, data, *args|
+          evaluated_data << data
+          original.call(data, *args)
+        end
+
+      post("/users/sign_in", {user: {username: "JohnDoe", password: "wrong"}})
+
+      expect(response).to be_unprocessable
+      expect(http_service_entry_span.tags).to include("appsec.events.users.login.failure.usr.login" => "JohnDoe")
+      expect(evaluated_data).to include(
+        {"usr.login" => "JohnDoe", "server.business_logic.users.login.failure" => "invalid"},
+      )
+    end
+  end
+
+  context "when user fails to log in and the login cannot be extracted" do
+    before do
+      Datadog::AppSec::Monitor::Gateway::Watcher.watch_user_activity_events(gateway)
+
+      allow(Datadog::AppSec.telemetry).to receive(:inc)
+      allow_any_instance_of(Datadog::AppSec::Contrib::Devise::DataExtractor).to receive(:extract_login).and_return(nil)
+      allow_any_instance_of(Datadog::AppSec::Contrib::Devise::DataExtractor)
+        .to receive(:extract_login_from_params).and_return(nil)
+    end
+
+    it "reports the missing user login and ID" do
+      post("/users/sign_in", {user: {email: "john.doe@example.com", password: "123456"}})
+
+      expect(response).to be_unprocessable
+      expect(Datadog::AppSec.telemetry).to have_received(:inc).with(
+        "appsec", "instrum.user_auth.missing_user_login", 1, tags: {framework: "devise", event_type: "login_failure"},
+      )
+      expect(Datadog::AppSec.telemetry).to have_received(:inc).with(
+        "appsec", "instrum.user_auth.missing_user_id", 1, tags: {framework: "devise", event_type: "login_failure"},
+      )
     end
   end
 

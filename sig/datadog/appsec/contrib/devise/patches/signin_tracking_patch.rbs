@@ -3,7 +3,7 @@ module Datadog
     module Contrib
       module Devise
         module Patches
-          module SigninTrackingPatch
+          module SigninTrackingPatch : ::Devise::Strategies::Authenticatable
             @_datadog_appsec_skip_track_login_event: bool?
 
             attr_accessor authentication_hash: Hash[Symbol, any]

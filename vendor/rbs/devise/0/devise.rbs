@@ -1,6 +1,14 @@
 module Devise
   STRATEGIES: ::Hash[::Symbol, ::Symbol]
 
+  module Models
+    module Authenticatable
+      module ClassMethods
+        def authentication_keys: () -> (::Array[::Symbol] | ::Hash[::Symbol, bool])
+      end
+    end
+  end
+
   class Mapping
     def class_name: () -> ::String
 

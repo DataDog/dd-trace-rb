@@ -1,0 +1,6 @@
+{
+  "type": "Changed",
+  "product": "AppSec",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6870",
+  "message": "Check Devise failed logins against login-based security rules."
+}

@@ -11,6 +11,8 @@ module Datadog
 
           def self.watch: () -> void
 
+          def self.watch_user_activity_events: (?Instrumentation::Gateway gateway) -> void
+
           def self.watch_identity_events: (?Instrumentation::Gateway gateway) -> void
 
           def self.watch_sdk_custom_event: (?Instrumentation::Gateway gateway) -> void

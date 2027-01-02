@@ -235,4 +235,42 @@ RSpec.describe Datadog::AppSec::Metrics::Telemetry do
       )
     end
   end
+
+  describe ".report_user_auth" do
+    it "does not report anything when the login is present" do
+      expect(telemetry).not_to receive(:inc)
+
+      described_class.report_user_auth("login_success", framework: "devise", login: "alice", id: nil)
+    end
+
+    it "reports only the missing login when the ID is present" do
+      expect(telemetry).to receive(:inc).with(
+        "specsec", "instrum.user_auth.missing_user_login", 1, tags: {framework: "devise", event_type: "login_success"},
+      )
+
+      described_class.report_user_auth("login_success", framework: "devise", login: nil, id: "42")
+    end
+
+    it "reports the missing login and ID when both are missing" do
+      expect(telemetry).to receive(:inc).with(
+        "specsec", "instrum.user_auth.missing_user_login", 1, tags: {framework: "devise", event_type: "login_success"},
+      )
+      expect(telemetry).to receive(:inc).with(
+        "specsec", "instrum.user_auth.missing_user_id", 1, tags: {framework: "devise", event_type: "login_success"},
+      )
+
+      described_class.report_user_auth("login_success", framework: "devise", login: nil, id: nil)
+    end
+
+    it "treats an empty login and ID as missing" do
+      expect(telemetry).to receive(:inc).with(
+        "specsec", "instrum.user_auth.missing_user_login", 1, tags: {framework: "devise", event_type: "login_success"},
+      )
+      expect(telemetry).to receive(:inc).with(
+        "specsec", "instrum.user_auth.missing_user_id", 1, tags: {framework: "devise", event_type: "login_success"},
+      )
+
+      described_class.report_user_auth("login_success", framework: "devise", login: "", id: "")
+    end
+  end
 end

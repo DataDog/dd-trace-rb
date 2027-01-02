@@ -1,0 +1,11 @@
+module Datadog
+  module AppSec
+    module Contrib
+      module Devise
+        module AuthenticationKeyExtractor
+          def self.extract_login_key: (::Devise::Strategies::Authenticatable | ::Devise::Models::Authenticatable::ClassMethods authenticatable) -> Symbol?
+        end
+      end
+    end
+  end
+end
