@@ -1,0 +1,7 @@
+{
+  "type": "Fixed",
+  "product": "Tracing",
+  "pull_request": "https://github.com/DataDog/dd-trace-rb/pull/6926",
+  "message": "Fix Karafka `worker.process` spans not being marked as errors when the consumer raises.",
+  "author": "@ChinmayShringi"
+}
