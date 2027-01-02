@@ -62,8 +62,12 @@ ddog_prof_EncodedProfile *to_ddog_prof_EncodedProfile(VALUE object) {
 static void encoded_profile_typed_data_free(void *state_ptr) {
   ddog_prof_EncodedProfile *state = (ddog_prof_EncodedProfile *) state_ptr;
 
-  // This drops the profile itself
-  ddog_prof_EncodedProfile_drop(state);
+  // Exporting consumes the handle and nulls `inner`. Skip drop when already consumed:
+  // libdatadog forbids double-drop, and its error path can trigger stack unwinding during GC,
+  // which we've seen crash on aarch64 Fiber stacks.
+  if (state->inner != NULL) {
+    ddog_prof_EncodedProfile_drop(state);
+  }
 
   // This drops the tiny bit of memory we allocated to contain the ` ddog_prof_EncodedProfile` struct
   ruby_xfree(state);
