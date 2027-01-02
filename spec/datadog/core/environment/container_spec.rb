@@ -127,6 +127,14 @@ RSpec.describe Datadog::Core::Environment::Container do
       end
     end
 
+    context "when in an EKS Fargate environment" do
+      include_context "EKS Fargate environment"
+
+      it_behaves_like "container entry" do
+        let(:task_uid) { pod_id }
+      end
+    end
+
     # Cgroups v2 tests
     context "when in a non-containerized v2 environment" do
       include_context "non-containerized v2 environment"

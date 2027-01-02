@@ -311,6 +311,22 @@ module ContainerHelpers
     end
   end
 
+  RSpec.shared_context "EKS Fargate environment" do
+    include_context "cgroup file"
+
+    let(:platform) { "ecs" }
+    let(:container_id) { "b33dd7f9fe94f384574f5d69e73d9618920578c2b5b2ff820934b741c57382f4" }
+    let(:pod_id) { "podb820dc31-db91-45b0-b920-d04f63e6400f" }
+    let(:task_path) { "/#{platform}/0c7d9b9350cd4c7e97ddbf5becfd6f22/0c7d9b9350cd4c7e97ddbf5becfd6f22-3057940393" }
+
+    before do
+      cgroup_file.puts "2:memory:#{task_path}/kubepods/#{pod_id}/#{container_id}"
+      cgroup_file.puts "1:name=systemd:#{task_path}/kubepods/#{pod_id}/#{container_id}"
+      cgroup_file.puts "0::#{task_path}"
+      cgroup_file.rewind
+    end
+  end
+
   # Cgroups v2 contexts
   # In v2, hierarchy id is always 0 and controller list is empty
   RSpec.shared_context "Docker v2 environment" do
