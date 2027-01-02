@@ -633,8 +633,10 @@ end
 
 # Reproducer: restart this rspec process with getaddrinfo delayed by 15 seconds
 # for example.com and google.com in forked children, to simulate slow DNS on the
-# CI runner. Memcheck jobs skip the example, and valgrind would report the
-# compiler's leaks.
+# CI runner. The restarted process has no agent, as on macOS runners: an agent
+# that answers /info fills libdatadog's agent info cache, and the forked child
+# then skips its lookup. Memcheck jobs skip the example, and valgrind would
+# report the compiler's leaks.
 require "tmpdir"
 
 if RUBY_ENGINE == "ruby" && RUBY_PLATFORM.include?("linux") && !ENV.key?("SLOW_GAI_HOSTS") &&
@@ -650,6 +652,8 @@ if RUBY_ENGINE == "ruby" && RUBY_PLATFORM.include?("linux") && !ENV.key?("SLOW_G
       "LD_PRELOAD" => [slow_getaddrinfo_library, ENV["LD_PRELOAD"]].compact.join(":"),
       "SLOW_GAI_HOSTS" => "example.com,google.com",
       "SLOW_GAI_SECONDS" => "15",
+      "DD_AGENT_HOST" => nil,
+      "DD_TRACE_AGENT_PORT" => nil,
     },
     RbConfig.ruby, $PROGRAM_NAME, *ARGV,
   )
